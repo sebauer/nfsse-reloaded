@@ -1763,7 +1763,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
-| "FSR 2 sharpening" | `FSR_SHARPNESS`, `fsr_sharpness` | 1 (panel shows 2 - x) | 0 (sharpest) ... 2 (none), Godot's scale | sharpening after FSR 2's resolve | rings on leaves and lines when strong; FSR 2 only | panel, `--fsrsharp=<x>` | screenshot pair |
+| "FSR 2 sharpening" | `FSR_SHARPNESS`, `fsr_sharpness` | 1.5 (panel shows 2 - x; 1 until the flicker round, GRAPHICS.md "Flicker: what was done about it") | 0 (sharpest) ... 2 (none), Godot's scale | sharpening after FSR 2's resolve | rings on leaves and lines when strong; FSR 2 only | panel, `--fsrsharp=<x>` | screenshot pair |
 | "Anti-aliasing" | `AA_MODES`, `AA_DEFAULT`, `aa_index`, `add_aa_controls` | MSAA 4x | Off, MSAA 2x, 4x, 8x, TAA, FSR 2 (`--aa=off\|msaa2\|msaa4\|msaa8\|taa\|fsr2`) | MSAA of the main view and the mirror | alpha to coverage needs MSAA; cost about +0.3 ms GPU together with SSAO (1.11) | panel (section "Scenery & rendering"), `--msaa=0\|2\|4\|8`, `--nomsaa` | screenshot pair |
 | "SMAA" | `smaa`, `apply_aa` | off | on / off | screen-space edge filter on top | softens the textures (1.11.1) | panel checkbox, `--smaa` | screenshot pair |
 | Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |

@@ -216,10 +216,8 @@ void vertex() {
 	w_pos = VERTEX;
 }
 void fragment() {
-	vec4 c = texture(tex, UV);
-	vec2 ts = vec2(textureSize(tex, 0));
-	vec2 dx = dFdx(UV) * ts, dy = dFdy(UV) * ts;
-	float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
+	float lod;
+	vec4 c = card_texel(tex, UV, card_bias, lod);
 	vec4 ae = aerial_mix(w_pos, CAMERA_POSITION_WORLD, 0.0);
 	ALBEDO = c.rgb * tint * (1.0 - ae.a);
 	EMISSION = ae.rgb * ae.a;
@@ -1286,7 +1284,7 @@ func _add_trees(modern: ModernMaterial, props: ModernProps, t: Dictionary, bufs:
 		if buf.is_empty() or mm.is_empty(): continue
 		var card := props.impostor(name, mm[1], mm[2])
 		if card == null: continue
-		var sh := Shader.new(); sh.code = TREE_SHADER % [PostFx.A2C_RENDER_MODE, AERIAL, PostFx.ALPHA_EDGE]
+		var sh := Shader.new(); sh.code = TREE_SHADER % [PostFx.A2C_RENDER_MODE, ModernProps.CARD_TEXEL + AERIAL, PostFx.ALPHA_EDGE]
 		var m := ShaderMaterial.new(); m.shader = sh
 		for p in ["tex", "size", "alpha_far"]: m.set_shader_parameter(p, card.get_shader_parameter(p))
 		var tint: Array = t.get("tint", [0.8, 0.9, 0.75])

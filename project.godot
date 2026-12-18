@@ -38,3 +38,7 @@ temporal_dither={
 "type": "float",
 "value": 0.0
 }
+card_bias={
+"type": "float",
+"value": 0.0
+}

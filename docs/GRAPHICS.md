@@ -688,7 +688,7 @@ and `--nomsaa` still work). Default: FSR 2 (since 2026-12-17; MSAA 4x before: Se
 |---|---|---|
 | MSAA 2x / 4x / 8x | polygon edges; alpha-cut edges (sprites, leaves, fences) only through alpha to coverage, coarsely; nothing once a leaf is smaller than a pixel | sharpest picture, no ghosting; the most GPU time of the three |
 | TAA (Godot's) | everything, over time: leaves, far crowns, thin wires, shader aliasing (specular, road texture) | clearly softer picture (also the road texture and HUD-less 3D lettering); ghosting behind fast motion |
-| FSR 2 (2.2, at the render scale: 1 = native) | the same as TAA | much sharper than TAA (own sharpening pass, `FSR_SHARPNESS` / "FSR 2 sharpening" / `--fsrsharp=<x>`, Godot's scale: 0 = sharpest ... 2 = none, default 1); ghosting risk as TAA; with "Render scale" below 1 it also does the upscaling |
+| FSR 2 (2.2, at the render scale: 1 = native) | the same as TAA | much sharper than TAA (own sharpening pass, `FSR_SHARPNESS` / "FSR 2 sharpening" / `--fsrsharp=<x>`, Godot's scale: 0 = sharpest ... 2 = none, default 1.5); ghosting risk as TAA; with "Render scale" below 1 it also does the upscaling |
 
 How the temporal modes are wired (post_fx.gd `apply_aa`, `temporal()`):
 
@@ -720,6 +720,278 @@ Cost, CL1 with `--modern`, 5120 x 1440, driving 150 km/h (`--perf=base`, GPU tim
 Stills (seg 1180, standing): FSR 2 gives the cleanest leaves and far crowns and stays sharp; TAA is as smooth but
 visibly soft everywhere; MSAA 4x keeps stair steps on leaf edges. Stills cannot show ghosting at speed, so MSAA 4x
 stays the default until the temporal modes are judged in motion.
+
+#### Flicker of a still picture (2026-12-17)
+
+With FSR 2 the picture shimmers while the camera stands still (CL1, `--modern`). Measured with the flicker probe
+(verify/flicker_probe.gd + verify/flicker.py, main.gd `--flicker`, verify/README.md): the car is held at `--seg`,
+the HUD hidden; per state 90 frames to settle, then 32 consecutive frames are grabbed and each pixel's change from
+frame to frame is measured (grey levels 0 ... 255): the mean, and the share of changes above 24 levels (hard
+flicker: a pixel toggling between leaf and sky). One suspect is changed at a time, each right after a base
+(bases repeat within ±3 %); heat maps show where it flickers.
+
+    Godot --path . -- --track=CL1 --modern --seg=8 --stand --nopanel --nodebug --nodebugmap --flicker --flickersize=2560x1440
+
+2560 x 1440, standing, mean change / % of changes above 24 (FSR 2 rows: that suspect changed, the rest as the base):
+
+| state | seg 8 (start) | seg 1180 (bushes) |
+|---|---|---|
+| FSR 2 (base) | 0.82 / 0.376 | 1.07 / 0.55 |
+| TAA instead | 0.25 / 0.010 | 0.33 / 0.031 |
+| MSAA 4x instead (what changes: the grass blades waving; with the wind off 0.02 / 0.000) | 0.22 / 0.109 | 0.31 / 0.23 |
+| without `--modern`, FSR 2 / MSAA 4x | 0.15 / 0.008, 0.01 / 0 | 0.19 / 0.014, 0.01 / 0 |
+| plants off (scatter, forest, plant props) | 0.47 / 0.055 | 0.62 / 0.12 |
+| scatter off | 0.63 / 0.183 | 0.77 / 0.25 |
+| every plant as its card (no models) | 0.63 / 0.150 | 0.81 / 0.25 |
+| props off / forest off | 0.77 / 0.32, 0.78 / 0.41 | 1.04 / 0.52, 0.97 / 0.47 |
+| grass off / its wind off | 0.69 / 0.33, 0.75 / 0.35 | 0.84 / 0.43, 0.92 / 0.46 |
+| FSR 2 sharpening off (`--fsrsharp=2`) | 0.68 / 0.297 | 0.91 / 0.46 |
+| mip bias +1 / +0.5 (Viewport.texture_mipmap_bias) | 0.72 / 0.344, 0.77 / 0.358 | 0.92 / 0.48, 1.01 / 0.53 |
+| dissolve pattern standing (`temporal_dither` 0) | 0.82 / 0.379 | 1.07 / 0.54 |
+| all modern objects off | 0.29 / 0.002 | 0.34 / 0.002 |
+
+No measurable share (within the bases' spread): the dissolve pattern's movement, ocean, rails and fences, sun
+glare, SSAO, bloom, volumetric fog, sun shadows, motion blur, particles, the car and its reflection probe, the
+horizon's trees; road reflections only a little on the road (mean -0.01 ... -0.05). Under TAA the same suspects
+are small: plants off 0.26 -> 0.22 (seg 8), grass off -> 0.21. At 5120 x 1440 (seg 8) the wide picture shows more
+grass at the sides: FSR 2 1.31 / 0.73, grass off 0.75 / 0.33, plants off 1.01 / 0.51, TAA 0.47 / 0.10.
+
+What it means: the flicker shows in the plants (85 % of the hard flicker at 2560 x 1440) and the grass, but its
+cause is FSR 2's resolve at native size: with the same assets Godot's TAA is 18 ... 37 times calmer, MSAA is still.
+FSR 2 does not settle on alpha-cut detail smaller than a pixel (each frame's jittered coverage passes its history
+clamp) and its sharpening adds to it. Even the plants' plain cards shimmer at their cut edges, so other plant
+assets alone would not remove it. Levers: the AA mode (TAA: calm stills, a softer picture; ghosting in motion not
+judged), less FSR 2 sharpening, cards from a shorter distance, a softer leaf alpha or a positive mip bias for the
+leaves only, fewer and wider far grass blades.
+
+#### Flicker: what was done about it (2026-12-17, second round)
+
+FSR 2 stays the default. Every lever of the list above was measured with the probe (CL1 `--modern`, standing, 2560 x
+1440 unless noted; numbers: % of changes above 24 levels, the hard flicker; bases repeat within ±3 %, with the grass
+waving in gusts at 5120 x 1440 only within ±15 %).
+
+What the flicker is made of (a correction of the first round's reading):
+
+- The plant MODELS, not their textures. The leaves of the scanned plants are geometry (each leaf its own few
+  triangles with the leaf's outline, 2 ... 4 px wide at 30 m), so nothing on the texture side reaches them: a mip
+  bias of +2 / +4 on the leaf maps, a lower leaf threshold, no specular, no normal map, full crown normals, no back
+  light: all within the bases' spread. Half of the hard flicker at seg 8 are the scatter's bushes (`searsia_small`,
+  thin twigs and narrow leaves before bright grass), also the ones 20 ... 60 m away.
+- The CARDS flicker at their cut and inside (leaf against the dark gap in the picture): every plant as its card is
+  0.156 (seg 8) against 0.376.
+- The grass does not flicker, it waves: with the wind off the grass costs 0.03 at seg 1180 and 0.01 at 5120 x 1440
+  seg 8; "grass off" removes the wind's motion from the measurement (0.77 -> 0.33 at 5120 x 1440), which the probe
+  counts as change. MSAA 4x measures the same waving (0.10 at seg 8).
+
+Adopted (all three together: the table's "before" -> "after"):
+
+- **Cards read one mip level coarser under FSR 2** (`PostFx.CARD_BIAS` 1, `--cardbias=<x>`, global shader uniform
+  `card_bias`; `ModernProps.CARD_TEXEL`, used by the impostor, forest and far-woods card shaders; 0 in every other
+  mode and in orthogonal passes: sun shadows, the impostor bake). Colour and alpha come from the coarser level and
+  the threshold's mip level counts it in, so twigs and gaps below about two pixels merge into the crown instead
+  of toggling. All plants as cards: 0.156 -> 0.104 (bias 1), 0.089 (2), 0.083 (3); the forest's ninth of the
+  picture 0.55 -> 0.31 -> 0.23 -> 0.14 mean. From 2 on the crowns' outlines turn into round blobs (the cartoon
+  look TAA was rejected for); 1 keeps the leafy outline.
+- **FSR 2 sharpening 1.5** (`PostFx.FSR_SHARPNESS`, was 1; panel 0.5). Flicker and sharpness go together, there is
+  no free value: 1.25 / 1.5 / 1.75 / 2 (none) give -4 / -8 / -11 / -22 % hard flicker for 90 / 91 / 84 / 75 % of
+  the road texture's fine contrast (mean absolute Laplacian of a road crop; 1 = 100 %). 1.5 is as sharp as 1.25
+  and calmer.
+- **Grass**: a blade is never narrower than `ModernGrass.MIN_PX` 1.5 px at its root (the far blades were 1 ...
+  1.8 px wide and thinner towards the tip) and its own colour and sheen give way to the ground's over
+  `BLEND` 30 ... 90 m (before: only where the blades sink, 87 ... 125 m). The standing grass' own flicker at seg
+  1180: 0.034 -> 0.013. Fewer far blades (`KEEP`) added nothing measurable and was left.
+
+| hard flicker, % > 24 (mean change) | before | after | after, wind off (before) |
+|---|---|---|---|
+| 2560 x 1440, seg 8 | 0.375 (0.82) | 0.300 (0.72) | 0.273 (0.347) |
+| 2560 x 1440, seg 1180 | 0.51 ... 0.55 (1.04) | 0.46 ... 0.50 (0.96) | 0.397 (0.460) |
+| 5120 x 1440, seg 8 | 0.75 ... 0.81 (1.34) | 0.58 ... 0.76 (1.20) | 0.273 (0.341) |
+| 5120 x 1440, seg 1180 | 1.0 ... 1.4 (1.7) | 0.76 ... 1.25 (1.5) | 0.416 (0.474) |
+
+("before" = the same run with the three knobs at their old values, `--flicker=card_bias=0&sharp=1&g.min_px=0&g.blend=87.5/125`,
+which reproduces the first round's numbers.) So about -20 % at seg 8 and -10 ... -14 % at seg 1180; what is left are the
+plant models. Cost: none measurable (5120 x 1440, seg 12, `--perf=base`: 7.91 -> 7.85 ms GPU).
+
+Measured and NOT adopted:
+
+- **Cards from a shorter distance** ("Plant detail distance", `ModernProps.lod_k`; with the three changes above):
+  4.25 (default) 0.300 / 0.465 (seg 8 / 1180), 2: 0.279 / 0.440, 1: 0.216 / 0.394, every plant a card: 0.08 /
+  0.16 ... 0.20. Even at 1 (bushes cards from 55 m, trees from 80 m) only -28 % / -15 %: the models within 50 m
+  carry most of it. Left at 4.25: the gain is not large, and a model and its card differ visibly at 50 ... 100 m
+  (the card is brighter and fuller, every bush the same picture).
+- **The cut's texture lookup without the camera jitter** (the lookup moved back by this frame's jitter, taken from
+  the projection matrix, so the cut stands still on the screen): cards 0.153 -> 0.126, but worse than the mip bias
+  alone when combined (0.106 against 0.089), and no anti-aliasing of the cut. On the models it reads beside the
+  leaf's own triangle (bluish, thinned leaves).
+- **The plant models' vertices without the jitter** (`POSITION` from a projection without it): the models' share
+  falls by two thirds at seg 8, but the plants then have no anti-aliasing at all, their motion vectors are wrong
+  by the jitter's step, half the jitter gains nothing (0.357), and on the waving grass it adds flicker (its corner
+  of the picture at seg 1180: 1.4 -> 2.5 mean change).
+- **An invisible depth shell around each scattered bush** (so FSR 2's depth test sees one closed body): at most a
+  quarter of the bushes' share; not worth what it does to everything drawn after it.
+- A lower scene exposure before FSR 2 (camera exposure × 1/4, tonemap × 4): no clear effect.
+
+What is left and what would help: the remaining flicker is the plant models near and at mid distance, above all the
+twiggy scatter bush. It is geometry smaller than FSR 2 at native size can hold still, so the levers are assets and
+levels of detail, not shaders: a bush with fewer and broader leaves and no free-standing twigs; for every plant a
+middle level whose leaves are a few big alpha-cut clusters instead of single leaves (the mip bias then works on
+them as on the cards); or leaf islands that grow and thin out with the distance in the vertex shader (the grass'
+`keep` / `WIDEN`; needs each leaf's centre in the mesh). Or the mode: TAA is 15 ... 30 times calmer, MSAA does not
+flicker at all.
+
+#### Leaf textures with mipmaps (2026-12-18, third flicker round)
+
+All glTF textures of the plant models were imported without mipmaps (found in the second round: that is why no mip
+bias on the leaf maps had any effect there). A leaf map without mip levels is read at random texels once it is
+minified; under FSR 2 that toggles from frame to frame. Mipmaps are on now (`mipmaps/generate=true` in the
+`.import` files under `assets/modern/props/*/textures/`). Turning them on alone had three side effects, each
+with its cause and fix (`tools/make_modern_props.py mips`, `ModernProps.ALPHA_MIP`):
+
+| side effect | cause | fix |
+|---|---|---|
+| bright specks on bushes | the scans' roughness maps are 0 (a mirror) outside the leaves; a mip level that reaches over a leaf's edge reads it | the normal and AO / roughness maps are filled in outside the leaves from the leaves around (push-pull over the mip pyramid), only where no opaque material shows the texel |
+| dark leaf edges | the colour under the transparent texels was filled only 24 texels deep (beyond: dark), and the rim of a leaf holds the photo's black background | the colour under every texel that is not fully opaque (alpha below 230) is filled the same way |
+| thin crowns, at 200 m half a tree gone | the mip levels average the alpha down; the fixed cutoff (0.33) then cuts more and more away. And beyond level 5 a texel is bigger than a leaf cluster: it holds the map's mean alpha, all leaves pass or all fail | the alpha threshold per mip level that keeps the coverage (`props/leaf_alpha.json`: per model file and material, levels 0 ... 7), and no level beyond `LEAF_MIP_MAX` 5 is read (`leaf_texel`: `textureLod` with the level worked out in the shader) |
+
+How the thresholds are measured: the mesh's triangles are drawn into the texture's uv square (the texels the mesh
+really shows: 4 % of the searsia map, 50 % of the jacaranda's); per mip level (box filtered, as the import makes
+them, then read bilinearly at 4 x 4 points per texel, as the shader reads between texels) the threshold is the
+alpha value at which as much of those texels is left as level 0 shows. A threshold taken at the texels alone lost
+thin leaves (interpolation flattens their peaks). No threshold goes below `FAR_MIN` 0.4 x the cutoff (a leaf may
+grow by the blur of its level, a card never opens up as a plate).
+
+`"far_fill"` (modern/sets.json, per model; the roadside jacaranda: 0.5): the share of the gaps between the leaves
+that closes from mip level 1 to 4. Without mip levels the minified map was cut at random texels and FSR 2 added
+that up to a veil of the leaves' mean opacity: two leaf cards behind each other looked closed. The filtered cut is
+full or nothing per pixel: the same mean coverage, but holes, and the jacaranda's flat crown looked thinner than
+before. 0.5 gives its far crown back. The bushes are left at 0: with it their far leaf cards showed as plates.
+
+Measured: the slope bushes' pixels on the test stills have the same mean colour with and without mip levels
+(102 / 99 / 17 against 102 / 99 / 17 of 255) and the same share of dark pixels (0.42 / 0.43); what changes is the
+grain (the leaves read smoother). `--noleafmips` shows the state before (no mip levels read, the old threshold).
+
+#### Octahedral impostors (2026-12-18, third flicker round)
+
+A plant's card flickers about half as much as its model under FSR 2, but switching earlier was turned down in the
+second round: model and card differed in plain sight (the card one front picture with its light baked in: brighter
+and flatter than the model, the same picture for every plant and from every side). The cards of the four roadside
+and slope plants (palm, jacaranda tree, the two searsia bushes: 523 props and the scatter's bushes) are now
+octahedral impostors: many views of the model, not lit, and the light worked out on the card as on the model.
+
+**Technique.** After Ryan Brucks' "Octahedral Impostors" (Epic Games, 2018); our own baker and shader. Looked at
+first: wojtekpil's "Godot Octahedral Impostors" (MIT, an editor plugin for Godot 3.2; its users bake in Godot 3 and
+port the shader by hand), hdrsniped's "Octahedral Impostor LOD" (Godot 4.0, a custom licence that asks for
+credit), zhangjt93's "godot-imposter" (MIT, Godot 4, another kind of impostor). None fits what the cards here must
+do besides (the dissolve to the model per pixel, the sun's shadow pass, MultiMesh instances, the FSR 2 mip bias,
+the model's own crown normals), so nothing was taken over.
+
+**The atlas** (`tools/bake_impostors.gd` + `tools/pack_impostors.py`; `modern/sets.json` "octa": `grid`, `frame`,
+`super`). 8 x 8 views of 256 px in a 2048 px picture, from the upper half of the directions around the model (a
+hemi-octahedral map: the atlas' border is the horizon, 28 views about 13° apart, its centre the view from above),
+each a parallel view of the model's bounding sphere x `IMPOSTOR_K` 1.05. Three pictures per model, drawn with the
+model's own material (`PLANT_SHADER`) so that everything it does is in them:
+
+| file | holds | import |
+|---|---|---|
+| `<model>_octa_a.webp` | the albedo (maps x tint) and the cut-out's coverage as alpha | BC7, mipmaps (read as sRGB) |
+| `<model>_octa_n.webp` | the normal the model lights with (crown normals at their far blend, normal maps; model space) and the depth (towards the camera, from the plane through the sphere's centre) | BC7, mipmaps |
+| `<model>_octa_m.webp` | leaf or wood (red: the leaves' light from behind and their sheen), roughness (green); 1024 px | BC1, mipmaps |
+| `<model>_octa.json` | the sphere (`centre`, `radius`), `coverage`, the alpha threshold per mip level | read by `ModernProps.octa` |
+
+- Not anti-aliased: a texel is one leaf or one gap, with that leaf's colour and normal, as a pixel of the model is.
+  The first bake drew every view twice as big with MSAA 8x and shrank it: a soft alpha that the cut turned into
+  closed patches with one even colour and normal each. The crowns lost their holes and their leaves' play of
+  light: blobs. Only the palm is drawn bigger and shrunk (`"super": 2`): its fronds are narrower than a texel and
+  single texels made dotted lines of them.
+- Where a view shows nothing, colour, normal and depth are filled in from what is around (push-pull, per view):
+  no mip level and no filter mixes black into a crown's edge. A view is a power of two wide and lies on the
+  atlas' grid, so the mip levels never mix two views.
+- Why 8 x 8 x 256: a view covers 25.6 m (tree), 18.3 m (palm), 4.2 m and 2.6 m (bushes), that is 10 ... 100 texels
+  per m. At 1440 rows (the camera's 65° upright) a pixel is 1 m / 14 at 80 m: the tree's views are 1 : 1 at about
+  115 m, the palm's at 80 m, the bushes' at 18 m and 11 m. Nearer than that a card is magnified and goes soft (the
+  tree at 80 m: 1.4 x, still good in the stills). 12 x 12 views of the same size would be 3072 px (2.25 x the
+  files and the memory); with the depth correction below 8 x 8 blends without ghosts.
+- Size: 8.8 MB in the repository (lossy WebP, quality 92, alpha exact; as PNG they were 34.7 MB, most of it the
+  normals' grain; the card's brightness and coverage against the model's are the same with both), 12 MB of video
+  memory per model (two BC7 pictures of 2048 px and one BC1 of 1024 px with their mip levels).
+
+**The card** (`ModernProps.OCTA_SHADER`). A square through the sphere's centre, square to the direction from the
+centre to the camera's place, in the model's own frame (the card's node or MultiMesh instance has the model's
+transform): the direction, seen from the model, picks the three views around it and their weights, so every plant
+shows the side its turn puts towards the camera, and circling one changes the views smoothly. Per view the pixel's
+line of sight is cut with that view's picture plane and, with the view's depth there, once more with the plane
+through the surface: the three pictures lie on each other where the crown is (no ghosts in the blend; `parallax`,
+`--octaparallax=<0..1>`). A camera below the centre's height reads the horizon's views and the card stands upright
+(its foot does not dip into the ground).
+
+**Lighting parity.** The card hands the engine's own light code what the model hands it: the albedo, the baked
+normal (so the crown's lit and shaded side, any sun), roughness, and by the leaf / wood picture the leaves' light
+from behind and sheen (the values are read from the model's materials). `LIGHT_VERTEX` is the surface's own place
+(from the depth), so the card takes shadows as the model does: both are shaded by the same shadow card, the half of
+the crown behind it dark on both. In the sun's shadow pass the card stands upright, turned to the light, and shows
+the plant as the light sees it: the shadow on the ground is the plant's own outline from the sun (it was the front
+picture's). The crown normals' far blend is in the atlas; the model reaches it at the latest where the dissolve
+starts (`crown_dist`), so the two have the same look where they hand over. Checked by `verify/impostor_parity.gd`
+(model and card alone, same camera, the sun from four sides; needs a window): the card's mean brightness is within
+-5 ... +8 % of the model's for all four plants, its coverage within -5 ... +2 % (the palm: -12 %). In the game
+(seg 1170, a bush of 30 pixels at 114 m): mean colour 60 / 68 / 32 as card, 56 / 67 / 32 as model.
+
+**The cut.** Alpha test, with the threshold per mip level that leaves the crown's true coverage (the mean alpha of
+the atlas; measured by the packer on each level as the shader reads it, bilinear between the texels):
+`alpha_mip` in `<model>_octa.json`. Under FSR 2 every map is read `card_bias` (1) mip level coarser, as the other
+cards. Tried and dropped: a soft cut by the moving dissolve pattern (to get the palm's feathery fronds as partial
+coverage): FSR 2 does not add it up, it eats holes into trunks and adds 6 ... 44 % hard flicker.
+
+**What still differs** (stills `switch_<tree|bush|palm>_<model|impostor>.png`, at "Plant detail distance" 1):
+
+- Tree at 88 ... 105 m, bush at 54 m: same outline, same lit and shaded sides, same colour; the card is a little
+  smoother inside (it reads one mip level coarser) and lacks single twigs and the smallest holes.
+- Palm: its model's fronds are a feathery veil of leaflets thinner than a pixel; a card can only cut them out as
+  solid shapes of the same coverage. At 240 m the crown is darker and knobbier than the model's. So the palm
+  never becomes a card nearer than `"near_min"` 240 m, whatever the plant detail distance.
+- Far away (a bush of 30 pixels) the card is the same shape with the same light and shadow halves but smooth:
+  no speckle. That is the part that does not flicker.
+- A card magnified (the tree nearer than about 80 m) goes soft and flat: below "Plant detail distance" 1.
+
+**Flicker and the plant detail distance** (CL1 `--modern`, FSR 2, standing, 2560 x 1440, the grass' wind off; %
+of pixel changes above 24 levels, seg 8 / seg 1180; "before" = the state before this round, 0.273 / 0.398):
+
+| "Plant detail distance" (`--lod`) | model within: tree / palm / bush / slope bush | hard flicker | against before | model ↔ card |
+|---|---|---|---|---|
+| 4.25 (default) | 340 / 510 / 212 / 234 m | 0.183 / 0.274 | -33 % / -31 % (the mipmaps) | not seen (as before: far away) |
+| 3 | 240 / 360 / 150 / 165 m | 0.176 / 0.257 | -36 % / -35 % | not seen |
+| 2 | 160 / 240 / 100 / 110 m | 0.166 / 0.228 | -39 % / -43 % | not seen in the stills |
+| 1.5 | 120 / 240 / 75 / 83 m | 0.157 / 0.234 | -43 % / -41 % | as 1 |
+| 1 | 80 / 240 / 50 / 55 m | 0.134 / 0.200 | -51 % / -50 % | tree and bush: only side by side (smoother, no single twigs); palm: knobbier crown at 240 m |
+| 0.75 | 60 / 240 / 38 / 41 m | 0.120 / 0.176 | -56 % / -56 % | the tree's card is magnified 1.9 x: soft |
+| 0.5 | 40 / 240 / 25 / 28 m | 0.099 / 0.149 | -64 % / -63 % | trees flat and soft; bushes still close |
+| 0.3 | 24 / 240 / 15 / 17 m | 0.107 / 0.213 | worse again | magnified cards flicker at their cut |
+
+With the old front-picture cards (`--noocta`) the numbers are the same within the bases' spread (1: 0.129 /
+0.203; 0.5: 0.085): the gain of this round is not less flicker per card but a card that can stand nearer. Without
+the FSR 2 mip bias the new cards are clearly worse (`--cardbias=0` at 1: 0.174 / 0.234): it stays 1.
+
+The four agreed measurements, before -> after at the default 4.25 -> at 1 (wind off; with the wind in brackets):
+
+| hard flicker, % > 24 | before | after, 4.25 | after, 1 |
+|---|---|---|---|
+| 2560 x 1440, seg 8 | 0.273 (0.31) | 0.183 (0.21) | 0.134 (0.16) |
+| 2560 x 1440, seg 1180 | 0.398 (0.48 ... 0.50) | 0.274 (0.35 ... 0.36) | 0.200 (0.27 ... 0.28) |
+| 5120 x 1440, seg 8 | 0.273 (0.61 ... 0.68) | 0.169 (0.51 ... 0.59) | 0.132 (0.46) |
+| 5120 x 1440, seg 1180 | 0.434 (0.87 ... 1.22) | 0.331 (0.75 ... 1.05) | 0.258 (0.66 ... 0.98) |
+
+The default stays 4.25 until the change at 1 has been judged in the game (panel "Plant detail distance", `--lod=1`).
+
+**Cost** (5120 x 1440, seg 12, 150 km/h, `--perf=base`, GPU ms of the main viewport, two runs each): before 7.58 /
+7.62; after 7.00 / 7.02 (the mip levels: the minified maps are read from small levels); with `--noocta` 6.87 (the
+atlas cards cost about 0.15 ms: three maps and three views per pixel, plus the depth step); at "Plant detail
+distance" 1: 6.31 (3.5 instead of 5.6 million triangles).
+
+**Knobs:** `modern/sets.json` "models": `octa` (`grid`, `frame`, `super`), `near_min`, `far_fill`;
+`tools/bake_impostors.gd` (`--only=<model>,...`, `--octa`, `--front`; run it after changing a model, its textures,
+its tint or `--crown`), `tools/make_modern_props.py mips` (`FAR_MIN`); `ModernProps`: `LEAF_MIP_MAX`, `--noleafmips`,
+`--noocta`, `--octaparallax=<0..1>`; `PostFx.CARD_BIAS`. Not done: the forest's and the far woods' cards (their
+models and cards share one matte shading already and are never near), the rocks (not plants), wind.
 
 ## Modern look (experimental)
 
@@ -855,25 +1127,30 @@ What it does:
     has a normal per leaf, so a crown was lit leaf by leaf: a bright / dark speckle (with the sky's sheen on single
     leaves) that turns to noise at a few pixels per leaf. The leaves' light normal is now blended towards the
     crown's (from the crown's centre, `CROWN_CENTRE` up the leaves' box, to the leaf): by `crown_near` (0.5) up to
-    10 m, by `crown_far` (0.85) from 50 m (`CROWN_DIST`), and by `crown_far` in the impostor bake, so the card
-    is the model's far look. The leaves' specular fades with the blend (a whole crown mirroring the sun or sky
+    10 m, by `crown_far` (0.85) from 50 m (`CROWN_DIST`; at the latest where the dissolve to the card starts, so
+    with a short "Plant detail distance" the model has its far look before it hands over), and by `crown_far` in
+    the impostor bake, so the card is the model's far look. The leaves' specular fades with the blend (a whole crown mirroring the sun or sky
     looked chalky), the back light stays. Bark, rocks and the forest's models (`"crown": 0` in sets.json; the forest
     has its own one-normal shading and its cards are unchanged) are not touched. The cards of palm, jacaranda and
     the two searsia bushes were re-baked (mean brightness within 1 / 255 of the old pictures).
-  - Far leaves (2026-12-17): a fixed alpha threshold thins the leaves out as the mip levels average their alpha
-    down, and a far crown falls apart into single pixels. The models' threshold now drops with the leaf map's mip
-    level, to `leaf_far` (0.4) x the cutoff over mip levels 1 ... 4 (`LEAF_FAR_LOD`), as the cards' always did
-    (`ALPHA_FAR`): the leaf cards fill up and the crown stays closed; near leaves (mip 0 ... 1) keep their outline.
+  - Far leaves (2026-12-17; measured thresholds since 2026-12-18): the leaf maps have mipmaps, and the smaller
+    levels average a leaf's alpha down: with one fixed threshold the far leaves thin out and a crown falls apart.
+    The models' threshold follows the leaf map's mip level, per level the value that keeps the cut-out's coverage
+    (`ALPHA_MIP`, `props/leaf_alpha.json`; "Leaf textures with mipmaps" above). Before the maps had mip levels the
+    threshold simply fell to 0.4 x the cutoff over levels 1 ... 4 (`--noleafmips` shows that state).
     What is left of the frayed look under MSAA is the cut itself: only a temporal mode resolves that
     ("Anti-aliasing modes" above).
   - Far plants must not be geometry (built without anti-aliasing; MSAA 4x does not change it): thousands of leaf
     triangles smaller than a pixel flicker and dissolve, and cost far more than they show. Within "near" (tree 80 m,
     palm 120 m, bush 50 m; × the panel's "Plant detail distance") the model is drawn; beyond it
-    a card with a picture of the model itself (`IMPOSTOR_SHADER`; pictures baked by `tools/bake_impostors.gd`, 512
-    px, beside the model), which the texture filter smooths. The card turns about the prop's own upright axis
-    towards the camera's place (in the shadow pass against the sun, so its shadow is right too) and is cut out by
-    alpha test whose threshold drops with the mip level (0.5 near ... `ALPHA_FAR` 0.2): smaller mip levels average
-    the alpha down, and a fixed threshold would thin the crown out with distance. The game's sprite is no longer
+    a card with pictures of the model itself, which the texture filter smooths. Since 2026-12-18 the roadside and
+    slope plants' cards are octahedral impostors (`OCTA_SHADER`: 64 views per plant with colour, normal and depth,
+    lit like the model; "Octahedral impostors" above). The rocks, the forest and the far woods keep the first
+    kind (`IMPOSTOR_SHADER`; one front picture, 512 px, baked with its light by `tools/bake_impostors.gd`): that
+    card turns about the prop's own upright axis towards the camera's place (in the shadow pass against the sun,
+    so its shadow is right too) and is cut out by alpha test whose threshold drops with the mip level (0.5 near
+    ... `ALPHA_FAR` 0.2). Under FSR 2 every card reads its
+    picture `PostFx.CARD_BIAS` (1) mip level coarser ("Flicker: what was done about it"). The game's sprite is no longer
     shown for plants. The tree and the bush have a coarser model for the middle distance (from 30 / 20 m to
     "near": a quarter of the leaf clusters at twice the size, `tools/make_modern_props.py` presets `*_lod1`).
     How the levels hand over: "Stable levels of detail" below.
@@ -997,8 +1274,10 @@ What it does:
   - Lighting and colour: a blade is lit with the TERRAIN's normal, not its own, and takes the game texel's colour
     at its patch (the colour the modern terrain shows there), fresh in some patches of ground and dry in others
     (noise over some 10 m, each blade a little on its own), dark at the foot where the blades stand dense, a
-    little light through the tip. So grass and ground share brightness and colour, and towards `RANGE` the blades
-    sink into the ground and their colour goes to the ground's: no edge.
+    little light through the tip. So grass and ground share brightness and colour; over `BLEND` (30 ... 90 m from
+    the camera) the blade's own colour and sheen give way to the ground's, and towards `RANGE` the blades sink into
+    the ground: no edge. A blade is at least `MIN_PX` (1.5) pixels wide at its root at any distance and window
+    size: thinner far blades flicker under FSR 2 ("Flicker: what was done about it").
   - Placement: a patch lies on a random point of a grass triangle with its y axis along the terrain's normal.
     Same mask as before: class "grass" and the grass part of two-layer materials, never inside the road's verges
     (+ `ROAD_CLEAR` + the patch radius), not steeper than `MIN_UP`, on all such ground up to `REACH` 95 m from the
@@ -1011,7 +1290,7 @@ What it does:
     `DENSITY` 1.5 patches / m² × `BLADES` 224; `PATCH_R` 0.8 m, `LODS` (share of the blades, segments per blade),
     `KEEP` (9 m, 1.25, 0.035), `CELL` 12 m, `REACH` 95 m, `SPARSE` (25 m, 70 m, 0.5), `ROAD_CLEAR` 0.5 m, `MIN_UP`
     0.55, `AROUND` 6 chunks, `RANGE` 125 m (the blades are gone there; from 0.7 × on they sink), `BLADE_W` 2 cm,
-    `WIDEN` (0.55, 4.5), `BLADE_H` 0.2 ... 0.62 m, `WIND` 1, `JOBS` 2, `PER_FRAME` 3. About 5 million blades planted
+    `WIDEN` (0.55, 4.5), `MIN_PX` 1.5, `BLEND` (30 m, 90 m), `BLADE_H` 0.2 ... 0.62 m, `WIND` 1, `JOBS` 2, `PER_FRAME` 3. About 5 million blades planted
     around the camera on CL1's start straight, 2 million triangles of them drawn; cost below.
 - **Bushes and rocks on the slopes** (2026-12-16, `modern_scatter.gd`, table "scatter"). So that a slope is not a
   flat picture: single bushes (the bush asset's small plant, cut down to 10 000 triangles: `searsia_small`) and
@@ -1382,16 +1661,18 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | "Look variant", `--lookvar=<name>` | `ModernMaterial.look_var`, `begin_track`; `modern/<T>.json` "look" | CL1: `pch` | sky, light, colour and sea as one set ("Look variants" above); reloads the track |
 | props table | `modern/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `modern/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
 | `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
-| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 4.25 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track |
+| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 4.25 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track. 1 halves the plants' flicker under FSR 2 ("Octahedral impostors": the table) |
 | "Plant shadows from the models", `--plantshadows=full` | `ModernProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
 | `"thin"` | `modern/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
 | `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
 | `--crown=<far>`, `--crownnear=<near>` | `ModernProps.crown_far`, `crown_near`; `CROWN_DIST`, `CROWN_CENTRE`; sets.json "models": `crown` | 0.85, 0.5; 10 ... 50 m; 0.1 | blend of the leaves' normals to the crown's (0 = the leaves' own, as before); the far value is baked into the cards: re-bake after changing it |
-| `--leaffar=<x>` | `ModernProps.leaf_far`, `LEAF_FAR_LOD` | 0.4, mip 1 ... 4 | x the leaves' alpha cutoff at small mip levels (1 = fixed cutoff, as before); in the cards' pictures too |
+| `--noleafmips` | `ModernProps.leaf_mips`, `LEAF_MIP_MAX`, `props/leaf_alpha.json` | mipmaps on, up to level 5 | the plant models' maps read without their mip levels, the leaves' threshold 0.4 x the cutoff from mip level 1 ... 4: the state before 2026-12-18 ("Leaf textures with mipmaps") |
+| `--noocta`, `--octaparallax=<0..1>` | `ModernProps.octa_on`, `octa_parallax`; sets.json "models": `octa`, `near_min`, `far_fill` | on, 1 | the plants' far cards as the one front picture also where a view atlas is baked; x the atlas cards' depth correction ("Octahedral impostors") |
 | `--noleafa2c` | `ModernProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
 | built props | `modern/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
-| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near`, impostor card beyond; the coarser model's file and where it starts |
+| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near` (never nearer than `near_min`: the palm, 240 m), impostor card beyond; the coarser model's file and where it starts |
 | `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `modern_props.gd` | 0.2, 60 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
+| `CARD_BIAS` (`--cardbias=<x>`) | `post_fx.gd` | 1 | FSR 2 only: mip levels the plants' cards read their picture coarser (0 = as in the other modes; from 2 on the crowns turn into blobs) |
 | `SIGN_THICK`, `SIGN_POST_R`, `METAL` | | 6 mm, 3.5 cm, grey 0.62 | the sign plate, its post, the galvanised steel |
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
 | plant presets | `tools/make_modern_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |

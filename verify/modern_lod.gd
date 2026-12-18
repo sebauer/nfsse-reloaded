@@ -6,7 +6,9 @@ extends SceneTree
 #   1. roadside plants (ModernProps): model, coarser model and card dissolve into each other with the SAME distances
 #      (the card's / coarser model's `fade_in` or `fade` = the finer level's `fade`), each node is drawn wherever one
 #      of its pixels can show (its range covers the dissolve plus its own size), and the card's box holds the model
-#      (the card turns in the shader: a box too small is culled at the picture's edge);
+#      (the card turns in the shader: a box too small is culled at the picture's edge); a view atlas card
+#      (ModernProps.OCTA_SHADER) stands in the model's own frame, has its three maps and a threshold per mip level,
+#      and the model's crown normals are at their far blend (what the atlas holds) where the dissolve starts;
 #   2. scatter (ModernScatter): every model square and card chunk has a box that holds all its instances at their
 #      size, the models' range covers "near" from anywhere in the box, the cards reach FAR;
 #   3. grass (ModernGrass): every cell's versions share one box that holds all its patches with the blades' reach,
@@ -40,6 +42,7 @@ func _process(_d: float) -> bool:
 		print("FAIL: needs -- --track=<T> --modern"); return true
 	# 1. roadside plants
 	var plants := 0; var bad_fade := 0; var bad_range := 0; var bad_box := 0; var with_lod := 0
+	var atlas := 0; var bad_atlas := 0
 	var stack: Array[Node] = [main.get("track_root")]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -64,9 +67,22 @@ func _process(_d: float) -> bool:
 		if model.visibility_range_end < mf.y + _radius(mbox): bad_range += 1
 		if far.visibility_range_begin > maxf(cf.x - _radius(cbox), 0.0): bad_range += 1
 		if not cbox.grow(0.01).encloses(mbox): bad_box += 1
-	print("  plants %d (%d with a coarser model): dissolve distances that do not match %d, ranges too short %d, card boxes too small %d" % [
-		plants, with_lod, bad_fade, bad_range, bad_box])
-	ok = ok and plants > 0 and bad_fade == 0 and bad_range == 0 and bad_box == 0
+		var cm := far.material_override as ShaderMaterial
+		if "uniform sampler2D tex_n" in cm.shader.code:
+			atlas += 1
+			var lv: Variant = cm.get_shader_parameter("alpha_mip")
+			var good := far.global_transform.is_equal_approx(model.global_transform) and lv is PackedFloat32Array and (lv as PackedFloat32Array).size() == 8
+			for t in ["tex_a", "tex_n", "tex_m"]: good = good and cm.get_shader_parameter(t) is Texture2D
+			if good:
+				for x: float in lv: good = good and x > 0.0 and x < 1.0
+			for s in model.mesh.get_surface_count():
+				var pm := model.mesh.surface_get_material(s) as ShaderMaterial
+				var ck: Variant = pm.get_shader_parameter("crown"); var cd: Variant = pm.get_shader_parameter("crown_dist")
+				if ck is Vector2 and (ck as Vector2).y > 0.0 and (not cd is Vector2 or (cd as Vector2).y > cf.x + 0.01): good = false
+			if not good: bad_atlas += 1
+	print("  plants %d (%d with a coarser model, %d with a view atlas card): dissolve distances that do not match %d, ranges too short %d, card boxes too small %d, view atlas cards that do not fit their model %d" % [
+		plants, with_lod, atlas, bad_fade, bad_range, bad_box, bad_atlas])
+	ok = ok and plants > 0 and bad_fade == 0 and bad_range == 0 and bad_box == 0 and bad_atlas == 0
 	# 2. scatter
 	var sc_nodes := 0; var sc_out := 0; var sc_range := 0; var sc_inst := 0
 	for n: Node in get_nodes_in_group("modern_scatter"):

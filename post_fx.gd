@@ -46,9 +46,16 @@ const AA_TAA := 4
 const AA_FSR2 := 5
 const ALPHA_EDGE := 0.0        # Godot's ALPHA_ANTIALIASING_EDGE
 ## FSR 2's own sharpening pass (RCAS) after the temporal resolve: Godot's fsr_sharpness, 0 = sharpest ... 2 = none.
-## Godot's default 0.2 is meant for upscaling; at native resolution it rings on leaves and road lines.
-const FSR_SHARPNESS := 1.0
+## Godot's default 0.2 is meant for upscaling; at native resolution it rings on leaves and road lines. 1.5 since the
+## flicker round (1 before): the sharpening amplifies FSR 2's flicker on foliage about as much as it sharpens (1.5:
+## flicker -8 %, the road texture's fine contrast -9 %; none: -22 % / -25 %; docs/GRAPHICS.md "Flicker of a still picture").
+const FSR_SHARPNESS := 1.5
 const FSR_SHARPNESS_MAX := 2.0
+## The plants' far cards (impostors, forest, far woods) read their picture this many mip levels coarser while FSR 2
+## is on (global shader uniform `card_bias`, ModernProps.CARD_TEXEL; 0 in the other modes): FSR 2 at native size
+## does not settle on cut-out detail smaller than a pixel, it flickers in a still picture. 1 halves the cards'
+## flicker and keeps the leafy outline; 2 and more are calmer still but turn the crowns into blobs.
+const CARD_BIAS := 1.0
 const DITHER_STEP := 5.588238  # px the dissolve pattern moves per frame in the temporal modes (a 64 frame cycle)
 
 ## Ambient occlusion (Godot's SSAO). Subtle contact shading: under the cars, at the feet of walls and barriers, in the
@@ -209,9 +216,11 @@ var env: Environment                   # the world's environment (main.gd)
 var scene_light: SceneLight            # LIGHT_SCENE of the loaded track, the mirror's environments
 var viewports: Array[Viewport] = []    # add_viewport: MSAA / SMAA go to each
 var aa_index := AA_DEFAULT             # panel "Anti-aliasing" (--aa=off|msaa2|msaa4|msaa8|taa|fsr2; --msaa=0|2|4|8, --nomsaa)
+var card_bias := CARD_BIAS             # --cardbias=<mip levels> (FSR 2 only; 0 = the cards as in the other modes)
 var fsr_sharpness := FSR_SHARPNESS     # panel "FSR 2 sharpening" (--fsrsharp=<0..2>, 0 = sharpest)
 var fsr_label: Label
 var mv_view := false                   # --mvview: the main view shows the motion vectors (Godot's debug draw; TAA / FSR 2)
+var dither_hold := false               # the dissolve pattern stands also in the temporal modes (FlickerProbe "dither")
 var smaa := false                      # panel "SMAA" (--smaa)
 var ao_k := 1.0                        # panel "Ambient occlusion" (--ssao=<k>, --nossao)
 var exp_k := 1.0                       # panel "Eye adaptation" (--exposure=<k>, --noexposure)
@@ -293,6 +302,7 @@ func _init() -> void:
 		if a.begins_with("--msaa="): aa_index = maxi([0, 2, 4, 8].find(int(a.substr(7))), 0)
 		if a.begins_with("--aa=") and a.substr(5) in AA_KEYS: aa_index = AA_KEYS.find(a.substr(5))
 		if a.begins_with("--fsrsharp="): fsr_sharpness = clampf(float(a.substr(11)), 0.0, FSR_SHARPNESS_MAX)
+		if a.begins_with("--cardbias="): card_bias = clampf(float(a.substr(11)), 0.0, 4.0)
 		if a == "--mvview": mv_view = true
 		if a.begins_with("--ssao="): ao_k = clampf(float(a.substr(7)), 0.0, AO_K_MAX)
 		if a.begins_with("--exposure="): exp_k = clampf(float(a.substr(11)), 0.0, EXP_K_MAX)
@@ -369,7 +379,7 @@ func set_speed_blur_view(kmh: float, view: float, car_m: float) -> void:
 ## and the shutter for this frame's time (also paused: the picture stands, the motion vectors are 0).
 func _pre_draw() -> void:
 	RenderingServer.global_shader_parameter_set("temporal_dither",
-		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() else 0.0)
+		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() and not dither_hold else 0.0)
 	if cam == null or not is_instance_valid(cam): return
 	var now := Time.get_ticks_usec()
 	var dt := clampf((now - _last_draw_us) * 1e-6, 1.0 / 240.0, 1.0 / 20.0) if _last_draw_us > 0 else 1.0 / 60.0
@@ -493,6 +503,7 @@ func apply_aa() -> void:
 		vp.fsr_sharpness = fsr_sharpness
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smaa and not temporal() else Viewport.SCREEN_SPACE_AA_DISABLED
 		if mv_view and vp is Window: vp.debug_draw = Viewport.DEBUG_DRAW_MOTION_VECTORS
+	RenderingServer.global_shader_parameter_set("card_bias", card_bias if aa_index == AA_FSR2 else 0.0)
 	if fsr_label != null:
 		fsr_label.text = "FSR 2 sharpening %.2f%s" % [2.0 - fsr_sharpness, "" if aa_index == AA_FSR2 else " (FSR 2 only)"]
 
