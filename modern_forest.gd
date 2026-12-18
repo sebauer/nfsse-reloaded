@@ -39,7 +39,7 @@ extends RefCounted
 
 ## What both shaders share. INSTANCE_CUSTOM of a plant: r = how much darker it is, g = its dissolve comes nearer
 ## (it is a card from "near" / (1 + g) on), b = its hue, -1 (cooler) ... 1 (warmer, yellower).
-const COMMON := ModernProps.CARD_TEXEL + """
+const COMMON := ModernProps.CARD_TEXEL + ModernProps.ALPHA_MIP + """
 global uniform float temporal_dither;         // PostFx: the pattern moves per frame with TAA / FSR 2 (0 otherwise)
 uniform vec2 fade = vec2(-2.0, -1.0);         // the model is whole up to x m, gone at y; the card shows in the pixels it leaves
 uniform vec3 tint = vec3(1.0);
@@ -81,7 +81,8 @@ void vertex() {
 }
 void fragment() {
 	if (ortho < 0.5 && !model_here(length(VERTEX) * near_k, FRAGCOORD.xy)) discard;
-	vec4 c = texture(albedo_tex, UV) * albedo;
+	float lod;
+	vec4 c = leaf_texel(albedo_tex, UV, lod) * albedo;
 	ALBEDO = c.rgb * tint * inst_col * shade * gain;
 %s
 	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;
@@ -226,10 +227,11 @@ func _mesh(mdl: Array) -> Mesh:
 		var code := pm.shader.code if pm != null else ""
 		var cut := "ALPHA_SCISSOR_THRESHOLD" in code
 		var m := ShaderMaterial.new()
-		m.shader = _shader(MODEL_SHADER % ["cull_disabled" if "cull_disabled" in code or pm == null else "cull_back", PostFx.A2C_RENDER_MODE if cut else "", COMMON,
-			("\tALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = scissor;\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE) if cut else ""])
+		m.shader = _shader((MODEL_SHADER % ["cull_disabled" if "cull_disabled" in code or pm == null else "cull_back", PostFx.A2C_RENDER_MODE if cut else "", COMMON,
+			("\tALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = alpha_at(lod);\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE) if cut else ""])
+			.replace("filter_linear_mipmap,", "filter_linear_mipmap," if ModernProps.leaf_mips else "filter_linear,"))
 		if pm != null:
-			for p in ["albedo_tex", "albedo", "scissor"]: m.set_shader_parameter(p, pm.get_shader_parameter(p))
+			for p in ["albedo_tex", "albedo", "scissor", "alpha_mip", "mip_max"]: m.set_shader_parameter(p, pm.get_shader_parameter(p))
 		m.set_shader_parameter("tint", _tint); m.set_shader_parameter("gain", GAIN)
 		m.set_shader_parameter("fade", ModernProps.fade_of(mdl[3]))
 		m.set_shader_parameter("box_mid", box.get_center()); m.set_shader_parameter("box_half", box.size * 0.5)

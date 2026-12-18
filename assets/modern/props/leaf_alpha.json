@@ -1,0 +1,167 @@
+{
+ "_comment": "tools/make_modern_props.py mips: model file -> alpha-tested material -> the alpha threshold per mip level of its colour map that keeps the cut-out's coverage (modern_props.gd PLANT_SHADER alpha_mip)",
+ "levels": {
+  "fir_tree/fir_a_forest.gltf": {
+   "fir_tree_01_twig": [
+    0.33,
+    0.3853,
+    0.3297,
+    0.4315,
+    0.2934,
+    0.2446,
+    0.1671,
+    0.1428
+   ]
+  },
+  "fir_tree/fir_b_forest.gltf": {
+   "fir_tree_01_twig": [
+    0.33,
+    0.3853,
+    0.3297,
+    0.4315,
+    0.2934,
+    0.2446,
+    0.1671,
+    0.1428
+   ]
+  },
+  "island_tree/island_forest.gltf": {
+   "island_tree_02_leaves": [
+    0.33,
+    0.5,
+    0.5,
+    0.5009,
+    0.4718,
+    0.3906,
+    0.3074,
+    0.3115
+   ]
+  },
+  "jacaranda_tree/jacaranda_forest.gltf": {
+   "jacaranda_tree_leaves": [
+    0.33,
+    0.4255,
+    0.4843,
+    0.5286,
+    0.5322,
+    0.4987,
+    0.4909,
+    0.4588
+   ]
+  },
+  "jacaranda_tree/jacaranda_tree.gltf": {
+   "jacaranda_tree_leaves": [
+    0.33,
+    0.4255,
+    0.3346,
+    0.2215,
+    0.2296,
+    0.3272,
+    0.3105,
+    0.292
+   ]
+  },
+  "jacaranda_tree/jacaranda_tree_lod1.gltf": {
+   "jacaranda_tree_leaves": [
+    0.33,
+    0.4255,
+    0.3346,
+    0.2215,
+    0.2296,
+    0.3272,
+    0.3105,
+    0.292
+   ]
+  },
+  "lean_tree/lean_forest.gltf": {
+   "tree_small_02_leaves": [
+    0.33,
+    0.5,
+    0.4966,
+    0.4085,
+    0.3262,
+    0.3114,
+    0.3146,
+    0.3519
+   ]
+  },
+  "oak_tree/oak_forest.gltf": {
+   "island_tree_01_leaves": [
+    0.33,
+    0.5,
+    0.5,
+    0.5009,
+    0.4718,
+    0.3906,
+    0.3074,
+    0.3115
+   ]
+  },
+  "searsia_burchellii/searsia_burchellii.gltf": {
+   "searsia_burchellii_leaves": [
+    0.33,
+    0.3971,
+    0.4517,
+    0.4298,
+    0.4268,
+    0.2677,
+    0.236,
+    0.132
+   ],
+   "searsia_burchellii_twigs": [
+    0.33,
+    0.4078,
+    0.4333,
+    0.4208,
+    0.2905,
+    0.1713,
+    0.132,
+    0.132
+   ]
+  },
+  "searsia_burchellii/searsia_burchellii_lod1.gltf": {
+   "searsia_burchellii_leaves": [
+    0.33,
+    0.3971,
+    0.4517,
+    0.4298,
+    0.4268,
+    0.2677,
+    0.236,
+    0.132
+   ],
+   "searsia_burchellii_twigs": [
+    0.33,
+    0.4078,
+    0.4333,
+    0.4208,
+    0.2905,
+    0.1713,
+    0.132,
+    0.132
+   ]
+  },
+  "searsia_burchellii/searsia_small.gltf": {
+   "searsia_burchellii_leaves": [
+    0.33,
+    0.3971,
+    0.4517,
+    0.4298,
+    0.4268,
+    0.2677,
+    0.236,
+    0.132
+   ],
+   "searsia_burchellii_twigs": [
+    0.33,
+    0.4078,
+    0.4333,
+    0.4208,
+    0.2905,
+    0.1713,
+    0.132,
+    0.132
+   ]
+  }
+ }
+}

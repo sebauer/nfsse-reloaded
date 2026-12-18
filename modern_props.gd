@@ -115,13 +115,31 @@ void fragment() {
 ## (`crown_mid`, model space) to the leaf, by `crown.x` near the camera ... `crown.y` from `crown_dist.y` m on (and
 ## in an orthogonal projection: the impostor bake, so the card's picture is the model's far look). The crown gets
 ## a lit and a shaded side like one body; near the camera a share of the leaves' own play of light stays.
-## Far leaves (`leaf_far`): the smaller mip levels average a leaf's alpha down, so with a fixed threshold the far
-## leaves thin out and a crown falls apart into single pixels: the threshold drops with the mip level instead,
-## to scissor x leaf_far.x from mip level leaf_far.y ... leaf_far.z (the leaf cards fill up, the crown stays closed).
+## Far leaves (`alpha_mip`, ALPHA_MIP): the maps have mipmaps (else the minified leaves alias and flicker), and the
+## smaller mip levels average a leaf's alpha down, so with one fixed threshold the far leaves thin out and a crown
+## falls apart. The threshold follows the mip level instead: per level the value that cuts out as much of the
+## texels the mesh shows as level 0 does (measured by tools/make_modern_props.py mips, leaf_alpha.json).
+## `mip_max` (LEAF_MIP_MAX on the leaves): no level beyond it is read. A level whose texels are bigger than a leaf
+## cluster holds the mean alpha of the map's empty parts too; the leaves of a far tree would all pass or all fail
+## the cut (found: a jacaranda at 200 m lost half its crown).
+const ALPHA_MIP := """
+uniform float alpha_mip[8];                   // the alpha threshold per mip level of the colour map
+uniform float mip_max = 16.0;
+float alpha_at(float lod) {
+	float l = clamp(lod, 0.0, 6.999); int i = int(l);
+	return mix(alpha_mip[i], alpha_mip[i + 1], l - float(i));
+}
+vec4 leaf_texel(sampler2D t, vec2 uv, out float lod) {
+	vec2 ts = vec2(textureSize(t, 0)); vec2 dx = dFdx(uv) * ts, dy = dFdy(uv) * ts;
+	lod = min(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), mip_max);
+	return textureLod(t, uv, lod);
+}
+"""
 const PLANT_SHADER := """
 shader_type spatial;
 render_mode %s%s;
 global uniform float temporal_dither;
+""" + ALPHA_MIP + """
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -141,7 +159,6 @@ uniform vec2 fade_in = vec2(-2.0, -1.0);     // the finer model's `fade`: this o
 uniform vec2 crown = vec2(0.0);              // blend to the crown's normal: near the camera, far (0: none)
 uniform vec2 crown_dist = vec2(10.0, 50.0);  // m: near blend up to x, far blend from y
 uniform vec3 crown_mid = vec3(0.0, 5.0, 0.0);
-uniform vec3 leaf_far = vec3(1.0, 1.0, 4.0); // x the threshold from mip level y ... z
 varying flat float ortho;
 varying vec3 crown_n;
 void vertex() {
@@ -154,7 +171,8 @@ void fragment() {
 		float ign = max(fract(52.9829189 * fract(dot(FRAGCOORD.xy + temporal_dither, vec2(0.06711056, 0.00583715)))), 0.001);
 		if (1.0 - smoothstep(fade.x, fade.y, d) < ign || 1.0 - smoothstep(fade_in.x, fade_in.y, d) >= ign) discard;
 	}
-	vec4 c = texture(albedo_tex, UV) * albedo;
+	float lod;
+	vec4 c = leaf_texel(albedo_tex, UV, lod) * albedo;
 	ALBEDO = c.rgb * mix(vec3(1.0), COLOR.rgb, vertex_colour);
 %s
 	float ck = ortho > 0.5 ? crown.y : mix(crown.x, crown.y, smoothstep(crown_dist.x, crown_dist.y, d));
@@ -169,7 +187,8 @@ void fragment() {
 const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
 const CROWN_DIST := Vector2(10.0, 50.0)   # m: the near blend up to x, the far blend from y
 const CROWN_CENTRE := 0.1         # the crown's centre: this share up the leaves' box (low: the normals point up and out, the shaded side stays soft)
-const LEAF_FAR_LOD := Vector2(1.0, 4.0)   # mip levels of the leaf map over which the threshold drops to x leaf_far
+const LEAF_MIP_MAX := 5.0         # the leaves' colour maps are read up to this mip level (ALPHA_MIP `mip_max`)
+const LEAF_ALPHA := "props/leaf_alpha.json"   # below ASSET_DIR: the leaves' alpha threshold per mip level (ALPHA_MIP)
 const LOD_K_MAX := 6.0
 const THIN_CLEAR := 2.0           # m beyond the road's barrier from which a plant may be left out ("thin")
 const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (modern/sets.json "near"; x lod_k)
@@ -201,8 +220,10 @@ static var leaf_a2c := true     # --noleafa2c: the models' leaves cut out withou
 ## normals, 1 = the crown's alone), per model x modern/sets.json "crown" (0 for the forest's models).
 static var crown_far := 0.85
 static var crown_near := 0.5
-## Far leaves: x the leaves' alpha threshold at the small mip levels (--leaffar=<x>; 1 = the fixed threshold).
-static var leaf_far := 0.4
+## --noleafmips: the plant models' maps read without their mip levels, the leaves' threshold as before them (x 0.4
+## from mip level 1 ... 4): the look and the flicker before 2026-12-18, to compare.
+static var leaf_mips := true
+static var _leaf_alpha := {}    # LEAF_ALPHA "levels" (read once)
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -211,7 +232,7 @@ func _init() -> void:
 		if a == "--noleafa2c": leaf_a2c = false
 		if a.begins_with("--crown="): crown_far = clampf(float(a.substr(8)), 0.0, 1.0)
 		if a.begins_with("--crownnear="): crown_near = clampf(float(a.substr(12)), 0.0, 1.0)
-		if a.begins_with("--leaffar="): leaf_far = clampf(float(a.substr(10)), 0.05, 1.0)
+		if a == "--noleafmips": leaf_mips = false
 
 ## Metres within which model `info` (an entry of modern/sets.json "models") is drawn as a model: its "near" x lod_k.
 static func near_of(info: Dictionary) -> float:
@@ -231,9 +252,8 @@ static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
 	var sh := Shader.new()
 	sh.code = PLANT_SHADER % ["cull_disabled" if bm.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_back",
 		PostFx.A2C_RENDER_MODE if cut and leaf_a2c else "",
-		("\tALPHA = c.a;\n\tvec2 ts = vec2(textureSize(albedo_tex, 0)); vec2 tdx = dFdx(UV) * ts, tdy = dFdy(UV) * ts;\n"
-			+ "\tfloat lod = 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-8));\n"
-			+ "\tALPHA_SCISSOR_THRESHOLD = scissor * mix(1.0, leaf_far.x, smoothstep(leaf_far.y, leaf_far.z, lod));" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
+		("\tALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = alpha_at(lod);" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
+	if not leaf_mips: sh.code = sh.code.replace("filter_linear_mipmap", "filter_linear")
 	var m := ShaderMaterial.new(); m.shader = sh; m.resource_name = bm.resource_name
 	var ch := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333, 0.333, 0.333, 0)]
 	m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo", bm.albedo_color)
@@ -247,7 +267,25 @@ static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
 	m.set_shader_parameter("specular", bm.metallic_specular)
 	if bm.backlight_enabled: m.set_shader_parameter("backlight", Vector3(bm.backlight.r, bm.backlight.g, bm.backlight.b))
 	m.set_shader_parameter("scissor", bm.alpha_scissor_threshold)
+	m.set_shader_parameter("alpha_mip", alpha_levels("", "", bm.alpha_scissor_threshold))
+	if cut and leaf_mips: m.set_shader_parameter("mip_max", LEAF_MIP_MAX)
 	return m
+
+## The alpha threshold per mip level (ALPHA_MIP) of material `mat` of model `file` (below ASSET_DIR): measured
+## (LEAF_ALPHA), else the cutoff at every level. With --noleafmips: the ramp used before the maps had mip levels.
+static func alpha_levels(file: String, mat: String, cutoff: float, fill := 1.0) -> PackedFloat32Array:
+	var out := PackedFloat32Array(); out.resize(8); out.fill(cutoff)
+	if not leaf_mips:
+		for i in 8: out[i] = cutoff * lerpf(1.0, lerpf(1.0, 0.4, fill), smoothstep(1.0, 4.0, float(i)))
+		return out
+	if _leaf_alpha.is_empty():
+		var fa := FileAccess.open("%s/%s" % [ModernMaterial.ASSET_DIR, LEAF_ALPHA], FileAccess.READ)
+		var d: Variant = JSON.parse_string(fa.get_as_text()) if fa != null else null
+		_leaf_alpha = (d as Dictionary).get("levels", {}) if d is Dictionary else {}
+		if _leaf_alpha.is_empty(): _leaf_alpha = {"": {}}; push_warning("modern look: no " + LEAF_ALPHA)
+	var lv: Array = (_leaf_alpha.get(file.trim_prefix("props/"), {}) as Dictionary).get(mat, [])
+	for i in mini(lv.size(), 8): out[i] = float(lv[i])
+	return out
 
 ## ... again, after models were read that no prop uses (ModernScatter: a model read after apply() had no
 ## dissolve until the next load, and ended at once where its node's range ends).
@@ -325,13 +363,13 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 			for k: String in tints:
 				if k in bm.resource_name: bm.albedo_color = Color(tints[k][0], tints[k][1], tints[k][2])
 			var pm := plant_material(bm)
+			pm.set_shader_parameter("alpha_mip", alpha_levels(file, bm.resource_name, bm.alpha_scissor_threshold, float(info.get("crown", 1.0))))
 			var ck := float(info.get("crown", 1.0))        # (0: the forest's models, drawn in the forest's own shading)
 			if leaf and ck > 0.0:
 				var lb: AABB = RenderingServer.mesh_get_surface(mesh.get_rid(), s).get("aabb", mesh.get_aabb())
 				pm.set_shader_parameter("crown", Vector2(crown_near, crown_far) * ck)
 				pm.set_shader_parameter("crown_dist", CROWN_DIST)
 				pm.set_shader_parameter("crown_mid", Vector3(lb.get_center().x, lb.position.y + lb.size.y * CROWN_CENTRE, lb.get_center().z))
-				pm.set_shader_parameter("leaf_far", Vector3(lerpf(1.0, leaf_far, ck), LEAF_FAR_LOD.x, LEAF_FAR_LOD.y))
 			mesh.surface_set_material(s, pm)
 			if not _plant_mats.has(key): _plant_mats[key] = []
 			(_plant_mats[key] as Array).append(pm)

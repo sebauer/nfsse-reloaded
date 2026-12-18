@@ -5,6 +5,7 @@
     python3 tools/make_modern_props.py reduce <model>.gltf <preset> <out folder>
     python3 tools/make_modern_props.py palm <out folder>
     python3 tools/make_modern_props.py fence <ambientCG Fence003 folder> <out folder>
+    python3 tools/make_modern_props.py mips [<props folder>]
 
 reduce: a Poly Haven plant (its glTF download: <model>.gltf + .bin + textures/) is far too heavy for 100 ... 200
 copies along a road (island_tree_02: 1.07 million triangles, 40 MB). A plant is thousands of small separate pieces
@@ -18,6 +19,19 @@ map here. Without it every leaf card is an opaque rectangle, black around the le
 palm: Poly Haven and the other CC0 libraries have no palm, so this one is generated: a slightly bent trunk (to be
 textured with Poly Haven's palm_tree_bark) and a crown of feather fronds built from real leaflets (no leaf texture:
 vertex colours), about 6000 triangles, 16 m tall. Own work (LICENSE-assets).
+
+mips (needs Pillow): makes the plants' textures fit for mipmaps (docs/GRAPHICS.md "Leaf textures with mipmaps"); run it
+after `reduce`, on the folder that holds the models (default assets/modern/props). In place, and safe to run again:
+  - the leaves' colour maps (RGBA PNG): the colour under every texel that is not fully opaque is filled in from the
+    opaque ones around it (push-pull over the mip pyramid), so no mip level mixes the dark background or the dark
+    rim of the cut into a leaf;
+  - their normal and AO / roughness maps: the same fill, only where no opaque material reads the map (the scans'
+    roughness maps are 0 = a mirror outside the leaves: bright specks once a mip level reaches over a leaf's edge);
+  - <props folder>/leaf_alpha.json: per model file and alpha-tested material the alpha threshold of every mip
+    level that keeps the cut-out's coverage (measured over the texels the mesh's triangles really show: the
+    mip levels average the alpha down, and with one fixed threshold the far leaves thin out or fill up). A model
+    with "far_fill" in modern/sets.json keeps its far leaves fuller than its near ones (alpha_levels).
+    ModernProps reads it (PLANT_SHADER `alpha_mip`).
 """
 import json
 import math
@@ -510,6 +524,152 @@ def fence(src, out):
     print('fence: coverage %.3f' % (a.mean() / 255.0))
 
 
+def pull_push(val, known):
+    """`val` (h, w, c) with the texels outside `known` (h, w; bool) filled in from the known ones around them: the
+    mean of the known texels of the smallest mip-pyramid cell that holds any (smooth, any distance)"""
+    v = val.astype(np.float64) * known[:, :, None]
+    w = known.astype(np.float64)
+    pyr = [(v, w)]
+    while min(v.shape[0], v.shape[1]) > 1:
+        h2, w2 = v.shape[0] // 2 * 2, v.shape[1] // 2 * 2
+        v = v[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2, -1).sum((1, 3))
+        w = w[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2).sum((1, 3))
+        pyr.append((v, w))
+    v, w = pyr[-1]
+    cur = v / np.maximum(w, 1e-9)[:, :, None]
+    for v, w in reversed(pyr[:-1]):
+        up = np.repeat(np.repeat(cur, 2, 0), 2, 1)
+        if up.shape[0] < v.shape[0] or up.shape[1] < v.shape[1]:
+            up = np.pad(up, ((0, v.shape[0] - up.shape[0]), (0, v.shape[1] - up.shape[1]), (0, 0)), mode='edge')
+        # (a 3 x 3 blur of the coarser level's blocks: no steps in what the mip levels read)
+        pad = np.pad(up, ((1, 1), (1, 1), (0, 0)), mode='edge')
+        up = sum(pad[dy:dy + up.shape[0], dx:dx + up.shape[1]] for dy in range(3) for dx in range(3)) / 9.0
+        cur = np.where((w > 0)[:, :, None], v / np.maximum(w, 1e-9)[:, :, None], up)
+    return cur
+
+
+def uv_mask(g, acc, mats, size):
+    """the texels (size x size, 0 ... 1) the triangles of the materials `mats` (indices) show; uv repeats"""
+    from PIL import Image, ImageDraw
+    img = Image.new('L', (size, size), 0)
+    dr = ImageDraw.Draw(img)
+    for mesh in g['meshes']:
+        for p in mesh['primitives']:
+            if p.get('material') not in mats or 'TEXCOORD_0' not in p['attributes']:
+                continue
+            uv = acc(p['attributes']['TEXCOORD_0']).astype(np.float64)
+            idx = acc(p['indices']).reshape(-1, 3) if 'indices' in p else np.arange(len(uv)).reshape(-1, 3)
+            t = uv[idx]                                   # (n, 3, 2)
+            t = (t - np.floor(t.min(1, keepdims=True))) * size
+            for tri in t:
+                # (outline too: a triangle thinner than a texel still reads its texels)
+                dr.polygon([(tri[0, 0], tri[0, 1]), (tri[1, 0], tri[1, 1]), (tri[2, 0], tri[2, 1])], fill=255, outline=255)
+    return np.asarray(img).astype(np.float64) / 255.0
+
+
+FAR_MIN = 0.4      # no alpha threshold of a mip level below this x the cutoff
+
+
+def alpha_levels(alpha, mask, cutoff, fill, levels=8):
+    """the alpha threshold per mip level (0 ... levels - 1; box-filtered levels, as Godot's import makes them) at
+    which as much of `mask` (the texels the mesh shows) is left as level 0 shows, plus the share `fill` of the rest
+    (reached from level 1 to 4; 0 = exactly level 0's coverage). Why fuller: without mip levels a minified leaf map
+    is cut at random texels, and temporal anti-aliasing adds that up to a veil of the leaves' mean opacity; two leaf
+    cards behind each other look closed. The filtered cut is full or nothing per pixel: the same mean, but holes."""
+    a = alpha.astype(np.float64) / 255.0
+    a0 = a
+    m0 = mask
+    m = mask.copy()
+    out = [cutoff]
+    near = want = float((m * (a > cutoff)).sum() / max(m.sum(), 1e-9))
+    for lv in range(1, levels):
+        x = min(max((lv - 1.0) / 3.0, 0.0), 1.0)
+        want = near + (1.0 - near) * fill * x * x * (3.0 - 2.0 * x)
+        h2, w2 = a.shape[0] // 2, a.shape[1] // 2
+        if h2 < 1 or w2 < 1:
+            out.append(out[-1])
+            continue
+        a = a.reshape(h2, 2, w2, 2).mean((1, 3))
+        m = m.reshape(h2, 2, w2, 2).mean((1, 3))
+        order = np.argsort(-a, axis=None)                 # texels from the most opaque down
+        cum = np.cumsum(m.ravel()[order]) / max(m.sum(), 1e-9)
+        k = int(np.searchsorted(cum, want))
+        av = a.ravel()[order]
+        t = float(av[min(k, av.size - 1)])
+        # (not below FAR_MIN x the cutoff: a leaf may grow by the blur of its level, a card never opens up as a plate)
+        out.append(min(max(t, FAR_MIN * cutoff), 0.98))
+    return want, out
+
+
+def mips(folder):
+    from PIL import Image
+    files = sorted(os.path.join(r, f) for r, _d, fs in os.walk(folder) for f in fs if f.endswith('.gltf'))
+    table = {}
+    fill = {}          # model file -> modern/sets.json "far_fill"
+    sets = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'modern', 'sets.json')
+    if os.path.exists(sets):
+        with open(sets, encoding='utf-8') as fh:
+            for name, e in json.load(fh).get('models', {}).items():
+                if isinstance(e, dict):
+                    for key in ('file', 'lod'):
+                        if key in e:
+                            fill[e[key].replace('props/', '', 1)] = float(e.get('far_fill', 0.0))
+    img_cut = {}       # image path -> {'cut': the alpha map's path, 'opaque': uv mask of the opaque materials}
+    for path in files:
+        g, acc = read_gltf(path)
+        rel = os.path.relpath(path, folder).replace(os.sep, '/')
+        base = os.path.dirname(path)
+        tex = lambda t: os.path.normpath(os.path.join(base, g['images'][g['textures'][t['index']]['source']]['uri']))
+        for mi, m in enumerate(g.get('materials', [])):
+            pbr = m.get('pbrMetallicRoughness', {})
+            maps = [tex(t) for t in (pbr.get('baseColorTexture'), m.get('normalTexture'), pbr.get('metallicRoughnessTexture')) if t]
+            cut = m.get('alphaMode') == 'MASK' and pbr.get('baseColorTexture') and maps[0].endswith('.png')
+            for k, f in enumerate(maps):
+                e = img_cut.setdefault(f, {'cut': None, 'opaque': [], 'size': Image.open(f).size[0]})
+                if cut:
+                    e['cut'] = maps[0]
+                else:
+                    e['opaque'].append((path, mi))
+            if not cut:
+                continue
+            a = np.asarray(Image.open(maps[0]).convert('RGBA'))[:, :, 3]
+            mask = uv_mask(g, acc, {mi}, a.shape[0])
+            want, lv = alpha_levels(a, mask, float(m.get('alphaCutoff', 0.5)), fill.get(rel, 0.0))
+            table.setdefault(rel, {})[m['name']] = [round(x, 4) for x in lv]
+            print('%s %s: %.1f %% of the texels shown, %.1f %% of them left far away; thresholds %s' % (
+                rel, m['name'], 100.0 * mask.mean(), 100.0 * want, ' '.join('%.2f' % x for x in lv)))
+    for f, e in sorted(img_cut.items()):
+        if e['cut'] is None:
+            continue
+        a = np.asarray(Image.open(e['cut']).convert('RGBA').resize((e['size'], e['size'])))[:, :, 3]
+        keep = a >= 230                                   # fully opaque: these texels stay as they are
+        used = np.zeros(a.shape, bool)                    # ... and whatever an opaque material shows
+        for path, mi in e['opaque']:
+            g, acc = read_gltf(path)
+            used |= uv_mask(g, acc, {mi}, a.shape[0]) > 0
+        im = Image.open(f)
+        if f == e['cut']:
+            px = np.asarray(im.convert('RGBA'))
+            rgb = pull_push(px[:, :, :3], keep)
+            out = np.dstack([np.clip(rgb + 0.5, 0, 255).astype(np.uint8), px[:, :, 3]])
+            if not (out == px).all():
+                Image.fromarray(out).save(f)
+            print('filled %s: %.1f %% of the texels' % (os.path.relpath(f, folder), 100.0 * (~keep).mean()))
+        else:
+            px = np.asarray(im.convert('RGB'))
+            known = keep | used
+            # (only the texels well outside the cut: a JPG is written again, the texels the leaves show stay as they are)
+            rgb = np.where(known[:, :, None], px, np.clip(pull_push(px, known) + 0.5, 0, 255).astype(np.uint8))
+            if np.abs(rgb.astype(np.int16) - px).max() > 24:     # (filled before: a JPG is not written a second time)
+                Image.fromarray(rgb).save(f, quality=95, subsampling=0)
+            print('filled %s: %.1f %% of the texels' % (os.path.relpath(f, folder), 100.0 * (~known).mean()))
+    with open(os.path.join(folder, 'leaf_alpha.json'), 'w', encoding='utf-8', newline='\n') as fh:
+        json.dump({'_comment': 'tools/make_modern_props.py mips: model file -> alpha-tested material -> the alpha '
+                   'threshold per mip level of its colour map that keeps the cut-out\'s coverage '
+                   '(modern_props.gd PLANT_SHADER alpha_mip)', 'levels': table}, fh, indent=1)
+        fh.write('\n')
+
+
 if __name__ == '__main__':
     a = sys.argv[1:]
     if len(a) == 4 and a[0] == 'reduce':
@@ -518,5 +678,7 @@ if __name__ == '__main__':
         palm(a[1])
     elif len(a) == 3 and a[0] == 'fence':
         fence(a[1], a[2])
+    elif len(a) in (1, 2) and a[0] == 'mips':
+        mips(a[1] if len(a) == 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets', 'modern', 'props'))
     else:
         sys.exit(__doc__)
