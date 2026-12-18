@@ -1635,10 +1635,10 @@ The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 
 
 | knob | default | effect |
 |---|---|---|
-| `deep`, `shallow` | 0.03 / 0.15 / 0.24, 0.10 / 0.40 / 0.42 (0.02 / 0.16 / 0.33, 0.08 / 0.55 / 0.58) | water colour looking down, near the shore (sRGB) |
+| `deep`, `shallow` | 0.03 / 0.15 / 0.24, 0.10 / 0.40 / 0.42 (0.05 / 0.17 / 0.29, 0.16 / 0.50 / 0.52; until 2026-12-18 0.02 / 0.16 / 0.33, 0.08 / 0.55 / 0.58) | water colour looking down, near the shore (sRGB) |
 | `wave`, `rough`, `foam` | 0.5, 0.07, 0.7 (foam 0.9, rough 0.06) | as `WAVE`, `ROUGH`, `FOAM` |
 | `fade`, `fade_max` | 1100 ... 2700 m, 1 (2500 ... 14000 m, 0.75) | where the water goes over to the horizon's sky colour, and how far: below 1 the sea keeps a horizon line |
-| `swell` | 0 (0.22) | far water leans towards the viewer by this slope, as the wave faces of a rough sea do: it mirrors higher, bluer sky and less of it. 0 = a level mirror, which shows the pale sky just above the horizon |
+| `swell` | 0 (0.16; 0.22 until 2026-12-18) | far water leans towards the viewer by this slope, as the wave faces of a rough sea do: it mirrors higher, bluer sky and less of it. 0 = a level mirror, which shows the pale sky just above the horizon |
 | `shallow_k` | 0 (0.8) | the shallow colour also on the open water along the coast, some 150 m out (the sea mask's blurred mip levels) |
 | `glitter`, `glitter_s2` | 0, 0.03 (0.4, 0.04) | the sun's glitter path: the share of wave facets that mirror the sun to the eye (Cox and Munk's slope distribution of variance `glitter_s2`: wider path), × the Fresnel term, as sparkles near the camera and a sheen far out. Above 0 the engine's own sun highlight on the water is off (`specular_disabled`). Shows when looking towards a sun below some 40° |
 | `caps` | 0 (0.3) | whitecaps on the open water |
@@ -1669,6 +1669,15 @@ cheap, in the shader of model and card alike, so the near crowns are no smooth g
   near the camera and its distances stay the defaults (no new flicker risk).
 - Cost: nothing measurable added (the grade's 3D lookup table replaces the 1D curve; the crown terms were in the
   shaders already).
+
+#### Sea saturation (2026-12-18, `pch`)
+
+The owner found the sea a little too saturated after the postcard grade (deep royal blue, candy turquoise in the
+shallows). `pch`'s `ocean`: `deep` and `shallow` moved some 25 % towards their grey (0.05 / 0.17 / 0.29, 0.16 / 0.50 /
+0.52), `swell` 0.22 -> 0.16 (the far water mirrors a little less of the deep zenith blue). Measured (sRGB, HSV
+saturation, the screenshots at segments 1138, 1450, 70): open water 0.70 ... 0.83 -> 0.57 ... 0.66 (hue 219° kept),
+the shallows at the beach 0.61 -> 0.50. The horizon blend (`fade`, `fade_max`), the glitter path and the wet sand are
+unchanged.
 
 #### Vegetation colour (2026-12-18, `pch`)
 
