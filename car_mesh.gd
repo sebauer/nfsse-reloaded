@@ -260,15 +260,19 @@ const COAT_KNEE := 0.3
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
 ## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
-## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc
-## and a little glare; wider and dimmer with "Paint roughness"), radiance COAT_SUN_RADIANCE × sun colour × energy ×
+## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc;
+## wider and dimmer with "Paint roughness") plus a faint wide halo (COAT_SUN_HALO: width in radians, peak relative to
+## the core), radiance COAT_SUN_RADIANCE × sun colour × energy ×
 ## the coat's Schlick Fresnel at v·h (F0 COAT_F0: 4 head-on, up to 100 at grazing), × coat × reflection strength ×
 ## "Sun glint" (sun_glint, --sunglint=<k>, 0 ... 3, default 1), faded out on faces turned from the sun. The core is
 ## far above the bloom threshold, so the bloom puts a halo around it. Not shadowed (an emission term knows no shadow
 ## map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight. Until 2026-12-16: peak 3 ×
-## (1 ... 2 to grazing), 0.06 rad.
-const COAT_SUN_RADIANCE := 100.0
-const COAT_SUN_SIZE := 0.06
+## (1 ... 2 to grazing), 0.06 rad; until 2026-12-18 one lobe, 100 at 0.06 rad (a big blown-out disc as large as a
+## headlight; the paint review): now a core of a third of the width, 1.6 × as hot (about a fifth of the energy, so the
+## bloom stays small) and the halo for the gentle falloff.
+const COAT_SUN_RADIANCE := 160.0
+const COAT_SUN_SIZE := 0.022
+const COAT_SUN_HALO := Vector2(0.15, 0.015)
 ## Metallic flakes (Reloaded, panel "Metallic flakes", flakes, --flakes=<k>, 0 ... 1, 0 = off): the paint's flakes as a
 ## second, wide sun lobe (FLAKE_SIZE radians) tinted by the paint colour (the soft coloured sheen around the glint of
 ## a metallic paint), peak flakes × FLAKE_GAIN × sun colour × energy, × coat × reflection strength like the glint; up
@@ -611,7 +615,7 @@ float knee_scale(float y, float k, float w) {
 }
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
-uniform vec2 sun_glint = vec2(100.0, 0.06);     // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE
+uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE, COAT_SUN_HALO
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 uniform float boost_w = 0.0;                         // weight of the art-directed boosts (0 in dark scenes / tunnels)
@@ -694,8 +698,12 @@ void fragment() {
 			float nl = dot(cw_n, sun_dir);
 			if (nl > 0.0 && coat > 0.0) {
 				float th = acos(clamp(dot(cw_r, sun_dir), -1.0, 1.0));
+				// two lobes: a small hot core (the sun's disc) and a faint wide halo (COAT_SUN_HALO), both wider and
+				// dimmer with "Paint roughness"
 				float sz = sun_glint.y + a.x * a.x;
-				float lobe = exp(-th * th / (sz * sz)) * (sun_glint.y / sz) * (sun_glint.y / sz);
+				float szh = sun_glint.z + a.x * a.x;
+				float lobe = exp(-th * th / (sz * sz)) * (sun_glint.y / sz) * (sun_glint.y / sz)
+						+ sun_glint.w * exp(-th * th / (szh * szh)) * (sun_glint.z / szh) * (sun_glint.z / szh);
 				vec3 hv = normalize(sun_dir + cw_v);
 				float fs = 0.04 + 0.96 * pow(1.0 - clamp(dot(sun_dir, hv), 0.0, 1.0), 5.0);
 				float sf = smoothstep(0.0, 0.15, nl);
@@ -1329,7 +1337,7 @@ func apply_look() -> void:
 			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
-		m.set_shader_parameter("sun_glint", Vector2(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE))
+		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE, COAT_SUN_HALO.x, COAT_SUN_HALO.y))
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
 		m.set_shader_parameter("lr_k", lamp_reflect)

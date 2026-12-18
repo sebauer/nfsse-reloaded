@@ -2059,6 +2059,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   mirrors at grazing angles (an olive band on pillars and the rear window that read as yellow trim) is no longer the
   only reflection there. Emission on top of Godot's reflection, capped with "Sky in coat" at 1 − the coat's own
   reflectance, × coat × reflection strength × `boost_w`; it shows no lamps (sky and a flat ground only).
+- Sun glint, two lobes (2026-12-18): the single 0.06 rad lobe was a blown-out white disc as large as a headlight. Now
+  a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
+  bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle
+  falloff; both wider and dimmer with "Paint roughness".
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
