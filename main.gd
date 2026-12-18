@@ -734,8 +734,8 @@ func _build_world() -> void:
 	we.environment = e; add_child(we); env = e
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
+	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders (before the coat reads its turn)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
-	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders
 	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(modern, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: modern_horizon.set_sky(modern, scene_light))
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
@@ -990,7 +990,10 @@ func _load_track(i: int) -> void:
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
-	if road != null: modern.apply_sky(env, scene_light, road.track_name)   # modern look: an HDRI instead (off: nothing)
+	if road != null and modern.apply_sky(env, scene_light, road.track_name):   # modern look: an HDRI instead (off: nothing)
+		# ... and the car's coat mirrors that sky, not the horizon picture (CarMesh SKY_GROUND_EST)
+		CarMesh.sky_material = modern.sky.sky_material
+		CarMesh.sky_top = modern.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
 	if road == null or track_root == null or modern_horizon.nodes.is_empty() or not is_instance_valid(modern_horizon.nodes[0]) \
 			or not track_root.is_ancestor_of(modern_horizon.nodes[0]): modern_horizon.active = false   # (no model: no landscape)
 	cam.far = modern_horizon.far_plane()         # the game's 3000 m; with the modern look's distant landscape as far as that reaches

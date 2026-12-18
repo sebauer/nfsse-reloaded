@@ -427,7 +427,7 @@ func _pre_draw_glare(x: Transform3D, vs: Vector2, dt: float, cut: bool) -> void:
 	if target > 0.0 and sun != null and sun.is_inside_tree():
 		var d := sun.global_transform.basis.z.normalized()      # towards the sun
 		if not is_nan(gl_row) and is_nan(scene_light.sun_elev_set) and is_nan(scene_light.sun_heading_set) \
-				and CarMesh.sky_material != null:
+				and CarMesh.sky_material != null and CarMesh.sky_material.get_shader_parameter("horizon_row") != null:   # (the horizon picture's sun)
 			var m := CarMesh.sky_material
 			var rpt: float = m.get_shader_parameter("rows_per_tan")
 			var row: float = m.get_shader_parameter("horizon_row")

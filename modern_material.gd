@@ -695,6 +695,42 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 	update_sun()
 	return true
 
+## The HDRI sky's zenith blue as its shader shows it (sRGB; the car coat's sky level, CarMesh.sky_top): of the
+## samples ZENITH_SAMPLES (elevations, azimuth steps) away from the HDRI's sun the one of median luminance, so the blue
+## and not a cloud; through the sky shader's grade, exposure, contrast, zenith blue and roll-off. Black without a sky.
+const ZENITH_SAMPLES := [[50.0, 60.0, 70.0, 80.0], 24]
+func sky_zenith_color() -> Color:
+	if sky == null: return Color.BLACK
+	var m := sky.sky_material as ShaderMaterial
+	var tex := m.get_shader_parameter("pano") as Texture2D
+	if tex == null: return Color.BLACK
+	var img := tex.get_image()
+	if img == null or img.is_empty(): return Color.BLACK
+	if img.is_compressed(): img.decompress()
+	var grade: Basis = m.get_shader_parameter("grade"); var ex := float(m.get_shader_parameter("exposure"))
+	var gamma := float(m.get_shader_parameter("gamma")); var knee := float(m.get_shader_parameter("knee"))
+	var zen: Vector3 = m.get_shader_parameter("zenith"); var zel: Vector2 = m.get_shader_parameter("zenith_el")
+	var hs := Vector3(0.0, sin(sky_sun_el), -cos(sky_sun_el)).rotated(Vector3.UP, -sky_sun_az)   # the HDRI's sun, unturned
+	var got: Array = []
+	for el: float in ZENITH_SAMPLES[0]:
+		for k in int(ZENITH_SAMPLES[1]):
+			var az := TAU * k / float(ZENITH_SAMPLES[1])
+			var e := Vector3(sin(az) * cos(deg_to_rad(el)), sin(deg_to_rad(el)), -cos(az) * cos(deg_to_rad(el)))
+			if rad_to_deg(e.angle_to(hs)) < 30.0: continue
+			var u := fposmod(atan2(e.x, -e.z) / TAU + 0.5, 1.0); var v := acos(e.y) / PI
+			var p := img.get_pixel(mini(int(u * img.get_width()), img.get_width() - 1), mini(int(v * img.get_height()), img.get_height() - 1))
+			var c := (grade * Vector3(p.r, p.g, p.b)).maxf(0.0) * ex
+			c = Vector3(pow(c.x, gamma), pow(c.y, gamma), pow(c.z, gamma))
+			var blue := smoothstep(0.2, 0.55, (c.z - c.x) / maxf(c.z, 1e-4))
+			c *= Vector3.ONE.lerp(zen, blue * smoothstep(zel.x, zel.y, el))
+			var mx := maxf(c.x, maxf(c.y, c.z))
+			if mx > knee: c *= (knee + (1.0 - knee) * (1.0 - exp(-(mx - knee) / (1.0 - knee)))) / mx
+			got.append(c)
+	if got.is_empty(): return Color.BLACK
+	got.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.dot(Vector3(0.2126, 0.7152, 0.0722)) < b.dot(Vector3(0.2126, 0.7152, 0.0722)))
+	var z: Vector3 = got[got.size() / 2]
+	return Color(minf(z.x, 1.0), minf(z.y, 1.0), minf(z.z, 1.0)).linear_to_srgb()
+
 ## Turns the HDRI so that its sun stands where the scene's sun is (heading only; the elevation is the HDRI's own).
 ## Also called when the panel's sun sliders move (SceneLight.coat_sun_changed).
 func update_sun() -> void:

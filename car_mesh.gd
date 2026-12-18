@@ -249,6 +249,15 @@ const SKY_SATURATION := 0.4
 ## default coat the boot / roof's coat contribution on CY1 seg 60 is 35 / 255 (59 without the knee), AL1 seg 200 36
 ## (37.5), CL1 seg 300 15 (16).
 const COAT_KNEE := 0.12
+## Modern look (HDRI sky, modern_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
+## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
+## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
+## disc, the sun glint is the coat's sun), the same sky Godot's reflection path shows (the probe's sky and the
+## radiance cubemap), so the paint no longer mixes in the game's horizon picture, which the modern look does not
+## draw. sky_top is then the HDRI's zenith blue (ModernMaterial.sky_zenith_color, for sky_level), sky_horizon its
+## horizon (haze_auto_color). Below the horizon the knee's estimate is the HDRI's horizon × SKY_GROUND_EST (the probe
+## shows road and ground there; the picture's bottom rows played that part before).
+const SKY_GROUND_EST := 0.4
 ## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc
 ## and a little glare; wider and dimmer with "Paint roughness"), radiance COAT_SUN_RADIANCE × sun colour × energy ×
@@ -293,7 +302,7 @@ static var sky_boost := SKY_BOOST           # "Sky in coat" (--skyboost=<k>): th
 static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection, 0 = off
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
-static var sky_material: ShaderMaterial     # the horizon sky (main.gd HORIZON_SHADER) the coat's sky maps, null = gradient
+static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the modern HDRI sky, null = gradient
 static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × COAT_SUN_RADIANCE, 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
@@ -504,9 +513,36 @@ uniform float sky_sat = 1.0;        // SKY_SATURATION
 uniform vec2 coat_knee = vec2(0.0, 0.0);   // COAT_KNEE level (0 = off), weight (daylight, 0 in dark scenes)
 uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);   // the sky's horizon fog: amount, fall (degrees), unused
 uniform vec3 sky_fog_col : source_color = vec3(0.7);
-// the coat's sky in direction r: the horizon picture mapped as main.gd HORIZON_SHADER (above it the top colour),
-// else a gradient horizon colour -> top colour
+// modern look: the HDRI sky (modern_material.gd SKY_SHADER) instead of the horizon picture
+uniform bool sky_hdri = false;
+uniform sampler2D sky_pano : filter_linear, repeat_enable;
+uniform vec4 sky_hd = vec4(0.0, 1.0, 0.7, 1.0);   // yaw, exposure, knee, gamma
+uniform mat3 sky_grade = mat3(1.0);
+uniform vec3 sky_zen = vec3(1.0);                 // zenith, zenith_el
+uniform vec2 sky_zen_el = vec2(2.0, 30.0);
+uniform vec3 sky_hsun = vec3(0.0, 1.0, 0.0);      // hdri_sun, sun_cap
+uniform vec3 sky_scap = vec3(1.0e4, 6.0, 40.0);
+uniform float sky_ground = 0.4;                   // SKY_GROUND_EST
+// the HDRI sky in direction e as SKY_SHADER draws it (grade, exposure, contrast, the HDRI sun's cap, the deeper blue
+// towards the zenith, the roll-off), without the drawn sun disc (the coat's sun glint is the sun)
+vec3 hdri_sky(vec3 e) {
+	vec2 uv = vec2(atan(e.x, -e.z) / TAU + 0.5 + sky_hd.x, acos(clamp(e.y, -1.0, 1.0)) / PI);
+	vec3 c = pow(max(sky_grade * textureLod(sky_pano, uv, 0.0).rgb, vec3(0.0)) * sky_hd.y, vec3(sky_hd.w));
+	float el = degrees(asin(clamp(e.y, -1.0, 1.0)));
+	float ah = degrees(acos(clamp(dot(e, sky_hsun), -1.0, 1.0)));
+	float cap = mix(sky_scap.x, 1.0e4, smoothstep(sky_scap.y, sky_scap.z, ah));
+	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	if (lum > cap) c *= (cap + (lum - cap) * 0.15) / lum;
+	float blue = smoothstep(0.2, 0.55, (c.b - c.r) / max(c.b, 1e-4));
+	c *= mix(vec3(1.0), sky_zen, blue * smoothstep(sky_zen_el.x, sky_zen_el.y, el));
+	float m = max(c.r, max(c.g, c.b));
+	if (m > sky_hd.z) c *= (sky_hd.z + (1.0 - sky_hd.z) * (1.0 - exp(-(m - sky_hd.z) / (1.0 - sky_hd.z)))) / m;
+	return c;
+}
+// the coat's sky in direction r: the HDRI sky (modern look; below the horizon its horizon row), the horizon picture
+// mapped as main.gd HORIZON_SHADER (above it the top colour), else a gradient horizon colour -> top colour
 vec3 coat_sky(vec3 r) {
+	if (sky_hdri) return hdri_sky(normalize(vec3(r.x, max(r.y, 0.0), r.z)));
 	if (!sky_has_pic) return mix(sky_hor, sky_top, smoothstep(0.0, sky_shape.x, r.y));
 	float u = atan(-r.x, r.z) / TAU * sky_map.x;
 	if (sky_mirror) {
@@ -521,9 +557,11 @@ vec3 coat_sky(vec3 r) {
 	return mix(sky_top, c.rgb, c.a);
 }
 // the environment's radiance in direction r as the probe sees its sky: coat_sky plus the sky's horizon fog
-// (main.gd HORIZON_SHADER); below the horizon the picture's bottom rows (an estimate of the scenery)
+// (main.gd HORIZON_SHADER, modern_material.gd SKY_SHADER); below the horizon the picture's bottom rows, with the
+// HDRI its horizon × SKY_GROUND_EST (an estimate of the scenery)
 vec3 env_est(vec3 r) {
 	vec3 col = coat_sky(r);
+	if (sky_hdri && r.y < 0.0) col *= sky_ground;
 	if (sky_fog.x > 0.0) {
 		float el = degrees(atan(r.y, max(length(r.xz), 1e-5)));
 		col = mix(col, sky_fog_col, sky_fog.x * (1.0 - smoothstep(0.0, sky_fog.y, el)));
@@ -1255,13 +1293,23 @@ func apply_sky() -> void:
 		m.set_shader_parameter("sky_contrast", SKY_CONTRAST)
 		m.set_shader_parameter("sky_sat", SKY_SATURATION)
 		var sm := sky_material
-		m.set_shader_parameter("sky_has_pic", sm != null)
+		var hd := sm != null and sm.get_shader_parameter("pano") != null     # modern look: the HDRI sky
+		m.set_shader_parameter("sky_hdri", hd)
+		m.set_shader_parameter("sky_has_pic", sm != null and not hd)
 		m.set_shader_parameter("sky_fog", Vector3.ZERO)
 		if sm != null:
 			var fa = sm.get_shader_parameter("fog_amount")
 			if fa != null and float(fa) > 0.0:
 				m.set_shader_parameter("sky_fog", Vector3(float(fa), float(sm.get_shader_parameter("fog_fall")), 0.0))
 				m.set_shader_parameter("sky_fog_col", sm.get_shader_parameter("fog_color"))
+		if hd:
+			m.set_shader_parameter("sky_pano", sm.get_shader_parameter("pano"))
+			m.set_shader_parameter("sky_hd", Vector4(_sp(sm, "yaw", 0.0), _sp(sm, "exposure", 1.0), _sp(sm, "knee", 0.7), _sp(sm, "gamma", 1.0)))
+			m.set_shader_parameter("sky_grade", _sp(sm, "grade", Basis.IDENTITY))
+			m.set_shader_parameter("sky_zen", _sp(sm, "zenith", Vector3.ONE)); m.set_shader_parameter("sky_zen_el", _sp(sm, "zenith_el", Vector2(2.0, 30.0)))
+			m.set_shader_parameter("sky_hsun", _sp(sm, "hdri_sun", Vector3.UP)); m.set_shader_parameter("sky_scap", _sp(sm, "sun_cap", Vector3(1.0e4, 6.0, 40.0)))
+			m.set_shader_parameter("sky_ground", SKY_GROUND_EST)
+		elif sm != null:
 			m.set_shader_parameter("sky_pic", sm.get_shader_parameter("horizon"))
 			m.set_shader_parameter("sky_mirror", sm.get_shader_parameter("mirror"))
 			m.set_shader_parameter("sky_map", Vector4(sm.get_shader_parameter("widths_per_turn"),
@@ -1271,6 +1319,11 @@ func apply_sky() -> void:
 	for l: Array in look:
 		var m := l[0] as ShaderMaterial
 		m.set_shader_parameter("sun_dir", sky.sun_dir); m.set_shader_parameter("sun_col", sky.sun_col)
+
+## A uniform of the sky's material, `def` while it was never set.
+static func _sp(sm: ShaderMaterial, name: String, def: Variant) -> Variant:
+	var v: Variant = sm.get_shader_parameter(name)
+	return def if v == null else v
 
 ## The coat's gain (× COAT_F0): "Coat reflection", capped at COAT_LAMP_GAIN where the probe may
 ## mirror lamps: in a "dark" scene (sky.dark) and, by the tunnel amount (1 - daylight), in tunnels. The physical part

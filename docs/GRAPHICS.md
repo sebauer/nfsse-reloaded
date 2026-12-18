@@ -1033,9 +1033,11 @@ as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, speed blur,
   darker of the two).
 - Measured with all of it (1600 x 900, RX 9070 XT, 840 frames from segment 240 / 985 at 150 km/h, `--print-fps`,
   default post settings): 257 / 382 FPS without `--modern`, 220 / 312 with it (with `--nomsaa`: 207 / 314).
-- Open: the sun glare stands at the scene light's direction (or the painted sun's row of the horizon picture),
-  the HDRI's sun only shares the heading; the car's clear coat still mirrors the horizon picture, not the HDRI; the
-  HDRI is graded by the Look like the horizon picture (its roll-off below 1 was tuned for the linear tonemapper).
+- Open: the HDRI's own sun only shares the scene sun's heading (the hero sky draws a sun at the scene sun's
+  direction, where the sun glare stands too); the HDRI is graded by the Look like the horizon picture (its roll-off
+  below 1 was tuned for the linear tonemapper). The car's clear coat mirrors the HDRI since 2026-12-18 (before: its
+  "Sky in coat" and "Coat limit" still read the horizon picture; see "Car materials", "What the paint reflects in the
+  modern look").
 
 What it does:
 
@@ -2012,6 +2014,28 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   reflection is limited by the model's smoothed normals more than by the probe. With the probe off
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
+- What the paint reflects in the modern look (checked 2026-12-18 with the inspection camera, CL1 `pch`, by tinting
+  one source at a time and looking at close-ups of bonnet, door and boot). Godot's specular path (the coat's F0, the
+  base's specular, glass, chrome) reflects the "Reflect scenery" probe and, outside it or with the probe off, the
+  radiance cubemap; both hold the modern HDRI sky (`modern_material.gd` `SKY_SHADER`, grading and hero zenith
+  included): the HDRI tinted magenta turned the whole paint magenta, clouds and all. The probe renders the scenery
+  within `PROBE_MAX_DISTANCE` (250 m), the modern sea and landscape included where they are that near (tinted red:
+  red bands on the side and the rear pillar towards the sea), and the sky beyond; the small things of
+  `ModernMaterial.DETAIL_LAYER` (grass, scatter) not. But "Sky in coat" (the coat's extra sky, emission) and the
+  "Coat limit"'s estimate of the reflected radiance still mapped the game's horizon picture, which the modern look
+  does not draw (`CarMesh.sky_material` was set by `_set_horizon` and never replaced): the picture tinted green
+  showed green on bonnet, wing and door (up to 20 ... 36 of 255), and the knee measured the darker picture instead of
+  the HDRI. Fix: with the HDRI sky `main.gd` hands its material to `CarMesh.sky_material`; the body shader's
+  `hdri_sky` samples the panorama exactly as `SKY_SHADER` (grade, exposure, contrast, the HDRI sun's cap, the deeper
+  zenith blue, roll-off; not the drawn sun disc, the sun glint is the coat's sun), `sky_top` is the HDRI's zenith
+  blue (`ModernMaterial.sky_zenith_color`: the median of samples at 50 ... 80° elevation away from the HDRI's sun, for
+  the level normalisation), `sky_horizon` its horizon (`haze_auto_color`); below the horizon the knee's estimate is
+  the HDRI's horizon × `SKY_GROUND_EST` (0.4; the probe shows road and ground there). The green test shows nothing on
+  the paint afterwards. The HDRI's sun is turned before the coats read it (signal order in `main.gd`), and the sun
+  glare reads a painted sun row only from the horizon picture. Side effect: the knee now sees the brighter HDRI
+  (zenith luminance about 0.2 linear instead of the picture's 0.09), so at the default 0.12 the coat's reflection on
+  CL1 modern is weaker than before (bonnet, mean red channel of the paint 5.5 instead of 10.8; `--coatknee` 0.25 ...
+  0.3 gives the old strength, 0 = 16). Classic look: pixel-identical (`--aa=msaa4`, bonnet and door close-ups).
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
