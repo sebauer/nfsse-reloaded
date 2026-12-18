@@ -708,8 +708,9 @@ static reading, not checked by emulation or in the game.
   Open: the eye
   adaptation knows tunnel node runs only (not CL3's forest roof or TR7's hall).
   DROPPED 2026-12-17 (owner: "alles Speed/Motion-Blur-mäßige wieder ausbauen"): the motion blur (part B) and the
-  speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git, docs/LIGHTING.md
-  1.11.5 / 1.11.6 keep their numbers as notes. The camera cuts stay (the sun glare snaps on them).
+  speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git.
+  RESTORED 2026-12-18 at the owner's request: the speed blur in its depth-aware form (the speedfx rework below,
+  branch speedblur; docs/LIGHTING.md 1.11.6). The motion blur (part B, 1.11.5) stays removed.
   2026-12-15 (part B, replaced the same day, dropped 2026-12-17): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
   in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
   "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
@@ -722,7 +723,7 @@ static reading, not checked by emulation or in the game.
   noticing at 2 samples), overtaking and being overtaken (other cars), steering hard and the cockpit on gravel
   (turning share), B (look back) and C (no smear when switching), crashes (camera 13), smoke over the road, a low and
   a high frame rate (the smear should look the same). An exported build would need the Easy Compositor plugin enabled.
-  2026-12-15 (part C, dropped 2026-12-17): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
+  2026-12-15 (part C): the owner saw practically nothing of the motion blur when driving (straight ahead the scenery
   near the vanishing point hardly moves). Added a stylised speed blur (speed_blur.gd, our own CompositorEffect, docs/
   LIGHTING.md 1.11.6): a radial blur towards the projection centre, from 100 km/h to full at 260 km/h, a clear
   ellipse in the centre, the own car kept sharp by depth, off on cuts / look back / crash road camera; panel rows
@@ -732,6 +733,17 @@ static reading, not checked by emulation or in the game.
   in the game: AL1 / CL1 flat out, chase and cockpit: noticeable but subtle at the default? (try k 0.5 ... 1.5, start
   / full speed, the clear centre); the fade-in when accelerating (no pop), C and B (no blur on the switch / looking
   back), a crash, the car's outline in the chase views (no halo), a tree against the sky at the edge.
+  2026-12-17 (speed blur rework, branch speedfx): the owner did not perceive the speed blur at all. Rebuilt after a
+  research pass (docs/LIGHTING.md 1.11.6) as the racing games' view blur: streaks along the lines from the focus of
+  expansion (the camera's travel direction), length ∝ offset × depth share (full up to 12 m, ∝ 1 / depth beyond, the
+  far scenery and sky 0.1), so the near road and roadside streak and the far centre stays sharp; from 50 km/h to full
+  at 300 km/h, 20 % of the offset at k 1 (the near road at the bottom edge 10 % of the height), capped at 25 %; the own
+  car masked by its 3D box (no sharp box of road around it), taps centred (a shutter), tap count follows the length.
+  New rows "Speed blur near range" (`--sbnear`), "far share" (`--sbfar`); k up to 3, quality up to 32. About +0.1 ms
+  GPU. To check in the game: AL1 / CL1 flat out, chase and cockpit: felt like Forza Horizon / GT7 but not Underground?
+  (try k 0.6 ... 1.5, "from" 30 ... 120, near range 6 ... 25); slides and crests (the streaks follow the travel, not
+  the nose); the car's outline and the road right behind it; trees and poles passing close; tunnels (walls near:
+  strong streaks); B, C, crash, reset.
   2026-12-15 (MSAA edge seam): the dotted dark line in the sky along the tree walls' top edge and the light seam on
   the grass slopes' upper edge (AL1 seg 1614, CY1 seg 60) were the repeat sampler wrapping the texture's opposite edge
   row in, made visible by MSAA's extrapolated UVs at polygon edges; the track shader now holds v inside the edge texel

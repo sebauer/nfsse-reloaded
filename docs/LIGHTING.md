@@ -66,8 +66,8 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
                  (1.11.7); the eye adaptation at long tunnel portals moves the exposure for a moment (1.11.3)
  PostFx          post_fx.gd (1.11): MSAA (+ alpha to coverage on the track shader's cut surfaces), SSAO (ambient
                  occlusion before the lighting sum), the road reflections (main camera, after the transparent pass, on
-                 the road strips only, 1.11.8), the sun glare (main camera, after the transparent pass, 1.11.9), the
-                 colour grade LS.grade after the tonemapper (Godot adjustments; Modern: × the base grade), the
+                 the road strips only, 1.11.8), the speed blur (main camera, after the transparent pass, 1.11.6), the
+                 sun glare (main camera, after the transparent pass, 1.11.9), the colour grade LS.grade after the tonemapper (Godot adjustments; Modern: × the base grade), the
                  vignette (Modern, main camera, before the tonemapper, 1.11.7)
    ▼
  cockpit         cockpit.gd (section 1.9): the 2D dashboard of camera mode 0 × the light measured by a probe in the
@@ -1282,9 +1282,9 @@ camera; at CL3 T 1350 / 1400 the beams cross the sky as soft warm bands. At 1450
 Cost: not measurable here (with and without the beam both at the 120 fps cap of the test runs, 8.33 ms).
 Check: `verify/lighthouse.gd`.
 
-### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16)
+### 1.11 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, look, road gloss, sun glare (post_fx.gd, 2026-12-15; look, road gloss, sun glare 2026-12-16; speed blur restored 2026-12-18)
 
-`PostFx` (main.gd `post`) holds four modern extras (1.11.1 ... 1.11.4; the speed and motion blur, 1.11.5 / 1.11.6, were removed), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default,
+`PostFx` (main.gd `post`) holds five modern extras (1.11.1 ... 1.11.4 and the speed blur, 1.11.6; the motion blur, 1.11.5, was removed), the look switch (1.11.7), the road reflections' effect (driven by the track material's road gloss, 1.11.8) and the sun glare (1.11.9), all on by default,
 each with a panel control and a command line
 switch (docs/SETUP.md). Every constant is in the table 2.8. Cost at the AL1 field start (8 cars, 1600x900, Radeon 9070
 XT, `--fxbench=145,265`): render GPU time 1.58 ms mean / 3.03 ms p99 with all four on, 1.30 / 2.73 ms with all off
@@ -1376,9 +1376,98 @@ from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for th
 
 Removed 2026-12-17 (owner), history in git.
 
-#### 1.11.6 Speed blur
+#### 1.11.6 Speed blur (speed_blur.gd, post_fx.gd `SB_*`; reworked 2026-12-17)
 
-Removed 2026-12-17 (owner), history in git.
+Removed 2026-12-17 together with the motion blur and restored 2026-12-18 at the owner's request in this depth-aware
+form (the motion blur stays removed).
+
+The "view blur" of modern racing games: at speed the near road and the roadside streak along their motion on the
+screen while the view ahead stays sharp. The first version (2026-12-15: a plain radial blur, 3 % of the distance from
+the centre, the same at every depth, from 100 km/h) was not perceived at all in the game; this one is built from what
+the research below says the games do.
+
+Research (2026-12-17). Studios publish little about it; what there is:
+- The classic speed blur is a full-screen radial (zoom) blur centred on the screen, cheap and a staple of older racing
+  games; newer games moved to velocity-based (per-pixel) motion blur ([InnoGames, "Shader exploration: the art of
+  blurring"](https://blog.innogames.com/shader-exploration-the-art-of-blurring/)). Unreal's old pipeline had a radial
+  blur sharing a pass with the motion blur, limited to the outer areas of the screen
+  ([UDK MotionBlur](https://docs.unrealengine.com/udk/Three/MotionBlur.html)).
+- Camera motion blur needs no velocity buffer: each pixel's motion comes from its depth and the current and previous
+  camera; near geometry moves more and blurs more than far geometry; in a racing game the race cars are masked to stay
+  crisp ([GPU Gems 3, ch. 27](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect)).
+  For forward travel that motion runs along the lines from the focus of expansion (the point the camera moves
+  towards) with a length ∝ offset from it / depth: the far centre and the sky barely move, the road next to the car
+  and the roadside move most. This is the look of Forza Horizon and Gran Turismo: their blur is the camera's motion
+  blur (always on in Horizon's chase views; players report it missing in Forza's cockpit and dashboard cameras,
+  [forza.net](https://forums.forza.net/t/graphics-motion-blur-not-active-in-cockpit-and-dashboard-cameras/630387)).
+- Engines cap the length as a share of the screen (Unreal `MotionBlurMax`, in percent of the screen width,
+  [Epic API](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Plugins/DisplayClusterConfiguration/FDisplayClusterC-_12?lang=en-US));
+  Unity HDRP clamps the camera's rotation separately, so turning does not smear the whole screen
+  ([HDRP Motion Blur](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@8.3/manual/Post-Processing-Motion-Blur.html)).
+  Racing games exaggerate the blur compared with other genres
+  ([Unity manual](https://docs.unity3d.com/2019.1/Documentation/Manual/PostProcessing-MotionBlur.html)).
+- A study on Split/Second (MIT / Disney) found the simulated blur noticeable to players but not clearly improving the
+  experience ([Sharan et al. 2013](https://people.csail.mit.edu/lavanya/PDF/sharanetal13_MIG.pdf)): it must not be
+  overdone (Need for Speed Underground's full-screen smear with overlays is the counter-example).
+- No published numbers for Forza Horizon 5 or GT7 (start speed, curve, lengths) were found; the defaults below are
+  tuned on screenshots and are for the owner to set in the game.
+
+So: depth-aware, along the screen motion of the scene (not a uniform zoom), from a moderate speed, long on the near
+road and roadside at top speed, the own car masked, rotation not blurred (a turn only fades the effect out), no FOV
+change, no vignette. Why not the per-pixel motion blur (1.11.5): with a real shutter the forward motion near the
+vanishing point is too small to show (2026-12-15); the speed blur is the same geometry with a stylised length.
+
+How (`SpeedBlur`, our own `CompositorEffect`, plain RenderingDevice, two compute dispatches: a copy of the picture,
+then the blur back into it; main camera, after the road reflections and before the sun glare, after the transparent
+pass, HDR before glow and the tonemapper). Per pixel: d = its offset from the focus (picture coordinates), r = |2 d| (the picture's edge at 1 in
+both axes), mask = smoothstep(clear, clear + soft, r); depth share f = max(min(1, near / z), far) (z = view depth
+from the projection's z row, Godot's reverse Z; the sky has z = ∞ and gets `far`); streak = d × `SB_AMOUNT` × weight
+× mask × f, capped at `SB_MAX_LEN` 0.25 of the picture height. Taps centred on the pixel (half before, half after: a
+shutter), about one per 3 px of the streak (`TAP_PX`), at most "quality", the start jittered per pixel by interleaved
+gradient noise (no steps; linear filtering), equal weights, the pixel itself counted once. All lengths are shares of
+the picture, the same at every resolution.
+
+Focus of expansion: the camera's own travel direction (its position change per drawn frame), eased over `SB_DIR_TAU`
+0.15 s and held within `SB_DIR_MAX_DEG` 30° of straight ahead (straight ahead below `SB_DIR_MIN_MS` 3 m/s, on a cut,
+or when that point is behind the camera), so in a slide or over a crest the streaks converge where the car goes, not
+where it points. The sun glare keeps the straight-ahead point.
+
+The own car (chase views): the shader rebuilds each pixel's point from its depth and tests it against the car's body
+box (car_mesh.gd `body_box` + `SB_CAR_PAD` 0.12 m, reaching `SB_CAR_DROP` 0.4 m further down for the wheels; the box
+placeholder's own box without a model): inside = the car, not blurred, and taps on it do not count, so the car stays
+sharp and is not smeared into the scenery; full blur `SB_CAR_FADE_M` 0.25 m outside the box. The road around the car
+blurs right up to it (the first rework used the car's screen rectangle and left a sharp box of road around it). In the
+views from the seat the car is hidden (no test). The HUD and the cockpit dashboard are 2D on top; the mirror's camera
+has no compositor.
+
+Strength over time: weight = k × smoothstep(from, full at, speed in km/h) × view, eased over `SB_TAU` 0.25 s (no pop),
+frame-rate independent (the length depends on the speed, not on the frame time). view = 0 while looking back (B: the
+chase turn and the bumper camera) and in the crash's road camera (mode 13). Cuts
+(`PostFx._pre_draw`): a view change, reset or camera jump sets the weight to 0 at once (then it eases back in), and it
+fades out while the camera turns faster than 120 ... 300 °/s (spins).
+
+Knobs (panel section "Lights, glow & post", table 2.8):
+
+| Panel row (flag) | Default | Range | What |
+|---|---|---|---|
+| "Speed blur" (`--speedblur=<k>`, `--nospeedblur`) | 1 | 0 ... 3 (0 = off, no cost) | × `SB_AMOUNT` 0.2: at full weight and depth share 1 the streak is 20 % of the offset (the near road at the bottom edge: 10 % of the picture height; capped at 25 %) |
+| "Speed blur from" / "full at" (`--sbstart`, `--sbfull`) | 50 / 300 km/h | 0 ... 400 | weight = smoothstep(from, full at, speed); about 0.5 at 175, 0.65 at 200, 0.9 at 250 km/h |
+| "Speed blur near range" (`--sbnear=<m>`) | 12 m | 3 ... 60 | full streak up to this depth, ∝ 1 / depth beyond: larger = the far scenery streaks more |
+| "Speed blur far share" (`--sbfar=<f>`) | 0.1 | 0 ... 1 | the least depth share (far scenery, sky); 1 = no depth falloff (the old uniform radial blur) |
+| "Speed blur clear centre" (`--sbcenter=<r>`) | 0.15 | 0 ... 0.8 | radius of the sharp ellipse around the focus (picture edge = 1) |
+| "Speed blur edge softness" (`--sbsoft=<r>`) | 0.5 | 0.1 ... 1 | width of the fade from the clear centre to full |
+| "Speed blur quality" (`--sbsamples=<n>`) | 16 | 4 ... 32 | most taps per pixel (short streaks use fewer) |
+
+Every combination is artefact-free on the screenshots: at the extreme (k 3, 32 samples, 185 km/h) long, smooth
+streaks (Underground-like, as intended only at the end of the slider), no steps, the car's outline clean. At the
+defaults below about 100 km/h only the road right at the bottom edge moves a little.
+
+Cost (1600×900, AL1 field start `--fxbench=145,265`, forced on with `--sbstart=0 --sbfull=10`, two paired runs; the
+render GPU time is noisy): mean 1.78 / 1.88 ms (p50 1.64 / 1.76) on vs 1.83 / 1.80 ms (p50 1.60 / 1.63) off
+(`--nospeedblur`), about +0.1 ms at most; the extreme (k 3, 32 samples) 1.97 ms (p50 1.85). Screenshots (VORHER = the
+2026-12-15 version, NACHHER = this one; stacked JPEGs in workspaces/speedfx/shots/): AL1 seg 300 chase at 205 km/h
+(185 at the shot) `sb_al1_chase_200kmh.jpg`, CL1 seg 200 chase at 255 km/h (230 at the shot) `sb_cl1_chase_250kmh.jpg`,
+AL1 cockpit `sb_al1_cockpit_200kmh.jpg`, the extreme `sb_al1_chase_max.jpg`.
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
@@ -1475,7 +1564,7 @@ other surface of the game 127 or ≤ 121); `SPECULAR` stays 0, so the sky's radi
 would show the open sky on the road).
 
 **Reflections** (`RoadReflections`, road_reflections.gd, a CompositorEffect first on the main camera, after the
-transparent pass, before the sun glare and vignette, HDR before glow and tonemapper; resolved colour and depth
+transparent pass, before the speed blur, sun glare and vignette, HDR before glow and tonemapper; resolved colour and depth
 under MSAA; `needs_normal_roughness`):
 
 ```
@@ -1512,7 +1601,7 @@ has the gloss's sheen (that is in the material).
 (`--ssrview` checked with MSAA 4x and with `--nomsaa`: both work). Look (AgX, exposure 1.25): the reflection is added in HDR
 before the tonemapper, so it rolls off like the rest; the lamp knee keeps a reflected lamp at about 1 × BRDF × 3, below
 the bloom threshold (1.3 × 1.25) except at the most grazing angles. Bloom: a reflected lamp blooms only if it passes
-that threshold. Car lamps: the headlights add
+that threshold. Speed blur: after the reflections, so they blur with the picture. Car lamps: the headlights add
 no gloss on the road (their own term, 1.8); the red rear light adds a sheen × `ROAD_LAMP` and a faint red streak
 under the car through the reflections. Transparent things (smoke, the lamp glares) are in the reflected picture, and
 a reflection is added under smoke lying over the road (faint). Known limits: what is not on screen is not reflected
@@ -1541,7 +1630,7 @@ default 100).
 
 Reloaded only ("Mehr Lametta" part D). Looking towards the sun, a soft glare sits on it: a small core, a halo and a
 wide faint veil (the contrast a real lens loses around the sun), and a few very faint lens ghosts on the line from the
-sun through the projection centre. A CompositorEffect on the main camera, after the road reflections and before the
+sun through the projection centre. A CompositorEffect on the main camera, after the speed blur and before the
 vignette (HDR, before Godot's glow and the tonemapper): the glare is added in linear light, so the glow blooms its core
 and AgX rolls it off (Modern) instead of clipping it flat; the eye adaptation's exposure applies to it too (brighter
 glare when driving out of a tunnel). The rear-view mirror (no compositor), the 2D dashboard and the HUD get none.
@@ -1591,7 +1680,7 @@ Screenshots (2026-12-16, workspaces/postfx/shots/lookD/, before = `--nosunglare`
 disc), `vergleichD_CL1_verdeckt.jpg` (sun half / fully behind a palm), `vergleichD_CY2_Tunnel.jpg` (the exit at seg
 766, deep in the tunnel at seg 752).
 
-Knobs (panel section "Lights, glow & post", after the colour grade; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
+Knobs (panel section "Lights, glow & post", after the speed blur; table 2.8): "Sun glare" (`--sunglare=<k>`, 0 ... 2,
 default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ... 2, default 1), "Lens ghosts"
 (`--glareghosts=<k>`, 0 ... 2, default 1, 0 = none).
 
@@ -1823,7 +1912,7 @@ and its sun part equals the unshadowed formula); `--seg=<n> --v=<m/s> --time=<s>
 lamp part, light, "dash" = lum(dash_mod), the unshadowed "open" value and the omni formula's "pool"); `--stop-below=<f>` stops in the first
 shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 
-### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, look, road gloss, sun glare (post_fx.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`)
+### 2.8 Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur, look, road gloss, sun glare (post_fx.gd, speed_blur.gd, vignette.gd, road_reflections.gd, sun_glare.gd, track_material.gd `ROAD_*`)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1838,8 +1927,16 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Eye adaptation" | `exp_k`, `EXP_K_MAX`, `add_exposure_control` | 1.0 | 0 ... 2 (0 = exposure 1 always) | × strength | - | panel (section "Sun, shadows & exposure"), `--exposure=<k>`, `--noexposure` | screenshot pair at a tunnel exit |
 | Track grade | `LIGHT_SCENE.grade` {`brightness`, `contrast`, `saturation`, `gain`, `lift`}, `GRADE_NEUTRAL`, `grade_values`, `apply_grade` | neutral (CL1, AL3; AL3 T `{}`: 1.11.4) | adjustments around 1; gain / lift colours (HDR texture, > 1 allowed) | colour grade of the whole frame | after the tonemapper; the sky too; a variant's entry replaces the track's whole grade | table | screenshot pair `--nograde`, label "(track's)" |
 | "Colour grade" | `grade_k`, `GRADE_K_MAX` | 1.0 | 0 ... 2 (0 = neutral) | every grade value moved k of the way from neutral | - | panel (section "Lights, glow & post"), `--grade=<k>`, `--nograde` | label |
-| Speed blur, motion blur | - | - | - | - | removed 2026-12-17 (owner), history in git (1.11.5, 1.11.6) | - | - |
-| Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m | - | the sun glare's visibility snaps instead of easing after a view change, reset or camera jump | - | constant | C through the views facing the sun |
+| "Speed blur" | `sb_k`, `SB_K`, `SB_K_MAX`, `SB_AMOUNT`, speed_blur.gd `amount` | 1.0 (streak 20 % of the offset from the focus at depth share 1) | 0 ... 3 (0 = off, no cost) | the view blur: streaks along the lines from the focus of expansion, length × k | × speed weight, view, cuts; capped at `SB_MAX_LEN` 0.25 of the height (1.11.6) | panel (section "Lights, glow & post"), `--speedblur=<k>`, `--nospeedblur` | `sb_al1_chase_200kmh.jpg` |
+| "Speed blur from" / "full at" | `sb_start`, `sb_full`, `SB_START_KMH`, `SB_FULL_KMH`, `SB_SPEED_MAX`, `SB_TAU` | 50 / 300 km/h; ease 0.25 s | 0 ... 400 km/h | weight = smoothstep(from, full, speed), eased | full ≤ from: a step at "from" (eased) | panel, `--sbstart=<km/h>`, `--sbfull=<km/h>` | drive through the range |
+| "Speed blur near range" | `sb_near`, `SB_NEAR_M`, `SB_NEAR_MIN`, `SB_NEAR_MAX` | 12 m | 3 ... 60 m | full streak up to this depth, ∝ 1 / depth beyond | larger: the far scenery streaks more | panel, `--sbnear=<m>` | screenshot |
+| "Speed blur far share" | `sb_far`, `SB_FAR` | 0.1 | 0 ... 1 | least depth share (far scenery, sky) | 1: no depth falloff (the old radial blur) | panel, `--sbfar=<f>` | screenshot |
+| "Speed blur clear centre" | `sb_centre`, `SB_CENTRE`, `SB_CENTRE_MAX` | 0.15 | 0 ... 0.8 (picture edge = 1) | sharp ellipse around the focus | the ellipse has the picture's shape | panel, `--sbcenter=<r>` | screenshot |
+| "Speed blur edge softness" | `sb_soft`, `SB_SOFT`, `SB_SOFT_MIN`, `SB_SOFT_MAX` | 0.5 | 0.1 ... 1 | width of the fade from the clear centre to full blur | small: a visible ring at speed | panel, `--sbsoft=<r>` | screenshot |
+| "Speed blur quality" | `sb_samples`, `SB_SAMPLES`, `SB_SAMPLES_MIN`, `SB_SAMPLES_MAX`, speed_blur.gd `TAP_PX` | 16 | 4 ... 32 | most taps per pixel (about one per 3 px of streak, jittered) | 4: grain on long streaks | panel, `--sbsamples=<n>` | `sb_al1_chase_max.jpg` |
+| Speed blur focus / car | `SB_DIR_TAU`, `SB_DIR_MAX_DEG`, `SB_DIR_MIN_MS`, `SB_CAR_PAD`, `SB_CAR_DROP`, `SB_CAR_FADE_M`, main.gd `set_speed_blur_view` | 0.15 s, 30°, 3 m/s; 0.12 m, 0.4 m, 0.25 m | - | focus = the camera's eased travel direction (≤ 30° off straight ahead); no blur on points inside the car's body box, taps on it ignored | car hidden (seat views): no test | constant | `sb_al1_chase_max.jpg` (car sharp) |
+| Motion blur | - | - | - | - | removed 2026-12-17 (owner), history in git (1.11.5) | - | - |
+| Cuts | `CUT_FRAMES`, `CUT_JUMP_M`, `CUT_TURN_LO`, `CUT_TURN_HI`, `camera_cut`, main.gd `cam_view_key` | 2 frames, 10 m, 120 / 300 °/s | - | no speed blur over view changes, resets, camera jumps (the sun glare's visibility snaps instead of easing); the speed blur fades out in the look-back turn and spins | - | constant | look back (B), C through the views |
 | "Look" | `LOOK_NAMES`, `LOOK_DEFAULT`, `look`, `apply_look`, `add_look_controls` | Modern | Classic / Modern | Classic = linear, exposure 1, the track grade alone, no vignette (the look before 2026-12-16); Modern = AgX, base exposure and grade, vignette (1.11.7) | bloom threshold × look exposure; the eye adaptation's upper clamp; mirror synced | panel (section "Lights, glow & post"), `--look=classic\|modern` | `lookA_*_pair.png` |
 | "Film curve white" | `LOOK_AGX_WHITE`, `_MIN`, `_MAX`, `agx_white` | 3.0 | 2 ... 16 (Godot's default 16.3) | scene value shown as white; lower = brighter highlights, harder roll-off | with "Look exposure" sets how bright L 1 and the sky show | panel, `--agxwhite=<x>` | grey ramp 1.11.7 |
 | "Film curve contrast" | `LOOK_AGX_CONTRAST`, `_MIN`, `_MAX`, `agx_contrast` | 1.25 | 1 ... 2 | slope of the AgX toe / mid-tones | above 1.25 crushes the night tracks' darks | panel, `--agxcontrast=<x>` | TR4 screenshot |
