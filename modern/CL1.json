@@ -91,6 +91,8 @@
 	"rails": {"_comment": "guard rails and fences the game draws as upright polygons with a picture (modern_rails.gd): a real W-beam rail / chain-link fence along the same line, the polygons not drawn",
 		"background/18/A000": {"kind": "guardrail"},
 		"background/6/B000":  {"kind": "fence"}},
+	"posts": {"_comment": "white delineator posts with reflectors along the road's edges (modern_posts.gd; visual only, no collision): one every 'spacing' m on each side in 'sides', closer in bends (radius x 'curve_k', at least 'min_spacing' m), 'offset' m beyond the road's edge, only on level ground of the classes 'on', at least 'clear' m from a roadside prop and 'rail_clear' m from a guard rail or fence, 'wall_clear' m inside the road's invisible wall",
+		"spacing": 24.0, "min_spacing": 12.0, "curve_k": 0.1, "offset": 2.6, "on": ["gravel", "grass"], "clear": 2.0, "rail_clear": 4.0, "wall_clear": 0.3, "sides": ["left", "right"]},
 	"scatter": {"_comment": "bushes and rocks on the slopes, beyond the road's invisible walls, the same every load (modern_scatter.gd): models of modern/sets.json, instances per m2 of suitable ground, size in m (a bush's height, a rock's width), the material classes they stand on, how level the ground must be (normal y)",
 		"bush": {"models": ["searsia_small"], "per_m2": 0.009, "size": [1.5, 3.4], "on": ["grass"], "min_up": 0.6},
 		"rock": {"models": ["rock_a", "rock_b", "rock_c"], "per_m2": 0.008, "size": [0.5, 2.4], "on": ["grass", "rock"], "min_up": 0.45}},

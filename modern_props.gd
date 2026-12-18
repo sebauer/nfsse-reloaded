@@ -662,7 +662,7 @@ const OFF_STEP := 0.25
 const OFF_MIN_UP := 0.5           # the new place's ground normal y: not on a bank's face
 var moved: Array = []
 var _off := {}                    # the table "plant_ground"
-var _ground := {}                 # chunk -> [[MeshInstance3D, off class?]] of its terrain strips
+var _ground := {}                 # chunk -> [[MeshInstance3D, off class?, two-ground entry, class]] of its terrain strips
 var _ground_tris := {}            # MeshInstance3D -> [corners (world), indices, plan box]
 
 func _collect_ground(model: Node3D, table: Dictionary) -> void:
@@ -683,7 +683,7 @@ func _collect_ground(model: Node3D, table: Dictionary) -> void:
 		# a texture of two grounds (the shoulder's gravel running into grass: "b" + "mask") is hard only where the
 		# shader shows its first class: the mask is read from the game's texture as the shader reads it
 		var two := e.has("b") and e.has("mask") and not str(e.b) in off and m is ShaderMaterial
-		(_ground[c] as Array).append([mi, str(e.get("class", "")) in off, e if two else {}])
+		(_ground[c] as Array).append([mi, str(e.get("class", "")) in off, e if two else {}, str(e.get("class", ""))])
 
 ## The share of layer "b" the modern surface shader shows at `uv` of terrain strip `mi` (table entry `e` with
 ## "mask"; ModernMaterial.SHADER's `wb` without its noise), from a small copy of the game's texture (some 0.3 m per texel).
@@ -712,7 +712,7 @@ func _layer_b(mi: MeshInstance3D, e: Dictionary, uv: Vector2) -> float:
 ## The terrain under `p` in the chunks around `c` (plan view, the surface within 3 m of p's height):
 ## [found, on an "off" class, height, normal y].
 func _ground_at(c: int, p: Vector3) -> Array:
-	var out := [false, false, p.y, 1.0]
+	var out := [false, false, p.y, 1.0, ""]
 	for k: int in [c, c - 1, c + 1]:
 		for e: Array in _ground.get(k, []):
 			if not _ground_tris.has(e[0]):
@@ -743,9 +743,15 @@ func _ground_at(c: int, p: Vector3) -> Array:
 				if hard and not (e[2] as Dictionary).is_empty() and t[3] != null:
 					var uv: PackedVector2Array = t[3]
 					hard = _layer_b(e[0], e[2], uv[idx[j]] * w1 + uv[idx[j + 1]] * w2 + uv[idx[j + 2]] * w3) < 0.5
-				if hard: return [true, true, y, 1.0]           # (an "off" strip wins where strips overlap)
-				if not out[0]: out = [true, false, y, absf((b - a).cross(d - a).normalized().y)]
+				if hard: return [true, true, y, 1.0, e[3]]           # (an "off" strip wins where strips overlap)
+				if not out[0]: out = [true, false, y, absf((b - a).cross(d - a).normalized().y), e[3]]
 	return out
+
+## The terrain under `p` near road segment `seg` (after apply(), with the look on): [found, hard (an "off" class
+## there), height, normal y, the strip's material class ("" = not in the table)]. ModernPosts places its posts by it.
+func terrain_at(seg: int, p: Vector3) -> Array:
+	if _road == null: return [false, false, p.y, 1.0, ""]
+	return _ground_at(_road.node(seg) >> 2, p)
 
 func _off_hard(foot: Vector3, index: int) -> Vector3:
 	if _ground.is_empty() or _road == null or index >= _road.prop_node.size(): return foot

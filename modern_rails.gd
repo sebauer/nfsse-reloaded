@@ -32,12 +32,13 @@ const W_PROFILE := [[0.156, 0.0], [0.140, 0.028], [0.105, 0.083], [0.052, 0.083]
 
 var runs := 0                     # runs built on the current track
 var hidden := 0                   # game polygons (meshes) not drawn any more
+var feet := PackedVector3Array()  # the built lines' points (2 m apart): ModernPosts keeps its posts clear of them
 var _link: ShaderMaterial        # the chain-link mesh's material
 
 ## Builds the rails and fences of `track` under `parent` and stops drawing the game's polygons for them. Nothing
 ## while the look is off or the track has no "rails" table.
 func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad, parent: Node3D) -> void:
-	runs = 0; hidden = 0
+	runs = 0; hidden = 0; feet = PackedVector3Array()
 	var table: Dictionary = ModernMaterial.load_table(track).get("rails", {}) if modern.enabled else {}
 	if table.is_empty() or road == null: return
 	var found := {}               # material name -> {chunk: MeshInstance3D}
@@ -61,6 +62,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad
 			hidden += 1
 			if k == chunks.size() - 1 or chunks[k + 1] != chunks[k] + 1:
 				var line := _line(run, road, chunks[k] - run.size() + 1)
+				for q: Array in line: feet.append(q[0])
 				if line.size() >= 2:
 					var mi := MeshInstance3D.new(); mi.name = "modern_rail"; mi.add_to_group("modern_rail")
 					mi.mesh = build_guardrail(line, modern) if str(table[name].get("kind", "")) == "guardrail" else build_fence(line, modern)

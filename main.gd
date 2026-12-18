@@ -131,6 +131,7 @@ var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props
 var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
 var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_rails.gd)
 var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
+var modern_posts := ModernPosts.new()  # ... its delineator posts along the road's edges (modern_posts.gd)
 var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (modern_smooth.gd)
 var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
 var modern_forest := ModernForest.new()  # ... its forest in place of the painted tree walls (modern_forest.gd)
@@ -972,6 +973,7 @@ func _load_track(i: int) -> void:
 			_collect_prop_anim(anim)
 			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # modern look (off: nothing)
 			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			modern_posts.apply(modern, modern_props, modern_rails, road, road.track_name, track_root)   # modern look: delineator posts
 			modern_horizon.apply(modern, modern_ocean, modern_props, model, road.track_name, road, track_root)   # modern look: the distant landscape
 			modern_forest.apply(modern, modern_props, modern_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
 			_build_lighthouse(model)

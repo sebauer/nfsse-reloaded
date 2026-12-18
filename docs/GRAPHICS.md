@@ -1276,6 +1276,27 @@ What it does:
     overlap (`track_overlaps.gd`) would need the built rails listed there too; CL1 has no overlaps.
   - Knobs in `modern_rails.gd`: `SUBDIV` 3, `RAIL_HEIGHT` 0.6 m, `RAIL_POST_EVERY` 2 steps, `RAIL_STANDOFF`,
     `RAIL_END` 3 m, `W_PROFILE`, `FENCE_POST_EVERY` 3 m, `FENCE_TILE` 1.1 m, `STEEL`, `LINK_SHADER` `lod_dither` 1.2 ... 2.6.
+- **Delineator posts** (2026-12-18, the hi-fi round; `modern_posts.gd`, table "posts"). The review found the near
+  field empty (long bare shoulders) where current racing games frame the road with posts, signs and rocks every few
+  metres, which is also what gives the speed sensation. Now white plastic delineator posts with a reflector stand along
+  both edges, as on the real Highway 1. Visual only: no collision, not in the game's data (a car on the shoulder
+  drives through them), nothing with the look off.
+  - Placement per side, walking the road's nodes: a post every `spacing` m (24), closer in bends (the bend's radius
+    × `curve_k` 0.1, at least `min_spacing` 12 m), `offset` m (2.6) beyond the road's edge (`TrackRoad.verge_l` /
+    `verge_r`) but `wall_clear` (0.3 m) inside the road's invisible wall, on the terrain there
+    (`ModernProps.terrain_at`: the drawn strip's height and material class). Only on level ground (normal y 0.85)
+    of the classes `on` (CL1: the gravel shoulder and grass: none on the promenade's concrete, the beach or a
+    cliff's foot), within 1.5 m of the road's height, at least `clear` m (2) from a roadside prop
+    (`TrackRoad.prop_pos`) and `rail_clear` m (4) from a built guard rail or fence (`ModernRails.feet`). Where a
+    candidate is rejected the next node is tried. CL1: 586 posts (none along the guard rails, the promenade, the
+    cliffs' feet and where plants stand).
+  - The post (`post_mesh`): 1.15 m, 10 x 6 cm, slightly tapered with a slanted top, white plastic (roughness
+    0.55); a silver retro-reflector (metallic) on the face towards the traffic of its own side and a smaller one on
+    the back. Each post a little turned and tilted at random (by its place).
+  - Drawn as MultiMeshes per 40 road nodes (`BLOCK`, some 240 m) within `RANGE` 450 m, casting sun and headlight
+    shadows. Cost: some 12 triangles per post, one draw per block; not measured (negligible against the plants).
+  - Open: no night retro-reflection (the reflectors are a metallic material, not lit by the headlights as a real
+    one is); no km / mile markers, culvert markers or other near-field clutter yet.
 - **Materials of the props** (2026-12-16). Everything built or loaded has real material maps now:
   - steel (lamp masts, sign backs, posts, clamps, fence posts, the rail): ambientCG Metal009 (colour, normal,
     roughness), projected from three sides, the parts' vertex colours on top (`ModernProps.setup_materials`:
