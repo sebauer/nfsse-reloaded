@@ -359,7 +359,11 @@ Paint round 2026-12-18 (car fill light, paint floor, "Horizon in coat", two-lobe
 look, flakes, finer class maps; GRAPHICS.md "Car materials"): every new reflection or light term is × `boost_w`
 (`CarMesh.boost_weight()`: 0 in "dark" scenes, daylight ^ `COAT_BOOST_FADE_POW` in tunnels), and `LIGHT_GLSL` and the
 tunnel look still get the old class values (`MAT_PARAMS`, the old wheel values), so the lamps in the paint (and in
-glass, lenses and rims) are exactly as bright as before; `COAT_LAMP_GAIN` and `LAMP_REFLECT` are unchanged.
+glass, lenses and rims) are exactly as bright as before; `COAT_LAMP_GAIN` and `LAMP_REFLECT` are unchanged. Measured
+against 7b5319d (chase near, 1600×900, the car's box only, mask: lamp term > 8 / 255; pixels mean / p99, lamp term
+mean / p99): TR4 night seg 1008 (1285 px) before 82.2 / 224.1, 58.4 / 207.1, after 82.6 / 224.1, 58.0 / 205.1; CY2
+tunnel seg 636 (1314 px) before 70.7 / 247.9, 50.9 / 210.3, after 70.8 / 247.9, 50.7 / 210.0 (the pixels +0.1 ... 0.4:
+the paint floor). Screenshots: `workspaces/modern-stabilize/shots/lamp_{old,new}_{TR4,CY2}[_0].png`.
 
 Besides the lamps the lit car shaders have: Godot's sky / probe reflection (`SPECULAR` / `METALLIC` per class, the
 coat via `COAT_F0` × `coat_gain()`), the coat's sun glint and flakes, the tunnel look (`TUNNEL_LOOK`: dark wall reflection and a top-down
@@ -1673,7 +1677,7 @@ Values per track: section 3.3.
 | "Car fill light" | `CarMesh.car_fill`, `CAR_FILL`, `FILL_SHAPE`, `FILL_SUN`, `boost_weight()` | 1.5; (0.7, -0.3), 0.4 | 0 ... 2 (0 = off) | the scene's ambient once more on side / down faces turned from the sun (emission on the albedo): the textures' painted shading no longer falls to black | × `boost_w` (0 in dark scenes, daylight ^ 8 in tunnels); not occluded (no AO); uncoloured (the ambient's colour) | panel, `--carfill=<k>` | `paintround_*` shots |
 | Paint value floor | `PAINT_FLOOR` | 0.02 | ≥ 0 | paint texels' largest channel m (linear) → √(m² + floor²), hue kept: dark paints keep their colour | paint class only, everywhere (it is the colour, not a light) | constant | `paintround_*` shots |
 | Glass / lens look | `MAT_LOOK` | glass 0.06 / 0.6 / 0.6 / 0.5, light 0.05 / 0.5 / 0.4 / 1 | - | roughness, specular, sky (shaped coat sky as emission), diffuse on Godot's path | × `boost_w`; the lamp term keeps `MAT_PARAMS` | constant | `paintround_*` shots |
-| Wheels | `TYRE_ALBEDO_MIN`, `RIM_DESAT`, `RIM_ROUGHNESS`, `RIM_METALLIC`, `RUBBER_ROUGHNESS`, `RUBBER_SPECULAR` | 0.06, 0.9, 0.2, 0.6, 0.7, 0.35 | - | dark grey rubber with a faint sheen; neutral rim metal with a highlight | × `boost_w`; the lamp term keeps the old wheel values | constant | `paintround_*` shots |
+| Wheels | `TYRE_ALBEDO_MIN`, `RIM_DESAT`, `RIM_ROUGHNESS`, `RIM_METALLIC`, `RUBBER_ROUGHNESS`, `RUBBER_SPECULAR` | 0.06, 0.9, 0.2, 0.4, 0.7, 0.35 | - | dark grey rubber with a faint sheen; neutral rim metal with a highlight | × `boost_w`; the lamp term keeps the old wheel values | constant | `paintround_*` shots |
 | "Lamp reflections" | `CarMesh.lamp_reflect`, `LAMP_REFLECT`, `LIGHT_GLSL` `lr_k` | 0.8 (before 2026-12-16: 1 × "Reflections × k") | 0 ... 1 | brightness of the reflected track lamps (all classes) | on its own, not × "Reflections × k"; 0.8 so the lamps under Modern are not brighter than before / Classic (1.4) | panel, `--lampreflect=<k>` | CY2 tunnel / TR4 numbers (1.4) |
 | Tail / brake / lens glow | `CarLights` (table 2.6) | - | - | `LAMP_GLSL` emission (replaces `TAIL_GLOW` 0.6, 2026-12-06) | - | - | `verify/car_lights.gd` |
 | Tunnel look | `TUNNEL_LOOK` l.153 | wall (0.13, 0.125, 0.12), shade 0.3 | - | reflected tunnel walls, top-down ambient shade | weight = 1 - daylight = tunnel amount | constant | `verify/car_materials.gd` |

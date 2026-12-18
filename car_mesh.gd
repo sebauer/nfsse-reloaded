@@ -341,7 +341,7 @@ const GROUND_ALBEDO := 0.12
 const TYRE_ALBEDO_MIN := 0.06
 const RIM_DESAT := 0.9
 const RIM_ROUGHNESS := 0.2
-const RIM_METALLIC := 0.6
+const RIM_METALLIC := 0.4
 const RUBBER_ROUGHNESS := 0.7
 const RUBBER_SPECULAR := 0.35
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
@@ -848,7 +848,7 @@ uniform float grooves = 60.0;
 uniform float refl_k = 1.0;
 uniform bool matview = false;
 uniform float boost_w = 0.0;                     // weight of the art-directed look (CarMesh.boost_weight)
-uniform vec4 wheel_look = vec4(0.06, 0.9, 0.2, 0.6);    // TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
+uniform vec4 wheel_look = vec4(0.06, 0.9, 0.2, 0.4);    // TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
 uniform vec2 rubber_look = vec2(0.7, 0.35);      // RUBBER_ROUGHNESS, RUBBER_SPECULAR
 uniform vec3 fill_amb = vec3(0.0);               // CAR_FILL (BODY_LIT_SHADER)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);

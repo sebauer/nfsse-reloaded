@@ -2018,8 +2018,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
   scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
-  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
-  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (100) ×
+  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad until
+  2026-12-18, now a core of 0.022 rad plus a halo, see "Sun glint, two lobes" below; wider and dimmer with "Paint
+  roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (100, now 160) ×
   the sun's colour and energy × the coat's Schlick Fresnel at v·h (4 head-on, up to 100 at grazing angles: it
   blooms), × "Sun glint"; faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
   under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
@@ -2081,7 +2082,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   falloff; both wider and dimmer with "Paint roughness".
 - Wheels, glass, lamp lenses, flakes (2026-12-18, the paint review): the wheel picture is desaturated (`RIM_DESAT`
   0.9: the beige tinted the metal's reflection), so its tinted texels count as rim metal too, with `RIM_ROUGHNESS` 0.2
-  and `RIM_METALLIC` 0.6 (a sun highlight); tread and sidewall are at least `TYRE_ALBEDO_MIN` 0.06 (dark grey rubber,
+  and `RIM_METALLIC` 0.4 (a sun highlight; at 0.6 the ground's warm tint in the metal's reflection read as beige
+  again); tread and sidewall are at least `TYRE_ALBEDO_MIN` 0.06 (dark grey rubber,
   linear) with `RUBBER_ROUGHNESS` 0.7 / `RUBBER_SPECULAR` 0.35 (a faint sheen at grazing angles). Glass and lamp
   lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, sky, diffuse): glass 0.06 / 0.6 (F0
   0.058) / sky 0.6 / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 0.4 / 1 (smooth like a
