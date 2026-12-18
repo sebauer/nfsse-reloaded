@@ -75,6 +75,10 @@ uniform float blade_w = 0.02;
 uniform vec2 blade_h = vec2(0.2, 0.62);
 uniform float min_px = 1.5;            // a blade is at least this many pixels wide at its root
 uniform vec2 blend = vec2(30.0, 90.0); // m: the blade's own colour and sheen give way to the ground's from x to y
+uniform sampler2D macro_tex : filter_linear_mipmap, repeat_enable;   // ModernMaterial.noise(): the ground's macro colour
+uniform vec3 macro_dry = vec3(1.0);    // as the grass ground's (ModernMaterial.SHADER macro_dry / macro_lush)
+uniform vec3 macro_lush = vec3(1.0);
+uniform float macro_m = 420.0;
 uniform vec3 ground_mul = vec3(1.0);   // look variant: x the ground's colour (ModernMaterial.class_mul("grass"))
 varying vec3 ground;        // the ground's colour (linear)
 varying vec3 n_ground;      // the terrain's normal (world)
@@ -90,6 +94,7 @@ mat3 rotate_y(float angle) {
 	float s = sin(angle), c = cos(angle);
 	return mat3(vec3(c, 0, -s), vec3(0, 1, 0), vec3(s, 0, c));
 }
+""" + ModernMaterial.MACRO_CODE + """
 float ease_in_quartic(float x) { float a = x * x; return a * a; }
 
 void vertex() {
@@ -103,7 +108,7 @@ void vertex() {
 	float hash1 = UV2.y;
 	float clump0 = texture(noise_tex, root.zx * 0.075).x;
 	float clump2 = texture(noise_tex, -root.zx * 0.035).x;
-	ground = pow(INSTANCE_CUSTOM.rgb, vec3(2.2)) * ground_mul;
+	ground = pow(INSTANCE_CUSTOM.rgb, vec3(2.2)) * ground_mul * mix(macro_lush, macro_dry, macro_patch(macro_tex, root.xz, macro_m));
 	n_ground = normalize(MODEL_MATRIX[1].xyz);
 	// dry and fresh in patches of some metres, each blade a little on its own
 	dryness = clamp(mix(texture(noise_tex, root.xz * 0.011 + 0.37).x, hash1, 0.35), 0.0, 1.0);
@@ -170,6 +175,15 @@ void fragment() {
 }
 """
 
+## The ground's colour factors the blades share with the modern terrain: the look variant's tint of the class
+## "grass" and the class' macro colour (modern/sets.json "macro"; ModernMaterial.MACRO_CODE).
+func _set_ground(modern: ModernMaterial) -> void:
+	_mat.set_shader_parameter("ground_mul", modern.class_mul("grass"))
+	var mc: Dictionary = ((modern.sets().get("classes", {}) as Dictionary).get("grass", {}) as Dictionary).get("macro", {})
+	var dry: Array = mc.get("dry", [1.0, 1.0, 1.0]); var lush: Array = mc.get("lush", [1.0, 1.0, 1.0])
+	_mat.set_shader_parameter("macro_tex", modern.noise()); _mat.set_shader_parameter("macro_m", ModernMaterial.MACRO_M)
+	_mat.set_shader_parameter("macro_dry", Vector3(dry[0], dry[1], dry[2])); _mat.set_shader_parameter("macro_lush", Vector3(lush[0], lush[1], lush[2]))
+
 var density_k := 1.0             # the panel's "Grass density" (--grass=<k>, 0 ... DENSITY_MAX; 0 = no grass)
 var patches := 0                 # patches planted right now
 var blades := 0                  # ... x BLADES
@@ -201,7 +215,7 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad
 	_wait_jobs()
 	_by_chunk.clear(); _planted.clear(); _pending.clear(); _inputs.clear(); patches = 0; blades = 0; cells = 0; samples = PackedVector3Array()
 	_road = road; _parent = parent; _modern = modern
-	if _mat != null: _mat.set_shader_parameter("ground_mul", modern.class_mul("grass"))
+	if _mat != null: _set_ground(modern)
 	var table: Dictionary = ModernMaterial.load_table(track).get("materials", {}) if modern.enabled else {}
 	var want := {}               # material name -> the mask [mode, lo, hi] of a "b" grass layer, or [] (all grass)
 	for name: String in table:
@@ -315,7 +329,7 @@ func _build_mesh() -> void:
 	_mat.set_shader_parameter("keep_par", KEEP); _mat.set_shader_parameter("widen", WIDEN)
 	_mat.set_shader_parameter("blade_w", BLADE_W); _mat.set_shader_parameter("blade_h", BLADE_H)
 	_mat.set_shader_parameter("min_px", MIN_PX); _mat.set_shader_parameter("blend", BLEND)
-	_mat.set_shader_parameter("ground_mul", _modern.class_mul("grass"))
+	_set_ground(_modern)
 	_meshes.clear()
 	for lod: Array in LODS:
 		var count := int(ceil(BLADES * float(lod[0]))); var segs := int(lod[1])

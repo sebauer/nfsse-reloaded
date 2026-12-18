@@ -175,16 +175,16 @@ tree, the two searsia bushes) a view atlas for the octahedral impostors (docs/GR
 roughness; half size), packed by `tools/pack_impostors.py` (Python with numpy and Pillow), and `_octa.json` (the
 bounding sphere, the alpha threshold per mip level); their `.import` files set VRAM compression and mipmaps.
 8.8 MB of atlases (lossy WebP; 2048 px, 1024 px for `_m`): palm 0.9, tree 2.2, the bushes 2.9 each.
-106 MB in total, 29.2 MB of it the skies. The forest's trees (`*_forest`, `modern_forest.gd`) keep only their colour
+96 MB in total, 29.2 MB of it the skies. The forest's trees (`*_forest`, `modern_forest.gd`) keep only their colour
 maps (their shader reads nothing else).
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
-| `assets/modern/asphalt_04/` (class asphalt) | https://polyhaven.com/a/asphalt_04 | Sergej Majboroda (photography), Jenelle van Heerden (processing) | CC0 | 2.3 MB |
-| `assets/modern/gravelly_sand/` (gravel) | https://polyhaven.com/a/gravelly_sand | Dario Barresi | CC0 | 3.1 MB |
-| `assets/modern/leafy_grass/` (grass) | https://polyhaven.com/a/leafy_grass | Charlotte Baglioni | CC0 | 3.5 MB |
-| `assets/modern/coast_sand_01/` (sand) | https://polyhaven.com/a/coast_sand_01 | Rob Tuytel | CC0 | 2.6 MB |
-| `assets/modern/rock_face_03/` (rock) | https://polyhaven.com/a/rock_face_03 | Dario Barresi (photography), Rico Cilliers (processing) | CC0 | 2.7 MB |
+| `assets/modern/asphalt031/` (class asphalt: grey asphalt with visible aggregate; `Color`, `NormalGL` and `AmbientOcclusion` + `Roughness` of the 1K-JPG download, renamed and packed to `_diff` / `_nor_gl` / `_arm`) | https://ambientcg.com/a/Asphalt031 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
+| `assets/modern/sandy_gravel/` (gravel: the road shoulder, light decomposed granite) | https://polyhaven.com/a/sandy_gravel | Charlotte Baglioni | CC0 | 2.7 MB |
+| `assets/modern/ground037/` (grass: grass ground with bare patches; packed as above) | https://ambientcg.com/a/Ground037 | ambientCG (Lennart Demes) | CC0 | 1.7 MB |
+| `assets/modern/ground093c/` (sand: light beach sand; packed as above) | https://ambientcg.com/a/Ground093C | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
+| `assets/modern/marble_cliff_03/` (rock: a bedded, jointed cliff face) | https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 | 2.5 MB |
 | `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
 | `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures, + its view atlas; `jacaranda_forest`: a forest tree, the same download reduced much harder with its crown left tall, the same colour maps) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 18.5 MB |
 | `assets/modern/props/oak_tree/` (`oak_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
@@ -200,6 +200,12 @@ maps (their shader reads nothing else).
 | `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
 | `assets/modern/sky/drakensberg_solitary_mountain_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 33°; CL1's look variant `pch`) | https://polyhaven.com/a/drakensberg_solitary_mountain_puresky | Dimitrios Savva, Jarod Guest | CC0 | 4.1 MB |
 | `assets/modern/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
+
+The ground sets were replaced 2026-12-18 for the Pacific coast look (before: Poly Haven asphalt_04, gravelly_sand,
+leafy_grass, coast_sand_01, rock_face_03; in the history). Looked at for it: Poly Haven's and ambientCG's asphalt,
+ground, grass, rock and sand sets (contact sheets of some 280 materials), the Godot Asset Library and the Godot
+Asset Store (no photographed ground, road or cliff materials there: stylised and low-poly kits, single PBR
+materials of other kinds).
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
 at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the two clear skies 2026-12-17 at `2k`, enough for a sky without clouds). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the

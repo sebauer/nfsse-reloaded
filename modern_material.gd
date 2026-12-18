@@ -34,6 +34,8 @@ const SUN_SPEC := 0.5             # × the sun's (and pool lights') specular hig
 const PAINT_ROUGHNESS := 0.55     # road paint is smoother than the asphalt around it
 const SKY_EXPOSURE := 1.0         # × the HDRI (a track's "sky" entry can set its own "exposure")
 const SKY_KNEE := 0.7             # the HDRI's brightest channel is rolled off from here to 1 (clouds, the sun)
+const PHOTO_FULL := 0.2           # "Original <-> photo" from which a class' own "photo" share (sets.json) applies in full
+const MACRO_M := 420.0            # m one repeat of the macro colour noise covers (features of some 80 m, and 25 m)
 const SKY_PARAMS := ["pano", "yaw", "exposure", "knee", "grade", "gamma"]   # the sky shader's picture, for the sea and the landscape
 
 ## The surface shader. Placeholders: 1 = #defines (TRI_A: layer A triplanar, else projected from above; LAYER_B: a
@@ -51,6 +53,14 @@ const SKY_PARAMS := ["pano", "yaw", "exposure", "knee", "grade", "gamma"]   # th
 ## mask); every set is sampled at two scales, the coarse one taking over with distance; the normal comes from the
 ## vertex normal turned towards the viewer as in TRACK_SHADER (right in the main view and in ReflectionProbe passes),
 ## bent by the normal maps (no tangents needed).
+## Macro colour of a ground class (sets.json "macro": {"dry": [r, g, b], "lush": [r, g, b]}; the grass): x one
+## colour or the other in patches of some 80 m, broken up at 25 m, so a hillside is not one colour. Shared with the
+## grass blades (ModernGrass.SHADER), which must get the ground's colour.
+const MACRO_CODE := """
+float macro_patch(sampler2D nt, vec2 xz, float m) {
+	return smoothstep(0.36, 0.64, texture(nt, xz / m).r * 0.68 + texture(nt, xz / (m * 0.31) + vec2(0.53, 0.11)).r * 0.32);
+}
+"""
 const SHADER := """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
@@ -72,6 +82,12 @@ uniform float b_tile = 3.0;
 uniform vec3 b_mean = vec3(0.2);
 uniform vec3 mask = vec3(0.0, 0.25, 0.45);      // x: 0 = saturation, 1 = green minus red; y, z: smoothstep range
 uniform float photo = 0.0;           // 0 = the game's texture with the set's detail, 1 = the set's own picture
+uniform vec2 photo_min = vec2(0.0);  // layer A, B: the class' own share of the photo (sets.json "photo"), in full from photo_full on
+uniform float photo_full = 0.2;
+uniform vec2 tint_ab = vec2(0.8);    // layer A, B: how far the set's colour is pulled to the game texture's
+uniform vec3 macro_dry[2];           // layer A, B: x the colour in the dry patches (macro_k 1) ...
+uniform vec3 macro_lush[2];          // ... and in the others
+uniform float macro_m = 420.0;
 uniform float detail_k = 2.0;
 uniform float sharpen = 0.6;
 uniform float orig_bump = 0.015;
@@ -94,7 +110,7 @@ varying vec3 world_n;
 varying vec3 world_p;
 
 struct Lay { vec3 c; vec3 n; float r; float ao; };
-
+""" + MACRO_CODE + """
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
@@ -158,7 +174,10 @@ void fragment() {
 	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
 #endif
 	vec3 mean = a_mean;
-	vec3 cmul = a_mul;
+	float mk = macro_patch(noise_tex, world_p.xz, macro_m);
+	vec3 cmul = a_mul * mix(macro_lush[0], macro_dry[0], mk);
+	float pmin = photo_min.x;
+	float tint_l = tint_ab.x;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
 #ifdef LAYER_B
 	{
@@ -175,13 +194,15 @@ void fragment() {
 		float wb = smoothstep(mask.y, mask.z, q + (n_hi - 0.5) * 0.25 + (dot(lb.c, vec3(0.333)) - dot(b_mean, vec3(0.333))) * 0.6);
 		l.c = mix(l.c, lb.c, wb); l.n = mix(l.n, lb.n, wb); l.r = mix(l.r, lb.r, wb); l.ao = mix(l.ao, lb.ao, wb);
 		mean = mix(a_mean, b_mean, wb);
-		cmul = mix(a_mul, b_mul, wb);
+		cmul = mix(cmul, b_mul * mix(macro_lush[1], macro_dry[1], mk), wb);
+		pmin = mix(photo_min.x, photo_min.y, wb);
+		tint_l = mix(tint_ab.x, tint_ab.y, wb);
 	}
 #endif
 	// "photo" colour (photo = 1): the set's own picture around the game texture's colour there (or a fixed colour),
 	// with the macro variation
 	vec3 want = fixed_col.a > 0.0 ? fixed_col.rgb : textureLod(albedo_tex, UV, tint_lod).rgb * albedo_col.rgb;
-	vec3 pc = l.c * mix(vec3(1.0), clamp(want / max(mean, vec3(0.01)), vec3(0.2), vec3(3.0)), tint);
+	vec3 pc = l.c * mix(vec3(1.0), clamp(want / max(mean, vec3(0.01)), vec3(0.2), vec3(3.0)), tint * tint_l);
 	pc *= 1.0 + macro_k * ((n_lo - 0.5) * 2.0 + (n_hi - 0.5));
 	// "original" colour (photo = 0): the game's texel itself (its patches, cracks, seams and lines), a little sharpened
 	// where it is magnified, its brightness modulated by the set's fine detail around 1 (no colour of the set)
@@ -192,7 +213,8 @@ void fragment() {
 	vec3 oc = max(g.rgb + sharpen * near * (g.rgb - textureLod(albedo_tex, UV, 1.0).rgb * albedo_col.rgb), vec3(0.0));
 	float fine = clamp(dot(l.c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(mean, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.4, 1.8);
 	oc *= 1.0 + detail_k * (fine - 1.0);
-	vec3 col = mix(oc, pc, photo) * cmul;
+	float ph = max(photo, pmin * min(photo / max(photo_full, 1e-3), 1.0));
+	vec3 col = mix(oc, pc, ph) * cmul;
 	float rough = l.r;
 	float bend = normal_k;
 #ifdef ROAD
@@ -201,7 +223,7 @@ void fragment() {
 		vec2 fw = max(fwidth(UV), vec2(1e-5));
 		// the lane's dark band (rubber, oil), broken up by the noise
 		float band = 1.0 - smoothstep(0.0, wear.y, abs(t.y - wear.x) + (n_hi - 0.5) * wear.y * 0.8);
-		col *= 1.0 - wear.z * photo * band * (0.6 + 0.4 * n_lo);     // (the game's texture has its own band)
+		col *= 1.0 - wear.z * ph * band * (0.6 + 0.4 * n_lo);     // (the game's texture has its own band)
 		rough = mix(rough, rough * 0.88, band * step(1e-3, wear.z));
 		// painted lines: box-filtered over the pixel (a far line fades instead of flickering), worn by the asphalt's grain
 		float chip = smoothstep(0.02, 0.3, dot(l.c, vec3(0.333)) / max(dot(a_mean, vec3(0.333)), 1e-3) - 0.62 + (n_hi - 0.5) * 0.5);
@@ -232,7 +254,7 @@ void fragment() {
 	vec3 r1 = cross(dpy, ng), r2 = cross(ng, dpx);
 	float det = dot(dpx, r1);
 	vec3 grad = sign(det) * (dFdx(hgt) * r1 + dFdy(hgt) * r2);
-	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - photo) * grad);
+	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - ph) * grad);
 	vec3 n = normalize(nb + l.n * bend);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }
@@ -513,9 +535,17 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	for p in ["albedo_tex", "albedo_col", "uv_scale", "uv_offset"]: m.set_shader_parameter(p, tm.get_shader_parameter(p))
 	if strip: m.set_meta("road", true)
 	m.set_shader_parameter("noise_tex", noise())
+	var pmin := Vector2.ZERO; var tints := Vector2.ONE
+	var dry: Array[Vector3] = [Vector3.ONE, Vector3.ONE]; var lush: Array[Vector3] = [Vector3.ONE, Vector3.ONE]
 	for lay: Array in [["a", a], ["b", b]]:
 		var d: Dictionary = lay[1]
 		if d.is_empty(): continue
+		var li := 0 if lay[0] == "a" else 1
+		pmin[li] = float(e.get("photo", d.get("photo", 0.0))) if li == 0 else float(d.get("photo", 0.0))
+		tints[li] = float(d.get("tint", 1.0))
+		var mc: Dictionary = d.get("macro", {})
+		if mc.has("dry"): dry[li] = Vector3(mc.dry[0], mc.dry[1], mc.dry[2])
+		if mc.has("lush"): lush[li] = Vector3(mc.lush[0], mc.lush[1], mc.lush[2])
 		var base := "%s/%s/%s" % [ASSET_DIR, d.set, d.set]
 		var alb := texture(base + "_diff_1k.jpg"); var nor := texture(base + "_nor_gl_1k.jpg"); var arm := texture(base + "_arm_1k.jpg")
 		if alb == null or nor == null or arm == null: return null
@@ -524,6 +554,9 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 		m.set_shader_parameter(lay[0] + "_tile", float(d.get("tile", 3.0)))
 		var mean: Array = d.get("mean", [0.2, 0.2, 0.2])
 		m.set_shader_parameter(lay[0] + "_mean", Vector3(mean[0], mean[1], mean[2]))
+	m.set_shader_parameter("photo_min", pmin); m.set_shader_parameter("photo_full", PHOTO_FULL)
+	m.set_shader_parameter("tint_ab", tints); m.set_shader_parameter("macro_m", MACRO_M)
+	m.set_shader_parameter("macro_dry", dry); m.set_shader_parameter("macro_lush", lush)
 	if e.has("mask"):
 		var mk: Array = e.mask
 		m.set_shader_parameter("mask", Vector3(1.0 if str(mk[0]) == "green" else 0.0, float(mk[1]), float(mk[2])))

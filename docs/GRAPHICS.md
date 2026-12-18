@@ -1040,8 +1040,8 @@ as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, speed blur,
 What it does:
 
 - **Materials.** `modern/<T>.json` "materials" maps a glb material (= one game texture) to a material class of
-  `modern/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven set of albedo, normal and
-  AO / roughness maps, 1K). After `TrackMaterial.apply_to` the mapped surfaces get `ModernMaterial.SHADER` instead.
+  `modern/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven or ambientCG set of albedo, normal and
+  AO / roughness maps, 1K; which ones: "Ground sets for the Pacific coast" below). After `TrackMaterial.apply_to` the mapped surfaces get `ModernMaterial.SHADER` instead.
   It projects the set in world space (from above, or from three sides for walls and slopes), so there are no seams
   between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
   the mask. A side of the three-sided projection that would count less than 3 % is not read at all (`TRI_MIN`; level ground reads one projection instead of three: 5 texture reads
@@ -1055,6 +1055,27 @@ What it does:
   what a 128 px texture cannot hold: its fine brightness detail around 1 (`DETAIL_K`; luminance only, so no colour of
   the photo and no pattern of its own), the normal map, roughness / AO and the specular response. The game texture's
   brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed.
+- **Ground sets for the Pacific coast** (2026-12-18; `modern/sets.json` "classes"). The first sets were picked for
+  the tinted photo side; at "Original ↔ photo" 0.2 the picture was mostly the upscaled game texture, and that is
+  what read as painted: the shoulder's brush-stroked dark gravel, streaky asphalt, slopes of one colour. Now:
+  asphalt = ambientCG Asphalt031 (grey, visible aggregate, as a chip-sealed coast road; CL1's road colour 0.43
+  instead of 0.33), shoulder = Poly Haven sandy_gravel (light decomposed granite), grass = ambientCG Ground037
+  (grass with bare patches), rock = Poly Haven marble_cliff_03 (a bedded, jointed cliff), sand = ambientCG
+  Ground093C (light beach sand). Three new fields per class:
+  - `photo`: the class' own share of the photo side. With the slider at `PHOTO_FULL` (0.2, the default) or more
+    a surface shows at least this much of the set's picture; the slider still goes higher, and below 0.2 the
+    share falls to 0 with it (0 = the game's texture everywhere, as before). Asphalt 0.55, shoulder 0.8 (the
+    photo dominates: the game's shoulder texture is the painterly one), grass 0.35, rock 0.5, sand 0.6, concrete
+    none. A track's material entry can name its own `photo`. On a texture of two grounds each layer has its own.
+  - `tint`: x how far the set's colour is pulled to the game texture's colour (shoulder 0.35, rock and sand 0.6:
+    more of the photo's own colour; the others 1).
+  - `macro` (`dry`, `lush`): x the colour in patches of some 80 m, broken up at 25 m (`MACRO_M` 420 m per repeat
+    of the noise; `ModernMaterial.MACRO_CODE`): the grass golden-dry here and green there, so a hillside is not
+    one colour. The grass blades take the same factor (`ModernGrass._set_ground`), so blades and ground agree.
+  The road's lines, the lane's dark band and the layout (road, shoulder, grass, rock, sand where the game has
+  them) are unchanged; the game's texture still sets where the shoulder ends and the grass begins (the mask).
+  Open: the shoulder is clean and even (no tyre tracks, no scattered stones at its edge); the cliff's beds run
+  level everywhere (three-sided projection), not with the rock's dip; the distant landscape keeps its own colours.
 - **Not pale** (2026-12-16). The second version (mix 0.15, `SKY_REFLECT` 0.3, `SUN_SPEC` 1) looked washed out next to
   the game: 15 % of the photo side's even grey lay over the dark asphalt, and under the bright HDRI the sky mirrored
   by the ground and the sun's highlight added a grey veil on top. Now the mix defaults to 0 (the game's colours
