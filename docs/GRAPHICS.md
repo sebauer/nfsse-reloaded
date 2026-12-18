@@ -1945,7 +1945,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the same pictures, so `materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
   shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
   headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
-  texture's entry is rasterised into a class-id texture of the texture's size (nearest). Written by
+  texture's entry is rasterised into a class-id texture of the texture's size (nearest), or, where
+  `materials/fine/<CAR>.json` has a fine map made from exactly that raster, the fine one (below). Written by
   `python3 toolkit/nfsse/car_materials.py suggest --no-low cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
   black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
   paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
@@ -1961,6 +1962,21 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen
   (the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
+- Fine class maps (2026-12-18; TODO "Car material maps in a higher resolution"): one class per game texel made
+  every paint / trim / glass / chrome border a texel stair-step in gloss and reflection. `materials/fine/<CAR>.json`
+  (`python toolkit/nfsse/car_materials.py fine --no-low cars/model/<CAR> materials/<CAR>.json
+  materials/fine/<CAR>.json`, format and method in FORMATS.md) holds, per texture of more than one class, the classes at
+  4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed, pulled towards the
+  picture's colour edges; regions rasterised as vectors; every texel keeps its class, the shares per texture within
+  0.5 %). `CarMesh.class_texture` uploads it with a mip chain of nearest-picked ids (a mean of ids would be another
+  class); `BODY_LIT_SHADER` `cls_fetch` takes the 2 × 2 class texels around the pixel at the level of its footprint
+  and blends the classes' values bilinearly (a quarter of a picture texel wide; the roughness is the largest
+  weight's: a blend of smooth paint and rough trim drew a bright sun line along the borders), the paint floor by the
+  paint's weight, the lamp glow's class is the largest weight's. Each fine map entry carries the MD5 of the raster it
+  was made from: after an edit with the material map editor that texture falls back to its normal raster (and
+  `verify/car_materials.gd` fails) until `fine` is run again. All cars (9 maps, 92 KB). What stays: the pictures'
+  own pixels (a black window frame painted in steps still shows its steps in the albedo; only the gloss change at
+  the border is smooth now).
 - Material map editor (a tool, `tools/material_editor.tscn`, started with
   `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`): paints the classes by hand on the texture (brush,
   rectangle, flood fill, eyedropper; keys 1 ... 6 for the classes, undo / redo) next to the car drawn with the same
@@ -2120,7 +2136,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   +0.10 ... 0.15 ms (5.23 ... 5.32 -> 5.38 ... 5.40 ms; every frame: 5.32 ... 5.37 -> 5.52 ... 5.61 ms).
 - Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
   material gets its class texture, the switch restores the unlit shaders, `set_daylight` switches the tunnel look,
-  `set_lights` switches the light reflections on and off. `verify/material_editor.gd` (in `run_all.sh`): every map
+  `set_lights` switches the light reflections on and off, every texture of more than one class has a fine class map
+  made from the map as it is and the built car uses it. `verify/material_editor.gd` (in `run_all.sh`): every map
   loaded into the editor and saved with every texture baked to a temp file rasterises exactly as before, an unedited
   map saves byte for byte, a one-texel edit rewrites only that texture's entry.
 

@@ -174,6 +174,15 @@ const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a
 ## look against Classic).
 const LAMP_REFLECT := 0.8
 const MAT_DIR := "res://materials"
+## Fine class maps (Reloaded 2026-12-18, the TODO "Car material maps in a higher resolution"): res://materials/fine/
+## <CAR>.json (toolkit/nfsse/car_materials.py fine, format in toolkit/docs/FORMATS.md "Car material maps") holds per
+## texture a class map at 4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed,
+## pulled towards the picture's colour edges; regions rasterised as vectors), made from exactly the map's raster
+## ("src" = the MD5 of class_image's ids): when the map is edited (tools/material_editor) a texture falls back to its
+## normal raster until the fine map is made again (verify/car_materials.gd fails until then). BODY_LIT_SHADER blends
+## the classes' values bilinearly over the 2 × 2 nearest class texels at the pixel's footprint (cls_fetch, a nearest
+## mip chain), so paint / trim / glass / chrome borders are smooth lines, not texel stair-steps.
+const FINE_DIR := "res://materials/fine"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 ## The art-directed values of glass and lamp lenses on Godot's path (sky / probe and the sun's specular; × boost_w, so
 ## not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded 2026-12-18
@@ -367,6 +376,7 @@ static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): 
 static var horizon_gain := HORIZON_GAIN     # "Horizon in coat" (--horizon=<k>): grazing sky / ground in the coat, 0 ... 2
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
+var _fine_map := {}                     # material-map key -> entry of materials/fine/<CAR>.json (while building)
 
 const TYRE_SHADER := """
 shader_type spatial;
@@ -548,7 +558,7 @@ render_mode cull_back;
 """ + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel
+uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (class_texture)
 uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
 uniform float cls_ccr[6];       // clearcoat roughness
 uniform vec4 cls_col[6];        // preview colour
@@ -660,7 +670,27 @@ varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
 }
+// the class map around uv (class_texture: one id per texel, finer than the picture where materials/fine has it, a
+// nearest mip chain): the 2 × 2 class texels around uv at the level of the pixel's footprint (lod) and their
+// bilinear weights, so the classes' values blend over a quarter of a picture texel instead of stepping per texel
+void cls_fetch(vec2 uv, float lod, out ivec4 ids, out vec4 w) {
+	int l = clamp(int(floor(lod)), 0, textureQueryLevels(mat_tex) - 1);
+	ivec2 sz = textureSize(mat_tex, l);
+	vec2 p = uv * vec2(sz) - 0.5;
+	vec2 f = fract(p);
+	ivec2 i0 = ivec2(floor(p));
+	ivec2 hi = sz - 1;
+	ids = ivec4(int(texelFetch(mat_tex, clamp(i0, ivec2(0), hi), l).r * 255.0 + 0.5),
+			int(texelFetch(mat_tex, clamp(i0 + ivec2(1, 0), ivec2(0), hi), l).r * 255.0 + 0.5),
+			int(texelFetch(mat_tex, clamp(i0 + ivec2(0, 1), ivec2(0), hi), l).r * 255.0 + 0.5),
+			int(texelFetch(mat_tex, clamp(i0 + ivec2(1, 1), ivec2(0), hi), l).r * 255.0 + 0.5));
+	ids = clamp(ids, ivec4(0), ivec4(5));
+	w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+}
 void fragment() {
+	// the class map's level of detail (before any discard: derivatives)
+	vec2 msz = vec2(textureSize(mat_tex, 0));
+	float mlod = log2(max(max(length(dFdx(UV * msz)), length(dFdy(UV * msz))), 1e-6));
 	for (int i = 0; i < wells; i++) {
 		vec4 a = well_a[i];
 		float dz = mpos.z - a.z;
@@ -672,20 +702,33 @@ void fragment() {
 	}
 	vec4 c = texture(albedo_tex, UV);
 	if (c.a < 0.5) discard;
-	int id = clamp(int(texture(mat_tex, UV).r * 255.0 + 0.5), 0, 5);
+	// the classes' values blended over the 2 × 2 class texels (cls_fetch); id = the class of the largest weight
+	ivec4 ids; vec4 cw;
+	cls_fetch(UV, mlod, ids, cw);
+	vec4 a = cw.x * cls_a[ids.x] + cw.y * cls_a[ids.y] + cw.z * cls_a[ids.z] + cw.w * cls_a[ids.w];
+	vec4 e = cw.x * cls_e[ids.x] + cw.y * cls_e[ids.y] + cw.z * cls_e[ids.z] + cw.w * cls_e[ids.w];
+	float ccr = cw.x * cls_ccr[ids.x] + cw.y * cls_ccr[ids.y] + cw.z * cls_ccr[ids.z] + cw.w * cls_ccr[ids.w];
+	vec4 ws = vec4(dot(cw, vec4(equal(ids, ivec4(ids.x)))), dot(cw, vec4(equal(ids, ivec4(ids.y)))),
+			dot(cw, vec4(equal(ids, ivec4(ids.z)))), dot(cw, vec4(equal(ids, ivec4(ids.w)))));
+	float wmax = max(max(ws.x, ws.y), max(ws.z, ws.w));
+	int id = ws.x == wmax ? ids.x : (ws.y == wmax ? ids.y : (ws.z == wmax ? ids.z : ids.w));
+	float wp = dot(cw, vec4(equal(ids, ivec4(0))));     // the paint's weight
+	// roughness not blended but the largest weight's: a mix of smooth paint and rough trim passes through the middle
+	// roughnesses, whose broad sun highlight drew a bright line along every border near the glint
+	a.x = cls_a[id].x; e.x = cls_e[id].x;
 	if (matview) {
 		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; SPECULAR = 0.0;
-		EMISSION = cls_col[id].rgb * (0.35 + 0.65 * dot(c.rgb, vec3(0.3, 0.59, 0.11)));
+		vec3 pc = cw.x * cls_col[ids.x].rgb + cw.y * cls_col[ids.y].rgb + cw.z * cls_col[ids.z].rgb + cw.w * cls_col[ids.w].rgb;
+		EMISSION = pc * (0.35 + 0.65 * dot(c.rgb, vec3(0.3, 0.59, 0.11)));
 	} else {
-		vec4 a = cls_a[id];
-		if (id == 0) {
+		if (wp > 0.0) {
 			// paint value floor (PAINT_FLOOR): dark paints keep their hue instead of turning into silhouettes
 			float m = max(c.r, max(c.g, c.b));
-			c.rgb = m > 1e-4 ? c.rgb * (sqrt(m * m + paint_floor * paint_floor) / m) : vec3(paint_floor);
+			vec3 fl = m > 1e-4 ? c.rgb * (sqrt(m * m + paint_floor * paint_floor) / m) : vec3(paint_floor);
+			c.rgb = mix(c.rgb, fl, wp);
 		}
 		// the class's values on Godot's path (sky / probe, sun): the art-directed ones (cls_e: glass, lamp lenses) by
 		// boost_w; the lamp reflections and the tunnel look keep cls_a
-		vec4 e = cls_e[id];
 		ALBEDO = c.rgb * mix(1.0, e.w, boost_w);
 		ROUGHNESS = mix(a.x, e.x, boost_w);
 		SPECULAR = clamp(mix(a.y, e.y, boost_w) * refl_p, 0.0, 1.0);
@@ -776,12 +819,12 @@ void fragment() {
 		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
-			EMISSION += tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, cls_ccr[id]);
+			EMISSION += tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, ccr);
 			AO = tunnel_ao(NORMAL, INV_VIEW_MATRIX);
 		}
 		if (lr_n > 0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
-			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, cls_ccr[id]);
+			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, ccr);
 		}
 	}
 }
@@ -895,6 +938,7 @@ var wheel_drop := 0.0                   # as drawn: the wheels below their rest 
 var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
 var mat_map := {}                       # texture key -> entry of materials/<CAR>.json ({} = no map: all paint)
 var mat_source := ""                    # the map's 'source' ("" = no map)
+var mat_fine := {}                      # material-map key -> the scale of its class texture (1 = the picture's, FINE_DIR)
 var mat_keys := {}                      # material-map key -> its body ShaderMaterials (tools/material_editor.gd: live update)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
 var daylight := 1.0                     # 0 in tunnels (set_daylight)
@@ -942,6 +986,7 @@ func _build(js: Dictionary, dir: String) -> void:
 	if fxp.has("smok"): smok = _mv(fxp.smok.pos); has_smok = true
 	var mm := load_material_map(car_name)
 	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", ""))
+	_fine_map = load_fine_map(car_name).get("textures", {})
 	high = Node3D.new(); high.name = "high"; add_child(high)
 	_build_model(mdl, dir, off, on, high)
 	apply_look()
@@ -1111,7 +1156,9 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			bm.set_shader_parameter("well_a", well_a)
 			bm.set_shader_parameter("well_top", well_top)
 			var key: String = t if t.begins_with("@") else str(texs[t].key)
-			bm.set_shader_parameter("mat_tex", ImageTexture.create_from_image(class_image(mat_map.get(key, {}), size)))
+			var ct := class_texture(mat_map.get(key, {}), size, _fine_map.get(key, {}))
+			mat_fine[key] = ct.get_width() / maxi(size.x, 1)
+			bm.set_shader_parameter("mat_tex", ct)
 			if texs.has(t) and texs[t].mask != null: bm.set_shader_parameter("tail_tex", texs[t].mask)
 			if texs.has(t) and texs[t].on != null: tail.append([bm, texs[t].tex, texs[t].on])
 			mats[t] = bm
@@ -1362,6 +1409,49 @@ static func class_image(e: Dictionary, size: Vector2i) -> Image:
 						if rect else Geometry2D.is_point_in_polygon(uv, poly)
 				if inside: ids[y * w + x] = c
 	return Image.create_from_data(w, h, false, Image.FORMAT_R8, ids)
+
+## The fine class map of `car` (res://materials/fine/<CAR>.json, see FINE_DIR), {} if there is none or it is not of
+## the format.
+static func load_fine_map(car: String) -> Dictionary:
+	var path := "%s/%s.json" % [FINE_DIR, car]
+	if not FileAccess.file_exists(path): return {}
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(js) != TYPE_DICTIONARY or str(js.get("format", "")) != "nfsse-car-materials-fine/1":
+		push_warning("%s: not a fine class map (ignored)" % path); return {}
+	return js
+
+## MD5 (hex) of a class image's ids: the "src" of its fine map (car_materials.py raster_md5).
+static func ids_md5(ids: PackedByteArray) -> String:
+	var h := HashingContext.new(); h.start(HashingContext.HASH_MD5); h.update(ids)
+	return h.finish().hex_encode()
+
+## The class-id image of one fine map entry `f` for the texture entry `e` at `size`, or null: when it is missing,
+## not made from this entry (its "src" is not the MD5 of class_image's ids: the map was edited since, run
+## car_materials.py fine again) or not a whole multiple of the size.
+static func fine_image(e: Dictionary, size: Vector2i, f: Dictionary) -> Image:
+	if f.is_empty(): return null
+	if str(f.get("src", "")) != ids_md5(class_image(e, size).get_data()): return null
+	var img := Image.new()
+	if img.load_png_from_buffer(Marshalls.base64_to_raw(str(f.get("png", "")))) != OK: return null
+	img.convert(Image.FORMAT_R8)
+	var k := img.get_width() / maxi(size.x, 1)
+	if k < 1 or img.get_width() != size.x * k or img.get_height() != size.y * k: return null
+	return img
+
+## The class texture of a texture entry `e` at `size` for BODY_LIT_SHADER's cls_fetch: the fine map `f` when it
+## matches (fine_image), else class_image; with a mip chain of nearest-picked ids (a mip of ids must not average: the
+## mean of paint 0 and trim 2 would be glass 1).
+static func class_texture(e: Dictionary, size: Vector2i, f: Dictionary) -> ImageTexture:
+	var img := fine_image(e, size, f)
+	if img == null: img = class_image(e, size)
+	var w := img.get_width(); var h := img.get_height()
+	var data := img.get_data()
+	var lw := w; var lh := h
+	while lw > 1 or lh > 1:
+		lw = maxi(lw >> 1, 1); lh = maxi(lh >> 1, 1)
+		var lv := img.duplicate() as Image; lv.resize(lw, lh, Image.INTERPOLATE_NEAREST)
+		data.append_array(lv.get_data())
+	return ImageTexture.create_from_image(Image.create_from_data(w, h, true, Image.FORMAT_R8, data))
 
 ## Per corner of the triangle list `v` (three corners per triangle, Godot's clockwise front face): the
 ## area-weighted mean of the normals of the faces at the same position within CREASE_DEG of its own face.

@@ -195,6 +195,9 @@ func save(to := "") -> String:
 	if to == "":
 		text = out; js = JSON.parse_string(out)
 		for k in keys: saved[k] = (ids[k] as PackedByteArray).duplicate()
+		# the fine class maps (CarMesh.FINE_DIR) of the edited textures no longer match: they fall back to this raster
+		print("%s saved; make its fine class map again: python toolkit/nfsse/car_materials.py fine --no-low cars/model/%s %s %s/%s.json"
+				% [path, car, path.trim_prefix("res://"), CarMesh.FINE_DIR.trim_prefix("res://"), car])
 	return ""
 
 # --- a minimal JSON scanner: positions of an object's members in the text (for splicing) ---
