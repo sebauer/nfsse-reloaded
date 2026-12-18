@@ -2063,6 +2063,17 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
   bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle
   falloff; both wider and dimmer with "Paint roughness".
+- Wheels, glass, lamp lenses, flakes (2026-12-18, the paint review): the wheel picture is desaturated (`RIM_DESAT`
+  0.9: the beige tinted the metal's reflection), so its tinted texels count as rim metal too, with `RIM_ROUGHNESS` 0.2
+  and `RIM_METALLIC` 0.6 (a sun highlight); tread and sidewall are at least `TYRE_ALBEDO_MIN` 0.06 (dark grey rubber,
+  linear) with `RUBBER_ROUGHNESS` 0.7 / `RUBBER_SPECULAR` 0.35 (a faint sheen at grazing angles). Glass and lamp
+  lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, sky, diffuse): glass 0.06 / 0.6 (F0
+  0.058) / sky 0.6 / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 0.4 / 1 (smooth like a
+  coat); "sky" adds the shaped coat sky above the horizon line as emission (Schlick F0 0.04 with `SKY_FRESNEL_POW`, ×
+  `sky_level`, × the coat limit), so windscreens show sky and clouds. The flakes' sparkle up close is in the paint's
+  hue at full value (30 % white) × `FLAKE_SPARK` 0.25 instead of × the paint colour (on dark paints it was invisible).
+  The car fill light reaches the tyres' outer faces too. All of it × `boost_w`; the lamp reflections (`LIGHT_GLSL`) and the tunnel look keep the old class and wheel values
+  (`MAT_PARAMS`, the old rim mask), so no lamp gets brighter in any class.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is

@@ -175,6 +175,17 @@ const LIGHT_MIN_ALPHA := 0.02           # GGX alpha floor of the light glints: a
 const LAMP_REFLECT := 0.8
 const MAT_DIR := "res://materials"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
+## The art-directed values of glass and lamp lenses on Godot's path (sky / probe and the sun's specular; × boost_w, so
+## not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded 2026-12-18
+## after the paint review (glass read as dark tinted plastic, tail lights as painted patches): roughness, specular,
+## sky (the shaped coat sky above the horizon line as emission, Schlick F0 0.04 with SKY_FRESNEL_POW, × sky_level),
+## diffuse (× the albedo: glass shows the dark interior, not a lit tint). Glass: a little stronger Fresnel (F0 0.058)
+## and smoother (a smaller sun highlight), the sky in it, half the diffuse; lenses: smooth like a coat.
+const MAT_LOOK := {
+	#          rough  spec  sky   diffuse
+	"glass":  Vector4(0.06, 0.6, 0.6, 0.5),
+	"light":  Vector4(0.05, 0.5, 0.4, 1.0),
+}
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
 	"paint":  [0.0, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
@@ -283,6 +294,9 @@ const FLAKE_GAIN := 0.6
 const FLAKE_SIZE := 0.35
 const FLAKE_CELL := 0.004
 const FLAKE_TILT := 0.2
+## The single flakes' sparkle up close (2026-12-18): in the paint's hue at full value (mixed 30 % with white) × FLAKE_SPARK
+## instead of × the paint colour (on the dark paints that made them invisible; a flake is a tiny mirror).
+const FLAKE_SPARK := 0.25
 ## Car fill light (Reloaded 2026-12-18, panel "Car fill light", car_fill, --carfill=<k>, 0 ... 2, default CAR_FILL): the
 ## game's car textures carry the artist's own shading (doors, sills and lower bumpers painted 2 ... 4 × darker than the
 ## roof, for the unlit game), so lit by the scene's flat ambient alone the faces turned from the sun fell to near black
@@ -314,6 +328,13 @@ const PAINT_FLOOR := 0.02
 const HORIZON_GAIN := 0.6
 const HORIZON_POW := 2.0
 const GROUND_ALBEDO := 0.12
+## Wheels (TYRE_LIT_SHADER, see there).
+const TYRE_ALBEDO_MIN := 0.06
+const RIM_DESAT := 0.9
+const RIM_ROUGHNESS := 0.2
+const RIM_METALLIC := 0.6
+const RUBBER_ROUGHNESS := 0.7
+const RUBBER_SPECULAR := 0.35
 ## Smooth normals for the lit body: a corner takes the area-weighted mean of the face normals around its position
 ## that differ from its own face by less than CREASE_DEG (the game's model has no normals; it is drawn unlit).
 const CREASE_DEG := 40.0
@@ -613,11 +634,22 @@ float knee_scale(float y, float k, float w) {
 	float d = y - k;
 	return mix(1.0, (k + d / (1.0 + d / k)) / y, w);
 }
+// the coat's sky in direction r shaped for readability: contrast around the skyline colour (clouds and skyline stand
+// out, SKY_CONTRAST), partly desaturated (SKY_SATURATION: reads as light, not as a brighter paint colour)
+vec3 sky_shaped(vec3 r) {
+	vec3 skc = coat_sky(r);
+	float sl = dot(skc, vec3(0.2126, 0.7152, 0.0722));
+	float ml = dot(sky_hor, vec3(0.2126, 0.7152, 0.0722));
+	skc = max(skc * pow(max(sl, 1e-4) / max(ml, 1e-4), sky_contrast - 1.0), vec3(0.0));
+	return mix(vec3(dot(skc, vec3(0.2126, 0.7152, 0.0722))), skc, sky_sat);
+}
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
 uniform vec3 sun_col = vec3(0.8);               // sun colour × energy
 uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE × "Sun glint", COAT_SUN_SIZE, COAT_SUN_HALO
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
+uniform float flake_spark = 0.25;                    // FLAKE_SPARK
+uniform vec4 cls_e[6];          // the art-directed values on Godot's path (× boost_w): roughness, specular, sky, diffuse
 uniform float boost_w = 0.0;                         // weight of the art-directed boosts (0 in dark scenes / tunnels)
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (× boost_w)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
@@ -651,9 +683,12 @@ void fragment() {
 			float m = max(c.r, max(c.g, c.b));
 			c.rgb = m > 1e-4 ? c.rgb * (sqrt(m * m + paint_floor * paint_floor) / m) : vec3(paint_floor);
 		}
-		ALBEDO = c.rgb;
-		ROUGHNESS = a.x;
-		SPECULAR = clamp(a.y * refl_p, 0.0, 1.0);
+		// the class's values on Godot's path (sky / probe, sun): the art-directed ones (cls_e: glass, lamp lenses) by
+		// boost_w; the lamp reflections and the tunnel look keep cls_a
+		vec4 e = cls_e[id];
+		ALBEDO = c.rgb * mix(1.0, e.w, boost_w);
+		ROUGHNESS = mix(a.x, e.x, boost_w);
+		SPECULAR = clamp(mix(a.y, e.y, boost_w) * refl_p, 0.0, 1.0);
 		METALLIC = a.z * clamp(refl_p, 0.0, 1.0);
 		EMISSION = vec3(0.0);
 		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
@@ -683,13 +718,7 @@ void fragment() {
 				float f0s = 0.04 * coat_gain;
 				float fsk = f0s + (1.0 - f0s) * pow(1.0 - nv, sky_shape.w);
 				float up = cw_r.y;
-				vec3 skc = coat_sky(cw_r);
-				// contrast around the sky's mean (clouds and skyline stand out, SKY_CONTRAST)
-				float sl = dot(skc, vec3(0.2126, 0.7152, 0.0722));
-				float ml = dot(sky_hor, vec3(0.2126, 0.7152, 0.0722));
-				skc = max(skc * pow(max(sl, 1e-4) / max(ml, 1e-4), sky_contrast - 1.0), vec3(0.0));
-				// partly desaturated (SKY_SATURATION): reads as light on the paint, not as a brighter paint colour
-				skc = mix(vec3(dot(skc, vec3(0.2126, 0.7152, 0.0722))), skc, sky_sat);
+				vec3 skc = sky_shaped(cw_r);
 				// at most what is left up to a full mirror (1 - fr): grazing edges cannot turn into chrome
 				float wsk = min(sky_boost * fsk + gz * graze.z, max(1.0 - fr, 0.0));
 				float hl = smoothstep(sky_shape.y, sky_shape.z, up);
@@ -720,9 +749,24 @@ void fragment() {
 					float fth = acos(clamp(dot(reflect(-cw_v, fn), sun_dir), -1.0, 1.0));
 					float spark = exp(-fth * fth / (0.06 * 0.06)) * wide * 4.0;
 					float near = 1.0 - smoothstep(0.5, 1.5, length(fwidth(mpos)) / flake.w);
-					EMISSION += coat * flake.x * flake.y * mix(wide, spark, near) * sf * (1.0 - fr) * sun_col * c.rgb;
+					// the sheen in the paint's colour; a sparkle in its hue at full brightness (FLAKE_SPARK: a
+					// flake is a tiny mirror, × the dark paint colour it was invisible)
+					vec3 hue = c.rgb / max(max(c.r, max(c.g, c.b)), 1e-3);
+					vec3 fc = mix(wide * c.rgb, spark * mix(hue, vec3(1.0), 0.3) * flake_spark, near);
+					EMISSION += coat * flake.x * flake.y * fc * sf * (1.0 - fr) * sun_col;
 				}
 			}
+		}
+		if (a.w <= 0.0 && e.z > 0.0 && boost_w > 0.0) {
+			// glass and lamp lenses: the shaped sky above the horizon line (MAT_LOOK sky), Schlick F0 0.04
+			// with SKY_FRESNEL_POW, × sky_level and the coat limit's factor, on top of Godot's reflection
+			vec3 gw_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			vec3 gw_v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+			vec3 gw_r = reflect(-gw_v, gw_n);
+			float gnv = clamp(dot(gw_n, gw_v), 0.0, 1.0);
+			float gks = knee_scale(dot(env_est(gw_r), vec3(0.2126, 0.7152, 0.0722)), coat_knee.x, coat_knee.y);
+			float gf = 0.04 + 0.96 * pow(1.0 - gnv, sky_shape.w);
+			EMISSION += boost_w * refl_k * e.z * graze.z * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * sky_shaped(gw_r) * gks;
 		}
 		if (boost_w > 0.0) {
 			// car fill light (CAR_FILL): the ambient once more on side and down-facing faces turned from the sun
@@ -744,6 +788,10 @@ void fragment() {
 """
 
 ## TYRE_SHADER lit: rubber (tread, sidewall) matt; the rim's light grey texels of the picture a little metallic.
+## Art-directed (2026-12-18, the paint review: beige printed discs, pure black tyres merging with the black lower body;
+## × boost_w, the lamp and tunnel terms keep the old values): the rim's colour desaturated by RIM_DESAT (a neutral
+## metal), RIM_ROUGHNESS / RIM_METALLIC (a sun highlight); tread and sidewall at least TYRE_ALBEDO_MIN (dark grey
+## rubber, linear) with RUBBER_ROUGHNESS / RUBBER_SPECULAR (a faint sheen towards grazing angles).
 const TYRE_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back;
@@ -756,37 +804,64 @@ uniform float inner_dark = 0.45;
 uniform float grooves = 60.0;
 uniform float refl_k = 1.0;
 uniform bool matview = false;
+uniform float boost_w = 0.0;                     // weight of the art-directed look (CarMesh.boost_weight)
+uniform vec4 wheel_look = vec4(0.06, 0.9, 0.2, 0.6);    // TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
+uniform vec2 rubber_look = vec2(0.7, 0.35);      // RUBBER_ROUGHNESS, RUBBER_SPECULAR
+uniform vec3 fill_amb = vec3(0.0);               // CAR_FILL (BODY_LIT_SHADER)
+uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);
+uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);
 void fragment() {
 	// COLOR.r: 0 outer face, 0.5 inner face, 1 tread (UV.x around, UV.y across)
 	float rim = 0.0;
+	float rim0 = 0.0;                            // the rim's metal before the art-directed look (lamp and tunnel terms)
+	vec3 base;                                   // the albedo before the art-directed look (lamp and tunnel terms)
 	if (COLOR.r > 0.75) {
 		float g = smoothstep(0.35, 0.5, abs(fract(UV.x * grooves) - 0.5)) * step(0.12, UV.y) * step(UV.y, 0.88);
-		ALBEDO = rubber * mix(1.0 - 0.35 * g, 0.88, blur);
+		base = rubber * mix(1.0 - 0.35 * g, 0.88, blur);
+		// dark grey rubber, not black (TYRE_ALBEDO_MIN), the grooves' shading kept
+		ALBEDO = max(rubber, vec3(wheel_look.x)) * mix(1.0 - 0.35 * g, 0.88, blur);
 	} else {
 		vec4 c = mix(texture(tyre_still, UV), texture(tyre_blur, UV), blur);
 		vec3 col = mix(rubber, c.rgb, step(0.5, c.a));
 		float mx = max(col.r, max(col.g, col.b));
 		float sat = mx > 0.0 ? (mx - min(col.r, min(col.g, col.b))) / mx : 0.0;
-		rim = step(0.5, c.a) * smoothstep(0.3, 0.55, mx) * (1.0 - smoothstep(0.15, 0.35, sat));
-		ALBEDO = col * (COLOR.r > 0.25 ? inner_dark : 1.0);
+		rim0 = step(0.5, c.a) * smoothstep(0.3, 0.55, mx) * (1.0 - smoothstep(0.15, 0.35, sat));
+		float side = COLOR.r > 0.25 ? inner_dark : 1.0;
+		base = col * side;
+		// the wheel picture neutral (RIM_DESAT: its beige would tint the metal's reflection), so its tinted texels
+		// count as rim metal too; the sidewall dark grey rubber (TYRE_ALBEDO_MIN)
+		vec3 neutral = mix(col, vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), wheel_look.y * step(0.5, c.a) * boost_w);
+		float nsat = mx > 0.0 ? (max(neutral.r, max(neutral.g, neutral.b)) - min(neutral.r, min(neutral.g, neutral.b))) / mx : 0.0;
+		float rim1 = step(0.5, c.a) * smoothstep(0.3, 0.55, mx) * (1.0 - smoothstep(0.15, 0.35, nsat));
+		rim = mix(rim0, rim1, boost_w);
+		ALBEDO = mix(max(neutral, vec3(wheel_look.x)), neutral, rim) * side;
+		if (COLOR.r <= 0.25 && fill_amb != vec3(0.0)) {
+			// the car fill light (CAR_FILL) on the outer face, as on the body
+			vec3 tw = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+			float fw = smoothstep(fill_shape.x, fill_shape.y, tw.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(tw, sun_dir)));
+			EMISSION = ALBEDO * (1.0 - rim) * fill_amb * fw;
+		}
 	}
 	if (matview) {
-		EMISSION = mix(vec3(0.47, 0.235, 0.08), vec3(1.0), rim) * (0.35 + 0.65 * dot(ALBEDO, vec3(0.3, 0.59, 0.11)));
+		EMISSION = mix(vec3(0.47, 0.235, 0.08), vec3(1.0), rim) * (0.35 + 0.65 * dot(base, vec3(0.3, 0.59, 0.11)));
 		ALBEDO = vec3(0.0); ROUGHNESS = 1.0; SPECULAR = 0.0;
 	} else {
-		ROUGHNESS = mix(0.95, 0.35, rim);
-		SPECULAR = clamp(mix(0.2, 0.5, rim) * refl_k, 0.0, 1.0);
-		METALLIC = 0.5 * rim * clamp(refl_k, 0.0, 1.0);
+		float rough0 = mix(0.95, 0.35, rim0);
+		float sp = mix(0.2, 0.5, rim0);
+		// Godot's path (sky / probe, the sun): rubber with a faint sheen, the rim a polished metal with a highlight
+		// (RIM_ROUGHNESS, RIM_METALLIC), by boost_w; the lamp and tunnel terms keep the old values
+		ROUGHNESS = mix(rough0, mix(rubber_look.x, wheel_look.z, rim), boost_w);
+		SPECULAR = clamp(mix(sp, mix(rubber_look.y, 0.5, rim), boost_w) * refl_k, 0.0, 1.0);
+		METALLIC = mix(0.5 * rim0, wheel_look.w * rim, boost_w) * clamp(refl_k, 0.0, 1.0);
+		ALBEDO = mix(base, ALBEDO, boost_w);
 		if (tunnel > 0.0) {
-			float sp = mix(0.2, 0.5, rim);
-			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
-			EMISSION = tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
+			vec3 f0 = mix(vec3(0.16 * sp * sp), base, 0.5 * rim0);
+			EMISSION += tunnel_refl(NORMAL, VIEW, INV_VIEW_MATRIX, f0, rough0, 0.0, 0.0);
 			AO = tunnel_ao(NORMAL, INV_VIEW_MATRIX);
 		}
 		if (lr_n > 0) {
-			float sp = mix(0.2, 0.5, rim);
-			vec3 f0 = mix(vec3(0.16 * sp * sp), ALBEDO, 0.5 * rim);
-			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS, 0.0, 0.0);
+			vec3 f0 = mix(vec3(0.16 * sp * sp), base, 0.5 * rim0);
+			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, rough0, 0.0, 0.0);
 		}
 	}
 }
@@ -1337,7 +1412,15 @@ func apply_look() -> void:
 			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))
 		m.set_shader_parameter("cls_a", a); m.set_shader_parameter("cls_ccr", ccr); m.set_shader_parameter("cls_col", col)
+		var e := PackedVector4Array()
+		for i in MAT_CLASSES.size():
+			var n: String = MAT_CLASSES[i]
+			e.append(MAT_LOOK[n] if MAT_LOOK.has(n) else Vector4(a[i].x, a[i].y, 0.0, 1.0))
+		m.set_shader_parameter("cls_e", e)
 		m.set_shader_parameter("sun_glint", Vector4(COAT_SUN_RADIANCE * sun_glint, COAT_SUN_SIZE, COAT_SUN_HALO.x, COAT_SUN_HALO.y))
+		m.set_shader_parameter("flake_spark", FLAKE_SPARK)
+		m.set_shader_parameter("wheel_look", Vector4(TYRE_ALBEDO_MIN, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC))
+		m.set_shader_parameter("rubber_look", Vector2(RUBBER_ROUGHNESS, RUBBER_SPECULAR))
 		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
 		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
 		m.set_shader_parameter("lr_k", lamp_reflect)
