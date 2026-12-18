@@ -509,8 +509,11 @@ func apply_aa() -> void:
 	for vp in viewports:
 		var fsr := aa_index == AA_FSR2 and vp is Window
 		vp.msaa_3d = AA_MODES[aa_index]
-		vp.use_taa = temporal() and not fsr
+		# TAA off before the scaler changes, on after it: Godot warns ("FSR 2 ... is not compatible with TAA") when
+		# both are on for a moment, e.g. switching from FSR 2 to TAA in the panel.
+		vp.use_taa = false
 		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if fsr else Viewport.SCALING_3D_MODE_BILINEAR
+		vp.use_taa = temporal() and not fsr
 		vp.fsr_sharpness = fsr_sharpness
 		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if smaa and not temporal() else Viewport.SCREEN_SPACE_AA_DISABLED
 		if mv_view and vp is Window: vp.debug_draw = Viewport.DEBUG_DRAW_MOTION_VECTORS
