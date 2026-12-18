@@ -1356,7 +1356,7 @@ What it does:
   580 m); every bush and rock is a model within its "near" (bush 55 m, rock 60 m) and a card beyond, changing
   over at its own distance ("Stable levels of detail" below). The models cast no sun shadow, the cards do;
   scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
-  then two per frame). On CL1 bush 0.014 / m² (1.1 ... 3 m high), rock 0.008 / m² (0.5 ... 2.4 m wide).
+  then two per frame). On CL1 bush 0.009 / m² (1.5 ... 3.4 m high; 0.014 and 1.1 ... 3 m until 2026-12-18), rock 0.008 / m² (0.5 ... 2.4 m wide).
 - **Forest** (2026-12-17, `modern_forest.gd`, table "forest"; needs the distant landscape; `--noforest`: off).
   Some tracks end at the side in a painted tree wall: an upright outermost strip with the picture of a thicket
   (CL1: 116 chunks = 2.8 km on the left, 34 ... 106 m from the road, up to 23 m high). The look kept it as it
@@ -1584,6 +1584,8 @@ An entry's parts (all optional; what is left out stays as without a variant):
 | `light` | any field of `SceneLight.LIGHT_SCENE` (LIGHTING.md 1.7): `ambient`, `sun` (× 0.4 / 0.8), `contrast`, `haze`, `glare`, `horizon_fog` ...; colours as [r, g, b] (`sun_color`, `ambient_color`, `haze_color`); `sun_elev`, `sun_heading` in degrees; `fog_zone_k` (× the density of the track's fog zones) | laid over the track's entry: `SceneLight.look_scene`, read by `light_scene()`. Set the sun's elevation to the HDRI's (`sets.json` "skies" `sun_elev`): the sky is only turned, not tilted |
 | `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift`, `green_sat`, `green_hue` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
 | `crown` | `near`, `dist` [m, m], `shade` [strength, from, to], `clump`, `rim` | the plant models' leaves and their view atlas cards (`ModernProps._set_fades`, `CROWN_CODE`) |
+| `plants` | `tone` {model: [r, g, b]}, `vary` [hue, value, saturation, dry share], `dry`, `red` (sRGB) | the leaves of the roadside and slope plants, model and view atlas card alike (`ModernProps` `CROWN_CODE` `plant_colour`; "Vegetation colour" below) |
+| `grass` | `fresh`, `dry` [r, g, b] (× the ground's colour), `back` [r, g, b] (light through the tip) | the grass blades (`ModernGrass.SHADER` `fresh_k`, `dry_k`, `blade_back`; defaults 0.8 / 1.1 / 0.66, 1.2 / 1.1 / 0.72, 0.16 / 0.2 / 0.06) |
 | `tone` | `mapper` (`agx`, `aces`, `filmic`, `reinhard`, `linear`), `white`, `agx_contrast`, `exposure` (× "Look exposure") | `PostFx.tone`, Look "Modern" only; `white` and `agx_contrast` stand in for the panel's "Film curve white" / "Film curve contrast" |
 | `ocean` | `ModernOcean.KNOBS`, table below | the water materials |
 | `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1: grass a little greener, the orange sand paler |
@@ -1626,6 +1628,31 @@ cheap, in the shader of model and card alike, so the near crowns are no smooth g
   near the camera and its distances stay the defaults (no new flicker risk).
 - Cost: nothing measurable added (the grade's 3D lookup table replaces the 1D curve; the crown terms were in the
   shaders already).
+
+#### Vegetation colour (2026-12-18, `pch`)
+
+The review and the owner found the vegetation one uniform green, the grass blades too saturated yellow-green, and the
+3D trees, the 1996-style palms and the slope bushes (dots) reading like different games. `pch` now sets one
+Californian coastal palette, golden-dry with olive and deep greens, consistent with the postcard grade:
+
+- **Per species** (`plants.tone`, × the leaves' colour at run time, so no atlas is re-baked): the umbrella tree
+  (`jacaranda_tree`) a deeper olive (0.92, 0.96, 0.88), the palms' fronds warmer, towards olive-gold (1.1, 1.05,
+  0.84), the roadside bushes (`searsia_burchellii`) a darker cool sage (0.86, 0.92, 0.96), the slope bushes
+  (`searsia_small`) a lighter sage (0.9, 0.94, 1.0). The forest keeps its own per-tree hue and shade
+  (`modern_forest.gd` `HUE`, `SHADE`).
+- **Within a species** (`plants.vary` [0.45, 0.22, 0.25, 0.1]): per plant (a hash of its place: model and card get
+  the same) and in patches of some 60 m, a hue towards olive-gold or blue-green (brightness kept), lighter or
+  darker plants (darker clusters), more or less saturated ones, and a share of dry plants (10 %, more in the
+  patches' dry half): 3 of 4 of them yellowed (`dry`), 1 of 4 reddish brown (`red`), mixed in 40 ... 65 % so a
+  dry plant still has some green. The leaves only; bark, trunks and the forest are untouched.
+- **Grass blades** (`grass`): fresh blades × (0.88, 1.0, 0.78) of the ground's colour (was 0.8, 1.1, 0.66: the
+  candy yellow-green), dry ones × (1.12, 1.0, 0.68), the light through the tip less green (0.14, 0.14, 0.06). With
+  `tints.grass` gold (postcard grade) blades and ground stay one colour.
+- **Slope bushes** larger and fewer (table "scatter" `bush`: 0.009 per m², 1.5 ... 3.4 m; was 0.014, 1.1 ... 3.0):
+  they read as dots from the road before.
+- Checked: `verify/impostor_parity.gd -- --lookvar=pch` PASS (cards within 6.6 % of the models' brightness).
+- Open: the palms' fronds are still a generated model next to scanned trees (the shape, not the colour, differs);
+  the forest's species have no dry members.
 
 #### Hero sky (2026-12-18, `pch`)
 

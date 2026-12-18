@@ -157,6 +157,35 @@ float crown_occ(vec3 p) {                     // x the leaf's colour
 	float cl = sin(p.x * 3.3 + p.y * 2.6) * sin(p.z * 3.7 - p.y * 1.4);
 	return (1.0 - crown_shade.x * max(1.0 - crown_shell(p), under * 0.7)) * (1.0 + crown_clump * cl);
 }
+// Colour variety of the leaves (a look variant's "plants"; plant_colour, 2026-12-18): x the species' `tone`, then per
+// plant (a hash of its place, the same for model and card) and in patches of some 60 m: a hue towards olive-gold
+// or blue-green (vary.x), lighter / darker (vary.y), more / less saturated (vary.z), and a share of the plants
+// (vary.w, more of them in the dry patches) dry-yellowed (`vary_dry`) or, one in four of those, reddish brown
+// (`vary_red`), their brightness kept. Never in the bake (the card applies it itself).
+uniform vec3 tone = vec3(1.0);
+uniform vec4 vary = vec4(0.0);
+uniform vec3 vary_dry : source_color = vec3(0.80, 0.68, 0.36);
+uniform vec3 vary_red : source_color = vec3(0.56, 0.42, 0.27);
+float plant_hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 plant_colour(vec3 c, vec3 o) {
+	c *= tone;
+	if (dot(vary, vec4(1.0)) <= 0.0) return c;
+	vec2 q = floor(o.xz * 2.0 + 0.5);
+	float h1 = plant_hash(q), h2 = plant_hash(q + 17.3), h3 = plant_hash(q + 41.9), h4 = plant_hash(q + 5.1);
+	vec2 pc = o.xz / 60.0; vec2 i = floor(pc); vec2 f = smoothstep(0.0, 1.0, fract(pc));
+	float pn = mix(mix(plant_hash(i), plant_hash(i + vec2(1.0, 0.0)), f.x), mix(plant_hash(i + vec2(0.0, 1.0)), plant_hash(i + vec2(1.0, 1.0)), f.x), f.y);
+	vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+	float l0 = dot(c, luma);
+	float hue = clamp((h1 - 0.5) * 1.3 + (pn - 0.5) * 1.4, -1.0, 1.0) * vary.x;   // + olive-gold, - blue-green
+	c *= vec3(1.0 + 0.45 * hue, 1.0 + 0.06 * hue, 1.0 - 0.5 * hue);
+	c *= l0 / max(dot(c, luma), 1e-4);
+	c = mix(vec3(dot(c, luma)), c, 1.0 + ((h3 - 0.5) * 1.2 + (pn - 0.5) * 0.5) * vary.z);
+	c *= 1.0 + ((h2 - 0.5) * 1.6 - 0.15) * vary.y;
+	float dry = step(1.0 - vary.w * (0.4 + 1.2 * pn), h4);
+	vec3 dc = fract(h4 * 7.31) < 0.25 ? vary_red : vary_dry;
+	c = mix(c, dc * (dot(c, luma) * 1.05 / max(dot(dc, luma), 1e-4)), dry * (0.4 + 0.25 * h1));
+	return max(c, vec3(0.0));
+}
 """
 const PLANT_SHADER := """
 shader_type spatial;
@@ -208,7 +237,7 @@ void fragment() {
 	SPECULAR = specular * (1.0 - ck); METALLIC = 0.0;     // (one normal for a crown: no sheen of the sun or sky on all of it)
 	BACKLIGHT = backlight;
 	if (crown.y > 0.0 && ortho < 0.5) {                   // a leaf: its place in the crown (not in the bake: the card does the same)
-		ALBEDO *= crown_occ(model_p);
+		ALBEDO = plant_colour(ALBEDO, MODEL_MATRIX[3].xyz) * crown_occ(model_p);
 		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(model_p));
 	}
 }
@@ -348,7 +377,7 @@ void fragment() {
 		float h = (nd.a * inv * 2.0 - 1.0) * radius;
 		LIGHT_VERTEX = VERTEX + normalize(-VERTEX) * (h * scl);
 		vec3 pm = centre + rel + normalize(eye - rel) * h;        // the surface's place in the model (as the model's crown_occ)
-		ALBEDO *= mix(1.0, crown_occ(pm), leaf);
+		ALBEDO = mix(ALBEDO, plant_colour(ALBEDO, MODEL_MATRIX[3].xyz), leaf) * mix(1.0, crown_occ(pm), leaf);
 		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(pm));
 	}
 }
@@ -478,6 +507,20 @@ func _set_fades(modern: ModernMaterial) -> void:
 	var cr: Dictionary = modern.look_now.get("crown", {})
 	var sh: Array = cr.get("shade", [0.0, 0.3, 0.95])
 	var shade := Vector3(sh[0], sh[1], sh[2])
+	# the look variant's "plants": tone {model: rgb}, vary [hue, value, saturation, dry share], dry / red sRGB (CROWN_CODE)
+	var pl: Dictionary = modern.look_now.get("plants", {})
+	var tones: Dictionary = pl.get("tone", {})
+	var va: Array = pl.get("vary", [0.0, 0.0, 0.0, 0.0])
+	var dc: Array = pl.get("dry", [0.80, 0.68, 0.36]); var rc: Array = pl.get("red", [0.56, 0.42, 0.27])
+	var set_colour := func(m: ShaderMaterial, name: String) -> void:
+		var t: Array = tones.get(name, [1.0, 1.0, 1.0])
+		m.set_shader_parameter("tone", Vector3(t[0], t[1], t[2]))
+		m.set_shader_parameter("vary", Vector4(va[0], va[1], va[2], va[3]))
+		m.set_shader_parameter("vary_dry", Color(dc[0], dc[1], dc[2])); m.set_shader_parameter("vary_red", Color(rc[0], rc[1], rc[2]))
+	for key: String in _plant_mats:
+		for m: ShaderMaterial in _plant_mats[key]: set_colour.call(m, key.trim_suffix("/lod"))
+	for name: String in _octa:
+		if _octa[name] != null: set_colour.call(_octa[name], name)
 	for key: String in _plant_mats:
 		var info: Dictionary = infos.get(key.trim_suffix("/lod"), {})
 		var from := lod_from(info)

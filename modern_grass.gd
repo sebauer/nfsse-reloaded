@@ -80,6 +80,9 @@ uniform vec3 macro_dry = vec3(1.0);    // as the grass ground's (ModernMaterial.
 uniform vec3 macro_lush = vec3(1.0);
 uniform float macro_m = 420.0;
 uniform vec3 ground_mul = vec3(1.0);   // look variant: x the ground's colour (ModernMaterial.class_mul("grass"))
+uniform vec3 fresh_k = vec3(0.8, 1.1, 0.66);   // x the ground's colour: fresh blades (look variant "grass": "fresh")
+uniform vec3 dry_k = vec3(1.2, 1.1, 0.72);     // ... dry blades ("dry")
+uniform vec3 blade_back = vec3(0.16, 0.2, 0.06);   // light through a blade's tip ("back")
 varying vec3 ground;        // the ground's colour (linear)
 varying vec3 n_ground;      // the terrain's normal (world)
 varying float dryness;
@@ -163,14 +166,14 @@ void fragment() {
 	// the ground's colour carries the blade: fresh ones a little greener, dry ones towards straw, the foot in the
 	// shade of its neighbours (the deeper the denser they stand), the tip catching light; far away nothing but
 	// the ground's colour
-	vec3 fresh = ground * vec3(0.8, 1.1, 0.66);
-	vec3 dry = ground * vec3(1.2, 1.1, 0.72);
+	vec3 fresh = ground * fresh_k;
+	vec3 dry = ground * dry_k;
 	vec3 col = mix(fresh, dry, smoothstep(0.5, 0.85, dryness) * 0.8);
 	col *= mix(mix(0.8, 0.42, shade), 1.2, height_factor * height_factor * 0.5 + height_factor * 0.5);
 	ALBEDO = mix(col, ground, away);
 	ROUGHNESS = mix(1.0, 0.5, height_factor * (1.0 - away));
 	SPECULAR = 0.3 * height_factor * (1.0 - away);
-	BACKLIGHT = vec3(0.16, 0.2, 0.06) * height_factor * (1.0 - away);
+	BACKLIGHT = blade_back * height_factor * (1.0 - away);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_ground, 0.0)).xyz);
 }
 """
@@ -179,6 +182,10 @@ void fragment() {
 ## "grass" and the class' macro colour (modern/sets.json "macro"; ModernMaterial.MACRO_CODE).
 func _set_ground(modern: ModernMaterial) -> void:
 	_mat.set_shader_parameter("ground_mul", modern.class_mul("grass"))
+	var gv: Dictionary = modern.look_now.get("grass", {})     # the look variant's blade colours (SHADER fresh_k, dry_k, blade_back)
+	for f: Array in [["fresh", "fresh_k", [0.8, 1.1, 0.66]], ["dry", "dry_k", [1.2, 1.1, 0.72]], ["back", "blade_back", [0.16, 0.2, 0.06]]]:
+		var v: Array = gv.get(f[0], f[2])
+		_mat.set_shader_parameter(f[1], Vector3(v[0], v[1], v[2]))
 	var mc: Dictionary = ((modern.sets().get("classes", {}) as Dictionary).get("grass", {}) as Dictionary).get("macro", {})
 	var dry: Array = mc.get("dry", [1.0, 1.0, 1.0]); var lush: Array = mc.get("lush", [1.0, 1.0, 1.0])
 	_mat.set_shader_parameter("macro_tex", modern.noise()); _mat.set_shader_parameter("macro_m", ModernMaterial.MACRO_M)
