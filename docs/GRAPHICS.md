@@ -839,79 +839,6 @@ them as on the cards); or leaf islands that grow and thin out with the distance 
 `keep` / `WIDEN`; needs each leaf's centre in the mesh). Or the mode: TAA is 15 ... 30 times calmer, MSAA does not
 flicker at all.
 
-#### Flicker: the slope bush as leaf-cluster cards (2026-12-17, third round)
-
-The second round ended with: what is left is geometry, above all the twiggy slope bush. So the slope bush
-(`modern_scatter.gd`, table "scatter") is no longer the scanned plant `searsia_small` but a bush built the way game
-foliage is, `bush_a` / `bush_b` / `bush_c` (modern/sets.json; `tools/make_modern_props.py bush`, sources in
-ASSETS.md). The roadside bushes and trees (`searsia_burchellii`, `jacaranda_tree`, ...) are unchanged.
-
-How a bush is built:
-
-- **The leaf picture** (`assets/modern/props/bush/textures/bush_leaves.png`, 1024 x 1024 with alpha, with mipmaps):
-  three leaf clusters of 512 px, each some 400 leaves painted over each other from the back (darker) to the front
-  on a dark underlay, so a cluster is closed inside and only its outline is leafy; its alpha is softened a little
-  (0.7 px) and is empty at the tile's border. The leaves are the six single leaves and sprigs of the Poly Haven
-  searsia leaf map (CC0), cut out, pulled from the scan's olive to a fuller green, the broad ones chosen more
-  often than the two long narrow ones. The fourth quarter holds a closed mass of leaves (no alpha) and a strip of
-  the same asset's bark, with a clear gutter around them.
-- **The mesh**: the crown is a union of 3 ... 5 ellipsoid lobes standing on the ground (`BUSHES`: three shapes, a
-  mound, a low wide one, a taller one). Per lobe: a closed core (an ellipsoid of 0.66 of the lobe with the leaf
-  mass: nothing behind shows through the crown), three upright cards through the middle (the lobe's outline from
-  every side) and 10 ... 14 cards lying on the lobe, bent around it and overlapping, each with one of the three
-  clusters; a short stem per lobe. No free-standing twig, no single leaf. 622 / 824 / 1 026 triangles (the old
-  bush: 10 300), one material, one surface.
-- **Normals and shading**: the mesh normals are the crown's (away from a point low in each lobe), the same on both
-  sides of a card (`PLANT_SHADER` undoes Godot's turning of the normal on back faces for these models), blended
-  with the whole crown's as for the other plants. Vertex colours darken the low and inner parts (0.55 ... 1). No
-  specular (a card is one smooth face: the sun's sheen lay on all of it as a pale patch). The far card is baked from
-  the model with the same shader (`tools/bake_impostors.gd`), so model and card are lit alike.
-- **Under FSR 2** the leaf picture is read `card_bias` mip levels coarser, as the far cards are (modern/sets.json
-  `"cards": 1` -> `PLANT_SHADER` `card_k`; the threshold's mip level counts it in; not in orthogonal passes).
-- Import settings that belong to the asset (committed): mipmaps for `bush_leaves.png` (the glTF import's textures
-  have none by default), no automatic mesh levels of detail for the three models (they would merge cards away).
-
-Knobs: `BUSHES` (lobes), `BUSH_TILE`, in `leaf_cluster` the number of leaves (420), their light from back to front
-(0.62 ... 1), the underlay's share (0.72 of the cluster) and the alpha blur; per lobe the cards (`6 + 14 x radius`),
-their size (0.66 of the radius) and bend (0.22); modern/sets.json per model `tint`, `near`, `sink`, `cards`;
-modern/CL1.json "scatter" (density, size range) as before.
-
-Measured (flicker probe, CL1 `--modern`, FSR 2 default, standing; % of changes above 24 levels, the mean change in
-brackets; "wind off" = `--flicker=wind=0`, the comparison without the grass waving):
-
-| hard flicker, % > 24 (mean change) | before (`searsia_small`) | after (`bush_*`) | wind off: before | wind off: after |
-|---|---|---|---|---|
-| 2560 x 1440, seg 8 | 0.302 ... 0.310 (0.72) | 0.142 ... 0.143 (0.54) | 0.273 | 0.111 |
-| 2560 x 1440, seg 1180 | 0.47 ... 0.49 (0.97) | 0.24 ... 0.26 (0.71) | 0.397 | 0.176 |
-| 5120 x 1440, seg 8 | 0.63 (1.21) | 0.48 ... 0.50 (0.97) | 0.273 | 0.161 |
-| 5120 x 1440, seg 1180 | 0.78 ... 1.14 (1.4 ... 1.6) | 0.51 ... 0.83 (1.1 ... 1.3) | 0.419 | 0.231 |
-
-So the hard flicker of the standing picture is about halved (wind off: -59 % / -56 % at 2560 x 1440, -41 % / -45 %
-at 5120 x 1440; with the wind the wide picture's numbers are mostly the waving grass at its sides). With the
-scatter hidden altogether the after picture measures 0.136 at seg 8 and 0.206 at seg 1180: the new bushes (and the
-rocks) add 0.007 and about 0.05, where the old bush was half of 0.30. Cost, 5120 x 1440, seg 12, `--perf=base`
-(two runs each): 7.59 / 7.62 -> 7.11 / 7.09 ms GPU, 5.64 -> 5.23 million primitives.
-
-What the parts are worth (2560 x 1440, wind off, seg 8 / seg 1180):
-
-- The mip bias on the bush's cards (`pm.card_k` 0 / 1 / 2): 0.1104 / 0.1103 / 0.1113 and 0.1725 / 0.1737 / 0.1779
-  hard flicker, the mean change 0.477 / 0.468 / 0.462 (seg 8). No measurable share of the hard flicker and 2 ... 3 %
-  of the mean: the gain is the asset (closed clusters, no thin parts), not the bias. It stays at 1, as the cards'.
-- Found on the way: the textures of ALL plant models (the glTF import's leaf, bark and normal maps) are imported
-  without mipmaps (`mipmaps/generate=false` in their `.import`; only the far cards' pictures get mip levels, in
-  `ModernProps.impostor`). That is why the second round's mip bias on the leaf maps did nothing. With mipmaps on
-  for every texture below `assets/modern/props/*/textures/` (a trial, not committed): seg 8 0.143 -> 0.119 (wind
-  off 0.111 -> 0.088), seg 1180 0.25 -> 0.235 (0.176 -> 0.153). But the roadside bush then looks different (a
-  thinner, darker crown with bright specks: its alpha, normal and roughness maps average down), so it needs its
-  own look check and was left for a separate decision.
-
-Stills: `shots/bush_before_8.png`, `bush_after_8.png` (also `_1180`), `bush_close.png` (workspace, not in the repo).
-
-What is left: at seg 8 the roadside props (the bushes `searsia_burchellii`, the trees) and the forest's near
-models, at seg 1180 the roadside bushes on both sides. The same construction would serve them as a middle level of
-detail (clusters baked from each plant's own leaf map, cards on its crown) or, for the roadside bush, as the model
-itself.
-
 ## Modern look (experimental)
 
 Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"
@@ -1208,9 +1135,7 @@ What it does:
     `WIDEN` (0.55, 4.5), `MIN_PX` 1.5, `BLEND` (30 m, 90 m), `BLADE_H` 0.2 ... 0.62 m, `WIND` 1, `JOBS` 2, `PER_FRAME` 3. About 5 million blades planted
     around the camera on CL1's start straight, 2 million triangles of them drawn; cost below.
 - **Bushes and rocks on the slopes** (2026-12-16, `modern_scatter.gd`, table "scatter"). So that a slope is not a
-  flat picture: single bushes (since 2026-12-17 three generated bushes of leaf-cluster cards, `bush_a` / `bush_b` /
-  `bush_c`, 600 ... 1 000 triangles: "Flicker: the slope bush as leaf-cluster cards" above; before: the bush
-  asset's small plant, cut down to 10 000 triangles, `searsia_small`) and
+  flat picture: single bushes (the bush asset's small plant, cut down to 10 000 triangles: `searsia_small`) and
   rocks (three of Poly Haven's rock_moss_set_01, 3 000 ... 4 500 triangles) stand on the terrain. Per kind the
   table gives the models, the density per m², the size range, the ground classes ("grass": grass, or another
   ground with a grass layer; "rock": rock with a grass layer; bare cliffs and the beach's bare sand stay bare) and

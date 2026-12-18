@@ -118,16 +118,10 @@ void fragment() {
 ## Far leaves (`leaf_far`): the smaller mip levels average a leaf's alpha down, so with a fixed threshold the far
 ## leaves thin out and a crown falls apart into single pixels: the threshold drops with the mip level instead,
 ## to scissor x leaf_far.x from mip level leaf_far.y ... leaf_far.z (the leaf cards fill up, the crown stays closed).
-## Models built of leaf-cluster cards (`card_k` 1: modern/sets.json "cards", the slope bushes): their leaves are a
-## picture, not geometry, so they get the far cards' treatment: under FSR 2 the picture is read `card_bias` x
-## card_k mip levels coarser (CARD_TEXEL; not in an orthogonal pass), the threshold's mip level counts it in. And
-## their mesh normals are the crown's already (the generator writes them), the same on both sides of a card:
-## Godot's turning of the normal on a back face is undone.
 const PLANT_SHADER := """
 shader_type spatial;
 render_mode %s%s;
 global uniform float temporal_dither;
-global uniform float card_bias;
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -148,7 +142,6 @@ uniform vec2 crown = vec2(0.0);              // blend to the crown's normal: nea
 uniform vec2 crown_dist = vec2(10.0, 50.0);  // m: near blend up to x, far blend from y
 uniform vec3 crown_mid = vec3(0.0, 5.0, 0.0);
 uniform vec3 leaf_far = vec3(1.0, 1.0, 4.0); // x the threshold from mip level y ... z
-uniform float card_k = 0.0;                  // a model of leaf-cluster cards: x card_bias on its leaf picture
 varying flat float ortho;
 varying vec3 crown_n;
 void vertex() {
@@ -161,11 +154,9 @@ void fragment() {
 		float ign = max(fract(52.9829189 * fract(dot(FRAGCOORD.xy + temporal_dither, vec2(0.06711056, 0.00583715)))), 0.001);
 		if (1.0 - smoothstep(fade.x, fade.y, d) < ign || 1.0 - smoothstep(fade_in.x, fade_in.y, d) >= ign) discard;
 	}
-	float bias = ortho > 0.5 ? 0.0 : card_bias * card_k;
-	vec4 c = texture(albedo_tex, UV, bias) * albedo;
+	vec4 c = texture(albedo_tex, UV) * albedo;
 	ALBEDO = c.rgb * mix(vec3(1.0), COLOR.rgb, vertex_colour);
 %s
-	if (card_k > 0.0 && !FRONT_FACING) NORMAL = -NORMAL;
 	float ck = ortho > 0.5 ? crown.y : mix(crown.x, crown.y, smoothstep(crown_dist.x, crown_dist.y, d));
 	if (ck > 0.0) NORMAL = normalize(mix(NORMAL, normalize(crown_n), ck));
 	NORMAL_MAP = texture(normal_tex, UV).rgb; NORMAL_MAP_DEPTH = normal_scale * (1.0 - ck);
@@ -241,7 +232,7 @@ static func plant_material(bm: BaseMaterial3D) -> ShaderMaterial:
 	sh.code = PLANT_SHADER % ["cull_disabled" if bm.cull_mode == BaseMaterial3D.CULL_DISABLED else "cull_back",
 		PostFx.A2C_RENDER_MODE if cut and leaf_a2c else "",
 		("\tALPHA = c.a;\n\tvec2 ts = vec2(textureSize(albedo_tex, 0)); vec2 tdx = dFdx(UV) * ts, tdy = dFdy(UV) * ts;\n"
-			+ "\tfloat lod = 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-8)) + bias;\n"
+			+ "\tfloat lod = 0.5 * log2(max(max(dot(tdx, tdx), dot(tdy, tdy)), 1e-8));\n"
 			+ "\tALPHA_SCISSOR_THRESHOLD = scissor * mix(1.0, leaf_far.x, smoothstep(leaf_far.y, leaf_far.z, lod));" + ("\n\tALPHA_ANTIALIASING_EDGE = %.3f;" % PostFx.ALPHA_EDGE if leaf_a2c else "")) if cut else ""]
 	var m := ShaderMaterial.new(); m.shader = sh; m.resource_name = bm.resource_name
 	var ch := [Vector4(1, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 1), Vector4(0.333, 0.333, 0.333, 0)]
@@ -341,10 +332,6 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 				pm.set_shader_parameter("crown_dist", CROWN_DIST)
 				pm.set_shader_parameter("crown_mid", Vector3(lb.get_center().x, lb.position.y + lb.size.y * CROWN_CENTRE, lb.get_center().z))
 				pm.set_shader_parameter("leaf_far", Vector3(lerpf(1.0, leaf_far, ck), LEAF_FAR_LOD.x, LEAF_FAR_LOD.y))
-			if float(info.get("cards", 0.0)) > 0.0:        # a model of leaf-cluster cards (the slope bushes)
-				pm.set_shader_parameter("card_k", float(info.get("cards", 0.0)))
-				pm.set_shader_parameter("vertex_colour", 1.0)     # (the generator's shading: darker low and inside the crown)
-				pm.set_shader_parameter("specular", 0.0)          # (a card is one smooth face: the sun's sheen would lie on all of it)
 			mesh.surface_set_material(s, pm)
 			if not _plant_mats.has(key): _plant_mats[key] = []
 			(_plant_mats[key] as Array).append(pm)
