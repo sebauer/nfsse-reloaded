@@ -2071,8 +2071,14 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   (zenith luminance about 0.2 linear instead of the picture's 0.09), so at the default 0.12 the coat's reflection on
   CL1 modern is weaker than before (bonnet, mean red channel of the paint 5.5 instead of 10.8; `--coatknee` 0.25 ...
   0.3 gives the old strength, 0 = 16). Classic look: pixel-identical (`--aa=msaa4`, bonnet and door close-ups).
-  Hence the default "Coat limit" is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
-  in bonnet and roof.
+  Hence the modern look's knee is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
+  in bonnet and roof. That 0.3 was first set for both looks (9aaece7), and the classic look's roof and boot then
+  mirrored the horizon picture's clouds at near full strength (AL1 seg 20, chase cam). Since the coat fix the knob
+  is normalised per sky source: "Coat limit" is in units of the horizon picture (default `COAT_KNEE` 0.12, the
+  owner's classic tuning), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.3,
+  `CarMesh.coat_knee_level()`): the HDRI as drawn is about 2 ... 2.5 × as bright as the pictures. Per sky source,
+  not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones, and a
+  per-track normalisation to each sky's own brightness would undo that.
 - Light balance (2026-12-18, after the paint review `workspaces/paint-review/review.md`): the game's car textures carry
   the artist's own shading (doors, sills and lower bumpers 2 ... 4 × darker than the roof, for the unlit game), so
   under the flat ambient alone the faces turned from the sun fell to near black and dark paints (P911, CZR1, LDIABL)
@@ -2094,6 +2100,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   mirrors at grazing angles (an olive band on pillars and the rear window that read as yellow trim) is no longer the
   only reflection there. Emission on top of Godot's reflection, capped with "Sky in coat" at 1 − the coat's own
   reflectance, × coat × reflection strength × `boost_w`; it shows no lamps (sky and a flat ground only).
+  Side faces only (coat fix, 2026-12-18): × (1 − smoothstep(`HORIZON_UP` 0.3, 0.65, the normal's world y)). The
+  line exists only where the reflection straddles the horizon; roof, boot lid and bonnet seen from the chase cam are
+  grazing too but mirror only sky, so the term made them a mirror of the horizon picture's clouds (and washed CY1's
+  boot cyan). Up-facing panels are back to "Sky in coat" alone, as calibrated before the term.
 - Sun glint, two lobes (2026-12-18): the single 0.06 rad lobe was a blown-out white disc as large as a headlight. Now
   a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
   bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle

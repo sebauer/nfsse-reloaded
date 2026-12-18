@@ -265,11 +265,19 @@ const SKY_SATURATION := 0.4
 ## The coat's F0 on Godot's path and the "Sky in coat" term are × y' / y (the coat's own reflectance for the base
 ## colour and the sky cap stays). Faded in by the daylight (the estimate is the sky: no effect deep in tunnels) and off
 ## in "dark" scenes: there the coat and the lamp limit (COAT_LAMP_GAIN) are exactly as before; the factor is ≤ 1, so
-## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). Default 0.3 (the owner,
-## 2026-12-18, after the paint review: against the modern look's HDRI sky 0.12 clamped the clouds out of bonnet and
-## roof; 0.3 brings them back, 0.5 is about the same as off on CL1). Until then 0.12: at the default coat the boot /
-## roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36 (37.5), CL1 seg 300 15 (16).
-const COAT_KNEE := 0.3
+## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). The knob is in units of
+## the game's horizon picture (classic look); with the modern look's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
+## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
+## zenith 0.2 linear against 0.06 ... 0.09, so the same knob gives the same perceived coat on both). Per sky source,
+## not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones; a per-track
+## normalisation to the sky's own brightness would undo exactly that. Default 0.12 (the owner's classic tuning: at the
+## default coat the boot / roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36
+## (37.5), CL1 seg 300 15 (16)); modern 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
+## HDRI 0.12 clamped the clouds out of bonnet and roof; 0.3 brings them back, 0.5 is about the same as off on CL1).
+## 2026-12-18 (9aaece7 ... this fix) the default was 0.3 for both looks: the classic look's roof and boot mirrored
+## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
+const COAT_KNEE := 0.12
+const COAT_KNEE_HDRI := 2.5
 ## Modern look (HDRI sky, modern_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
 ## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
 ## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
@@ -334,8 +342,13 @@ const PAINT_FLOOR := 0.02
 ## a bright band runs along the upper doors and sills and the lower door shows the dark road. Emission, on top of
 ## Godot's reflection (the probe), capped with "Sky in coat" at 1 - the coat's own reflectance; × coat × reflection
 ## strength × boost_w (0 in "dark" scenes, faded in tunnels). Never shows lamps (sky and a flat ground only).
+## Side faces only: × (1 - smoothstep(HORIZON_UP.x, HORIZON_UP.y, the normal's world y)). The horizon line it draws
+## exists only where the reflection straddles the horizon (doors, sills, pillars, bumper sides); roof, boot lid and
+## bonnet seen from the chase cam are grazing too, but mirror only sky there, so the term turned them into a mirror
+## of the horizon picture's clouds (AL1 seg 20, 2026-12-18). Up-facing panels keep "Sky in coat"'s tuning.
 const HORIZON_GAIN := 0.6
 const HORIZON_POW := 2.0
+const HORIZON_UP := Vector2(0.3, 0.65)
 const GROUND_ALBEDO := 0.12
 ## Wheels (TYRE_LIT_SHADER, see there).
 const TYRE_ALBEDO_MIN := 0.06
@@ -365,7 +378,7 @@ static var coat_strength: float = MAT_PARAMS.paint[3]       # "Coat" (--coat=<k>
 static var paint_roughness: float = MAT_PARAMS.paint[0]     # "Paint roughness" (--roughness=<k>): its base layer
 static var coat_sky_gain := COAT_SKY_GAIN   # "Coat reflection" (--coatsky=<k>): × the coat's F0, 0 ... 3 (1 = physical)
 static var sky_boost := SKY_BOOST           # "Sky in coat" (--skyboost=<k>): the coat's extra sky, 0 ... 3, 0 = off
-static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection, 0 = off
+static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection (horizon picture units; HDRI × COAT_KNEE_HDRI), 0 = off
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
 static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the modern HDRI sky, null = gradient
@@ -665,6 +678,7 @@ uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
 uniform float paint_floor = 0.02;                    // PAINT_FLOOR
 uniform vec3 graze = vec3(0.0, 2.0, 1.0);            // HORIZON_GAIN × boost_w, HORIZON_POW, sky_level()
+uniform vec2 graze_up = vec2(0.3, 0.65);             // HORIZON_UP
 uniform vec3 ground_col = vec3(0.12);                // GROUND_ALBEDO × the scene's light (linear)
 varying vec3 mpos;
 void vertex() {
@@ -755,7 +769,7 @@ void fragment() {
 			// in tunnels (refl_k)
 			float coat = a.w * refl_k;
 			// horizon in the coat (HORIZON_GAIN, art-directed): grazing sky above, ground below the line
-			float gz = graze.x * pow(1.0 - nv, graze.y);
+			float gz = graze.x * pow(1.0 - nv, graze.y) * (1.0 - smoothstep(graze_up.x, graze_up.y, cw_n.y));
 			if ((sky_boost > 0.0 || gz > 0.0) && coat > 0.0) {
 				// sky in the coat (SKY_BOOST, art-directed): the horizon picture above the horizon line
 				float f0s = 0.04 * coat_gain;
@@ -1583,6 +1597,13 @@ static func sky_level() -> float:
 func boost_weight() -> float:
 	return 0.0 if bool(sky.get("dark", false)) else pow(daylight, COAT_BOOST_FADE_POW)
 
+## The knee level of the "Coat limit" for the sky the coat mirrors: coat_knee is in units of the horizon picture;
+## with the modern look's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
+static func coat_knee_level() -> float:
+	var sm := sky_material
+	var hd := sm != null and sm.get_shader_parameter("pano") != null
+	return coat_knee * (COAT_KNEE_HDRI if hd else 1.0)
+
 ## The ground "Horizon in coat" mirrors below the horizon line: GROUND_ALBEDO × (the sun's luminance × the sine of its
 ## elevation + the ambient), from CarMesh.sky (linear); a grey road lit like the scene.
 static func ground_colour() -> Vector3:
@@ -1594,7 +1615,7 @@ func _set_coat_gain() -> void:
 	var g := coat_gain()
 	var dark := bool(sky.get("dark", false))
 	var sb := 0.0 if dark else sky_boost * sky_level()
-	var kn := Vector2(coat_knee, 0.0 if dark else daylight)    # COAT_KNEE: daylight only (the estimate is the sky)
+	var kn := Vector2(coat_knee_level(), 0.0 if dark else daylight)    # COAT_KNEE: daylight only (the estimate is the sky)
 	var bw := boost_weight()
 	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
 	for l: Array in look:
@@ -1605,6 +1626,7 @@ func _set_coat_gain() -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("fill_amb", amb * car_fill * bw)
 		(l[0] as ShaderMaterial).set_shader_parameter("fill_shape", Vector3(FILL_SHAPE.x, FILL_SHAPE.y, FILL_SUN))
 		(l[0] as ShaderMaterial).set_shader_parameter("graze", Vector3(horizon_gain * bw, HORIZON_POW, sky_level()))
+		(l[0] as ShaderMaterial).set_shader_parameter("graze_up", HORIZON_UP)
 		(l[0] as ShaderMaterial).set_shader_parameter("ground_col", ground_colour())
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
