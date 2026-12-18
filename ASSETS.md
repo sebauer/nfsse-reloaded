@@ -181,7 +181,7 @@ maps (their shader reads nothing else).
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
 | `assets/modern/asphalt031/` (class asphalt: grey asphalt with visible aggregate; `Color`, `NormalGL` and `AmbientOcclusion` + `Roughness` of the 1K-JPG download, renamed and packed to `_diff` / `_nor_gl` / `_arm`) | https://ambientcg.com/a/Asphalt031 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
-| `assets/modern/sandy_gravel/` (gravel: the road shoulder, light decomposed granite) | https://polyhaven.com/a/sandy_gravel | Charlotte Baglioni | CC0 | 2.7 MB |
+| `assets/modern/dry_ground_rocks/` (gravel: the road shoulder, dry dirt with small stones; replaced sandy_gravel 2026-12-18) | https://polyhaven.com/a/dry_ground_rocks | Rob Tuytel | CC0 | 2.3 MB |
 | `assets/modern/ground037/` (grass: grass ground with bare patches; packed as above) | https://ambientcg.com/a/Ground037 | ambientCG (Lennart Demes) | CC0 | 1.7 MB |
 | `assets/modern/ground093c/` (sand: light beach sand; packed as above) | https://ambientcg.com/a/Ground093C | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
 | `assets/modern/marble_cliff_03/` (rock: a bedded, jointed cliff face) | https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 | 2.5 MB |

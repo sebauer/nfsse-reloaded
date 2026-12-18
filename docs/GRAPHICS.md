@@ -1059,7 +1059,7 @@ What it does:
   the tinted photo side; at "Original ↔ photo" 0.2 the picture was mostly the upscaled game texture, and that is
   what read as painted: the shoulder's brush-stroked dark gravel, streaky asphalt, slopes of one colour. Now:
   asphalt = ambientCG Asphalt031 (grey, visible aggregate, as a chip-sealed coast road; CL1's road colour 0.43
-  instead of 0.33), shoulder = Poly Haven sandy_gravel (light decomposed granite), grass = ambientCG Ground037
+  instead of 0.33), shoulder = Poly Haven dry_ground_rocks (dry dirt with small stones; sandy_gravel, a light decomposed granite, until the shoulder round below), grass = ambientCG Ground037
   (grass with bare patches), rock = Poly Haven marble_cliff_03 (a bedded, jointed cliff), sand = ambientCG
   Ground093C (light beach sand). Three new fields per class:
   - `photo`: the class' own share of the photo side. With the slider at `PHOTO_FULL` (0.2, the default) or more
@@ -1074,8 +1074,28 @@ What it does:
     one colour. The grass blades take the same factor (`ModernGrass._set_ground`), so blades and ground agree.
   The road's lines, the lane's dark band and the layout (road, shoulder, grass, rock, sand where the game has
   them) are unchanged; the game's texture still sets where the shoulder ends and the grass begins (the mask).
-  Open: the shoulder is clean and even (no tyre tracks, no scattered stones at its edge); the cliff's beds run
+  Open: the cliff's beds run
   level everywhere (three-sided projection), not with the rock's dip; the distant landscape keeps its own colours.
+- **Road shoulder** (2026-12-18, the hi-fi round; table entry `"shoulder"`, `#define SHOULDER`). The review found the
+  shoulder a wide, flat, bright beige band (sandy_gravel, as bright as the sky) that competed with the road and gave no
+  speed sensation (the classic's dark cobble shoulder did). Now:
+  - Set: `dry_ground_rocks` (dirt with small stones, more structure), pulled further to the game's dark gravel
+    (`tint` 0.55, was 0.35) and darkened / cooled by `pch`'s `tints.gravel` (0.62, 0.66, 0.78): a mid brown-grey
+    dirt darker than the verge, lighter than the asphalt.
+  - The game's shoulder textures run across the strip in v (CL1: 1 at the asphalt, 0.45 where the grass starts;
+    `"v"`), so the shader knows how far a pixel is from the asphalt (`sv`, 0 ... 1):
+    - grass growing in from the verge, ragged by two noise scales, and single tufts further in (`"grass"`; the grass
+      set in `"grass_color"` sRGB, not the game's texel, which is the gravel's there). The band reads narrower.
+    - tyre tracks: two darker, smoother bands along it at 0.13 and 0.48 of the width, in stretches (`"tracks"`).
+    - dirt and rubber right at the asphalt edge (`"edge"`) and loose grey stones within the first 30 % (`"stones"`).
+    Each factor 0 ... 1 (default 1). The 3D grass blades do not follow the grass growing in (they keep the game
+    texture's mask).
+  - CL1: `1/B000` and `14/B000` (the shoulder beside the guard rail at the beach, mapped as rock until now: the
+    smeared rock strip under the rail).
+  - Beach sand: `8/B000` and `17/B000` show the sand set's picture (`photo` 1) in a fixed light sand colour instead
+    of the game's orange crackle. The wet sand between the beach and the water is the sea strip's own picture
+    (`8/C000`, `ModernOcean`): its knob `sand` (pch 0.58, 0.52, 0.42) draws it as wet sand, the picture's light and
+    dark kept (the shore rocks), darker towards the water; it read as rust before.
 - **Not pale** (2026-12-16). The second version (mix 0.15, `SKY_REFLECT` 0.3, `SUN_SPEC` 1) looked washed out next to
   the game: 15 % of the photo side's even grey lay over the dark asphalt, and under the bright HDRI the sky mirrored
   by the ground and the sun's highlight added a grey veil on top. Now the mix defaults to 0 (the game's colours
@@ -1580,6 +1600,7 @@ The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 
 | `glitter`, `glitter_s2` | 0, 0.03 (0.4, 0.04) | the sun's glitter path: the share of wave facets that mirror the sun to the eye (Cox and Munk's slope distribution of variance `glitter_s2`: wider path), × the Fresnel term, as sparkles near the camera and a sheen far out. Above 0 the engine's own sun highlight on the water is off (`specular_disabled`). Shows when looking towards a sun below some 40° |
 | `caps` | 0 (0.3) | whitecaps on the open water |
 | `surf` | 0 (0.8) | lines of surf running up to the shore (the sea strip) |
+| `sand` | black = the game's picture (0.58 / 0.52 / 0.42) | the sea strip's shore part as wet sand of this colour, the picture's brightness kept |
 
 #### Postcard grade (2026-12-18, `pch`)
 

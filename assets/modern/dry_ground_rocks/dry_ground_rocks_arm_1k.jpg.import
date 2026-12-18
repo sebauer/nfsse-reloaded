@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dog0whjsv82va"
-path.s3tc="res://.godot/imported/sandy_gravel_nor_gl_1k.jpg-e535f81faae1ba4c3ed2c6ac072ed707.s3tc.ctex"
+uid="uid://csvx416r86kf1"
+path.s3tc="res://.godot/imported/dry_ground_rocks_arm_1k.jpg-2685dc1668a9eb390f2377f7b029a15f.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/modern/sandy_gravel/sandy_gravel_nor_gl_1k.jpg"
-dest_files=["res://.godot/imported/sandy_gravel_nor_gl_1k.jpg-e535f81faae1ba4c3ed2c6ac072ed707.s3tc.ctex"]
+source_file="res://assets/modern/dry_ground_rocks/dry_ground_rocks_arm_1k.jpg"
+dest_files=["res://.godot/imported/dry_ground_rocks_arm_1k.jpg-2685dc1668a9eb390f2377f7b029a15f.s3tc.ctex"]
 
 [params]
 
@@ -22,7 +22,7 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=1
+compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1

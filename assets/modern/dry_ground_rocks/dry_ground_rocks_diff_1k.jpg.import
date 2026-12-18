@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://eylexg51j4nv"
-path.bptc="res://.godot/imported/sandy_gravel_diff_1k.jpg-409278f1e31196cd037b1d833cbbed4f.bptc.ctex"
+uid="uid://ckqu6sb7dv06b"
+path.bptc="res://.godot/imported/dry_ground_rocks_diff_1k.jpg-248f449f6376fa950c9d214236916576.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/modern/sandy_gravel/sandy_gravel_diff_1k.jpg"
-dest_files=["res://.godot/imported/sandy_gravel_diff_1k.jpg-409278f1e31196cd037b1d833cbbed4f.bptc.ctex"]
+source_file="res://assets/modern/dry_ground_rocks/dry_ground_rocks_diff_1k.jpg"
+dest_files=["res://.godot/imported/dry_ground_rocks_diff_1k.jpg-248f449f6376fa950c9d214236916576.bptc.ctex"]
 
 [params]
 

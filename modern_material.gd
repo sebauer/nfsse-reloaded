@@ -106,6 +106,9 @@ uniform vec4 line_col[4] : source_color;   // rgb, a = 1 for a used slot
 uniform vec3 wear = vec3(0.5, 0.2, 0.0);   // dark band of the lane: centre v, half width, strength
 uniform float paint_rough = 0.55;
 uniform float road_gloss = 1.0;     // road strips: the panel's "Road gloss" (TrackMaterial.road_extra)
+uniform vec2 sh_v = vec2(1.0, 0.45);   // shoulder (table "shoulder"): the texture's v at the asphalt edge, at the grass edge
+uniform vec4 sh_k = vec4(1.0);        // ... grass growing in, tyre tracks, loose stones, dirt at the asphalt edge (0 = none)
+uniform vec3 sh_grass : source_color = vec3(0.45, 0.42, 0.2);   // ... the colour of the grass growing in
 varying float m_rough;              // fragment() -> light(): the surface's roughness
 varying vec3 world_n;
 varying vec3 world_p;
@@ -180,6 +183,7 @@ void fragment() {
 	float pmin = photo_min.x;
 	float tint_l = tint_ab.x;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
+	vec3 lb_c = vec3(0.0), lb_n = vec3(0.0); float lb_r = 0.5;     // layer B's own (SHOULDER)
 #ifdef LAYER_B
 	{
 		float far_b = mix(0.25, 0.9, smoothstep(4.0 * b_tile, 30.0 * b_tile, dist));
@@ -193,6 +197,7 @@ void fragment() {
 		float q = mask.x < 0.5 ? sat : (g.g - g.r) / max(mx, 1e-4);
 		// the game texels are 10 ... 20 cm big: the edge follows the set's own detail and the noise instead
 		float wb = smoothstep(mask.y, mask.z, q + (n_hi - 0.5) * 0.25 + (dot(lb.c, vec3(0.333)) - dot(b_mean, vec3(0.333))) * 0.6);
+		lb_c = lb.c; lb_n = lb.n; lb_r = lb.r;
 		l.c = mix(l.c, lb.c, wb); l.n = mix(l.n, lb.n, wb); l.r = mix(l.r, lb.r, wb); l.ao = mix(l.ao, lb.ao, wb);
 		mean = mix(a_mean, b_mean, wb);
 		cmul = mix(cmul, b_mul * mix(macro_lush[1], macro_dry[1], mk), wb);
@@ -218,6 +223,32 @@ void fragment() {
 	vec3 col = mix(oc, pc, ph) * cmul;
 	float rough = l.r;
 	float bend = normal_k;
+#ifdef SHOULDER
+	{
+		// sv: 0 at the asphalt's edge ... 1 where the game's texture turns to grass (its v runs across the strip)
+		float sv = clamp((sh_v.x - fract(UV.y - 1e-4)) / (sh_v.x - sh_v.y), 0.0, 1.0);
+		float tuft = texture(noise_tex, world_p.xz / 1.9).r * 0.6 + texture(noise_tex, world_p.xz / 0.6 + vec2(0.2, 0.7)).r * 0.4;
+		// grass growing in from the verge, ragged, and single tufts further in
+		float gw = smoothstep(0.56, 0.68, sv * 0.9 + tuft * 0.5) + smoothstep(0.74, 0.8, tuft) * smoothstep(0.15, 0.4, sv) * 0.85;
+		gw = clamp(gw, 0.0, 1.0) * sh_k.x;
+		// tyre tracks of cars that ran onto the shoulder: two dark smooth bands along it, in stretches
+		float run = smoothstep(0.45, 0.65, texture(noise_tex, vec2(UV.x * 0.11, 0.37)).r);
+		float tw = 0.045 * (0.8 + 0.4 * n_hi);
+		float trk = max(1.0 - smoothstep(0.0, tw, abs(sv - 0.13)), 1.0 - smoothstep(0.0, tw, abs(sv - 0.48))) * run * sh_k.y;
+		trk *= 0.75 + 0.25 * texture(noise_tex, vec2(UV.x * 3.1, sv * 7.0)).r;
+		col *= 1.0 - 0.4 * trk; rough = mix(rough, rough * 0.8, trk); bend *= 1.0 - 0.5 * trk;
+		// dirt and rubber right at the asphalt, then loose stones thrown off the road
+		col *= 1.0 - sh_k.w * 0.3 * (1.0 - smoothstep(0.0, 0.05 + 0.04 * n_hi, sv));
+		float st = smoothstep(0.7, 0.76, texture(noise_tex, world_p.xz / 1.3 + vec2(0.61, 0.13)).r)
+			* (1.0 - smoothstep(0.03, 0.3, sv)) * sh_k.z;
+		float sb = texture(noise_tex, world_p.xz / 0.37).r;
+		col = mix(col, vec3(0.30, 0.29, 0.27) * (0.6 + 0.8 * sb), st * 0.85);
+		// the grass: the grass set in the table's colour (the game's texel under it is the gravel's)
+		vec3 gc = lb_c * (sh_grass / max(b_mean, vec3(0.01))) * b_mul * mix(macro_lush[1], macro_dry[1], mk) * (0.85 + 0.3 * tuft);
+		col = mix(col, gc, gw); rough = mix(rough, lb_r, gw);
+		l.n = mix(l.n, lb_n, gw);
+	}
+#endif
 #ifdef ROAD
 	{
 		vec2 t = vec2(fract(UV.x), UV.y);
@@ -551,6 +582,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 		defs += "#define LAYER_B\n"
 		if bool(b.get("triplanar", true)): defs += "#define TRI_B\n"
 	if road: defs += "#define ROAD\n"
+	if e.has("shoulder") and not b.is_empty(): defs += "#define SHOULDER\n"
 	var strip := tm.has_meta("road")           # a road strip of TrackMaterial: tagged for the road reflections
 	if strip: defs += "#define ROAD_TAG %.3f\n" % RoadReflections.ROAD_TAG
 	if not shaders.has(defs):
@@ -582,6 +614,12 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	m.set_shader_parameter("photo_min", pmin); m.set_shader_parameter("photo_full", PHOTO_FULL)
 	m.set_shader_parameter("tint_ab", tints); m.set_shader_parameter("macro_m", MACRO_M)
 	m.set_shader_parameter("macro_dry", dry); m.set_shader_parameter("macro_lush", lush)
+	if e.has("shoulder") and not b.is_empty():     # the road's shoulder: grass growing in, tyre tracks, loose stones
+		var sh: Dictionary = e.shoulder
+		var sv: Array = sh.get("v", [1.0, 0.45]); var gcol: Array = sh.get("grass_color", [0.45, 0.42, 0.2])
+		m.set_shader_parameter("sh_v", Vector2(sv[0], sv[1]))
+		m.set_shader_parameter("sh_k", Vector4(float(sh.get("grass", 1.0)), float(sh.get("tracks", 1.0)), float(sh.get("stones", 1.0)), float(sh.get("edge", 1.0))))
+		m.set_shader_parameter("sh_grass", Color(gcol[0], gcol[1], gcol[2]))
 	if e.has("mask"):
 		var mk: Array = e.mask
 		m.set_shader_parameter("mask", Vector3(1.0 if str(mk[0]) == "green" else 0.0, float(mk[1]), float(mk[2])))

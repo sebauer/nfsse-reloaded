@@ -47,6 +47,8 @@ const KNOBS := {
 	"glitter_s2": 0.03,             # ... variance of the wave slopes: the path's width
 	"caps": 0.0,                    # whitecaps on the open water
 	"surf": 0.0,                    # lines of surf running up to the shore (the strip)
+	"sand": [0.0, 0.0, 0.0],        # the strip's shore as wet sand of this sRGB colour, its brightness from the game's
+	                                # picture (black = the game's picture as it is)
 }
 
 ## Placeholders: 1 = #defines (MASK: the plane, cut by the mask; SHORE: the track's strip, shore from the game's
@@ -87,6 +89,7 @@ uniform float rough = 0.07;
 uniform float foam = 0.7;
 uniform vec2 fade = vec2(1100.0, 2700.0);
 uniform vec2 shore = vec2(0.47, 0.6);                   // v of the game texture: water before, shore picture after
+uniform vec3 sand : source_color = vec3(0.0);           // knob "sand": the shore as wet sand (black: the game's picture)
 varying vec3 world_p;
 void vertex() { world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 float waves(vec2 p, float t) {
@@ -134,7 +137,14 @@ void fragment() {
 			fringe = max(fringe, min(line * surf / max(foam, 0.01), 1.0 / max(foam, 0.01)));
 		}
 		col = mix(col, vec3(0.85, 0.88, 0.88), clamp(fringe * foam, 0.0, 1.0));
-		col = mix(col, g.rgb, land);
+		vec3 lc = g.rgb;
+		if (dot(sand, vec3(1.0)) > 0.0) {   // wet sand: the picture's light and dark (rocks) kept, not its colour
+			float lg = dot(g.rgb, vec3(0.2126, 0.7152, 0.0722));
+			float lm = max(dot(textureLod(albedo_tex, UV, 4.0).rgb, vec3(0.2126, 0.7152, 0.0722)), 0.02);
+			float wet = 1.0 - smoothstep(shore.x, shore.y + 0.2, edge);
+			lc = sand * clamp(0.75 + 0.5 * (lg / lm - 1.0), 0.45, 1.3) * (0.9 + 0.2 * texture(noise_tex, p / 3.1).r) * (1.0 - 0.3 * wet);
+		}
+		col = mix(col, lc, land);
 		spec *= (1.0 - land) * (1.0 - fringe * foam); r = mix(r, 1.0, max(land, fringe * foam));
 		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land));
 		dry = land;
