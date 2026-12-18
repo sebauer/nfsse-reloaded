@@ -575,13 +575,20 @@ def alpha_levels(alpha, mask, cutoff, fill, levels=8):
     which as much of `mask` (the texels the mesh shows) is left as level 0 shows, plus the share `fill` of the rest
     (reached from level 1 to 4; 0 = exactly level 0's coverage). Why fuller: without mip levels a minified leaf map
     is cut at random texels, and temporal anti-aliasing adds that up to a veil of the leaves' mean opacity; two leaf
-    cards behind each other look closed. The filtered cut is full or nothing per pixel: the same mean, but holes."""
+    cards behind each other look closed. The filtered cut is full or nothing per pixel: the same mean, but holes.
+    Every level is measured as the shader reads it, between its texels too (bilinear, 4 x 4 samples per texel):
+    interpolation flattens the peaks of thin leaves, and a threshold taken at the texels alone loses them (found:
+    a bush 60 m away kept 17 % less of its leaves than without mip levels)."""
+    from PIL import Image
+
+    def up(x):
+        im = Image.fromarray(np.clip(x * 255.0 + 0.5, 0, 255).astype(np.uint8))
+        return np.asarray(im.resize((x.shape[1] * 4, x.shape[0] * 4), Image.BILINEAR)).astype(np.float64) / 255.0
     a = alpha.astype(np.float64) / 255.0
-    a0 = a
-    m0 = mask
     m = mask.copy()
     out = [cutoff]
-    near = want = float((m * (a > cutoff)).sum() / max(m.sum(), 1e-9))
+    mu = up(m)
+    near = want = float((mu * (up(a) > cutoff)).sum() / max(mu.sum(), 1e-9))
     for lv in range(1, levels):
         x = min(max((lv - 1.0) / 3.0, 0.0), 1.0)
         want = near + (1.0 - near) * fill * x * x * (3.0 - 2.0 * x)
@@ -591,10 +598,11 @@ def alpha_levels(alpha, mask, cutoff, fill, levels=8):
             continue
         a = a.reshape(h2, 2, w2, 2).mean((1, 3))
         m = m.reshape(h2, 2, w2, 2).mean((1, 3))
-        order = np.argsort(-a, axis=None)                 # texels from the most opaque down
-        cum = np.cumsum(m.ravel()[order]) / max(m.sum(), 1e-9)
+        au, mu = up(a), up(m)
+        order = np.argsort(-au, axis=None)                # samples from the most opaque down
+        cum = np.cumsum(mu.ravel()[order]) / max(mu.sum(), 1e-9)
         k = int(np.searchsorted(cum, want))
-        av = a.ravel()[order]
+        av = au.ravel()[order]
         t = float(av[min(k, av.size - 1)])
         # (not below FAR_MIN x the cutoff: a leaf may grow by the blur of its level, a card never opens up as a plate)
         out.append(min(max(t, FAR_MIN * cutoff), 0.98))
