@@ -19,7 +19,7 @@ extends RefCounted
 const DIR := "res://modern"                    # sets.json + one <T>.json per track (our own tables, committed)
 const ASSET_DIR := "res://assets/modern"       # the CC0 files: <set>/<set>_{diff,nor_gl,arm}_1k.jpg, sky/<name>.hdr
 ## Knobs of the look (docs/GRAPHICS.md "Modern look" has the table).
-const PHOTO_DEFAULT := 0.0        # "Original <-> photo" (--modernmix): 0 = the game's texture + detail, 1 = the set's picture
+const PHOTO_DEFAULT := 0.2        # "Original <-> photo" (--modernmix): 0 = the game's texture + detail, 1 = the set's picture
 const DETAIL_K := 2.0             # original side: how much of the set's fine brightness detail modulates the game texel
 const DETAIL_K_UP := 1.2          # ... on an upscaled game texture (it brings fine structure of its own)
 const SHARPEN := 0.6              # original side: unsharp mask on the magnified game texture (0 = plain bilinear)

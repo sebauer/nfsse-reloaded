@@ -1047,7 +1047,7 @@ What it does:
   the mask. A side of the three-sided projection that would count less than 3 % is not read at all (`TRI_MIN`; level ground reads one projection instead of three: 5 texture reads
   per set instead of 15, with the screen derivatives handed to `textureGrad`). Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
   distance) and a noise varies the brightness over some 10 m.
-- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0; reworked 2026-12-16). The first version
+- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0.2 since 2026-12-18 (Sebastian, in game); reworked 2026-12-16). The first version
   (= 1) showed the set's own picture, tinted to the game texture's colour: clean, but the road lost what the game's
   artists had painted into it (patches, cracks, tar seams, worn edges, the shoulders' broken ground) and looked
   uniform. So the roles are the other way round now, the classic detail-texture approach. At 0 the visible surface is
@@ -1644,7 +1644,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
 | track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
 | paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
-| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
+| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0.2 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
 | "Upscaled textures (if built)", `--noupscale` | `ModernMaterial.upscaled`, `upscale_textures` | on | show `tracks/<T>/upscale/` where it exists; reloads the track |
 | `DETAIL_K`, `DETAIL_K_UP` | `modern_material.gd` | 2.0, 1.2 | original side: × the set's fine brightness detail on the game texel (`_UP`: on an upscaled texture) |
 | `SHARPEN`, `SHARPEN_UP` | | 0.6, 0 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
