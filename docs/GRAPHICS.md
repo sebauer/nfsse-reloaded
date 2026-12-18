@@ -2036,6 +2036,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   (zenith luminance about 0.2 linear instead of the picture's 0.09), so at the default 0.12 the coat's reflection on
   CL1 modern is weaker than before (bonnet, mean red channel of the paint 5.5 instead of 10.8; `--coatknee` 0.25 ...
   0.3 gives the old strength, 0 = 16). Classic look: pixel-identical (`--aa=msaa4`, bonnet and door close-ups).
+  Hence the default "Coat limit" is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
+  in bonnet and roof.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is

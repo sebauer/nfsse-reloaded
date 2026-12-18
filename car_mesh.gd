@@ -245,10 +245,11 @@ const SKY_SATURATION := 0.4
 ## The coat's F0 on Godot's path and the "Sky in coat" term are × y' / y (the coat's own reflectance for the base
 ## colour and the sky cap stays). Faded in by the daylight (the estimate is the sky: no effect deep in tunnels) and off
 ## in "dark" scenes: there the coat and the lamp limit (COAT_LAMP_GAIN) are exactly as before; the factor is ≤ 1, so
-## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). Default 0.12: at the
-## default coat the boot / roof's coat contribution on CY1 seg 60 is 35 / 255 (59 without the knee), AL1 seg 200 36
-## (37.5), CL1 seg 300 15 (16).
-const COAT_KNEE := 0.12
+## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). Default 0.3 (the owner,
+## 2026-12-18, after the paint review: against the modern look's HDRI sky 0.12 clamped the clouds out of bonnet and
+## roof; 0.3 brings them back, 0.5 is about the same as off on CL1). Until then 0.12: at the default coat the boot /
+## roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36 (37.5), CL1 seg 300 15 (16).
+const COAT_KNEE := 0.3
 ## Modern look (HDRI sky, modern_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
 ## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
 ## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
