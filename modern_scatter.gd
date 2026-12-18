@@ -10,7 +10,7 @@
 ## collision and have none: they are scenery. Never on sand, the sea, the road or its verges.
 ## The same every load: the places come from a random generator seeded per track chunk and kind.
 ## Drawing: MultiMeshes of the model per CELL m square of ground and, per track chunk, one of far cards with the
-## model's baked picture (ModernProps.impostor) up to FAR m. Every instance is a model within its model's "near"
+## model's baked pictures (ModernProps.octa, else ModernProps.impostor) up to FAR m. Every instance is a model within its model's "near"
 ## distance of the camera and a card beyond, dissolving from one into the other at its own distance (no switch of
 ## a whole chunk: until the stabilisation round a chunk changed over at once, by its centre, and the two
 ## MultiMeshes' centres differed, so for some metres neither was drawn).
@@ -38,13 +38,14 @@ var _done := {}                  # chunk -> [nodes, places, counts per kind]
 var _road: TrackRoad
 var _parent: Node3D
 var _props: ModernProps
+var _modern: ModernMaterial
 var _last := -1
 var _cards := {}                 # model name -> the far card's material (_card)
 
 ## Scatters `track`; nothing while the look is off or the table has no "scatter".
 func apply(modern: ModernMaterial, props: ModernProps, model: Node3D, track: String, road: TrackRoad, parent: Node3D, seg := 0) -> void:
 	count = {}; samples = PackedVector3Array()
-	_by_chunk = {}; _ks = []; _done = {}; _road = road; _parent = parent; _props = props; _last = -1; _cards = {}
+	_by_chunk = {}; _ks = []; _done = {}; _road = road; _parent = parent; _props = props; _modern = modern; _last = -1; _cards = {}
 	var tab := ModernMaterial.load_table(track) if modern.enabled else {}
 	var kinds: Dictionary = tab.get("scatter", {})
 	var mats: Dictionary = tab.get("materials", {})
@@ -81,7 +82,7 @@ func apply(modern: ModernMaterial, props: ModernProps, model: Node3D, track: Str
 		var meshes := []
 		for n: String in k.get("models", []):
 			var mm := props.model_mesh(modern, n)
-			if not mm.is_empty(): meshes.append([n, mm[0], mm[1], mm[2]])
+			if not mm.is_empty(): meshes.append([n, mm[0], mm[1], mm[2], props.octa(modern, n) != null])
 		if not meshes.is_empty():
 			ks.append([kind, meshes, k.get("on", ["grass"]), k.get("size", [1.0, 2.0]), float(k.get("per_m2", 0.003)), float(k.get("min_up", 0.6)),
 				str(k.get("size_by", "width" if kind == "rock" else "height")) == "width"])
@@ -166,7 +167,8 @@ func _plant(c: int) -> Array:
 						var e3: Array = into[key]
 						var pl: PackedVector3Array = e3[3]; pl.append(p); e3[3] = pl
 						var buf: PackedFloat32Array = e3[0]          # (a packed array in an Array is a copy: put it back)
-						if card: buf.append_array(PackedFloat32Array([s, 0, 0, f.x, 0, s, 0, f.y, 0, 0, s, f.z]))
+						# (a view atlas card stands in the model's own frame, a front picture upright on the foot)
+						if card and not bool(meshes[which][4]): buf.append_array(PackedFloat32Array([s, 0, 0, f.x, 0, s, 0, f.y, 0, 0, s, f.z]))
 						else: buf.append_array(PackedFloat32Array([bs.x.x, bs.y.x, bs.z.x, o.x,
 							bs.x.y, bs.y.y, bs.z.y, o.y, bs.x.z, bs.y.z, bs.z.z, o.z]))
 						e3[0] = buf; e3[1] = (e3[1] as Vector3).min(f - reach); e3[2] = (e3[2] as Vector3).max(f + reach)
@@ -202,7 +204,8 @@ func _plant(c: int) -> Array:
 ## scatter's own end: gone from FAR_FADE to FAR m.
 func _card(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
 	if _cards.has(name): return _cards[name]
-	var m := _props.impostor(name, box, info)
+	var m := _props.octa(_modern, name)
+	if m == null: m = _props.impostor(name, box, info)
 	if m != null:
 		m = m.duplicate() as ShaderMaterial
 		m.set_shader_parameter("far", Vector2(FAR_FADE, FAR))

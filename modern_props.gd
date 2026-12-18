@@ -16,9 +16,10 @@
 ## and collisions (TrackRoad's prop data) never see any of this. Props not in the table, animated props and glowing
 ## sprites (lights/emissive_<T>.json, the street lamps' lenses) keep the game's sprite.
 ## Far away: built objects and signs are drawn within their "range", the game's sprite (and its sun-facing shadow
-## copy) beyond it. A plant model is drawn within its "near" distance; beyond that a card with a picture of the
-## model itself stands in (IMPOSTOR_SHADER, baked by tools/bake_impostors.gd): thousands of leaf triangles smaller
-## than a pixel flicker without anti-aliasing, a filtered picture does not.
+## copy) beyond it. A plant model is drawn within its "near" distance; beyond that a card with pictures of the
+## model itself stands in (baked by tools/bake_impostors.gd: OCTA_SHADER with a view atlas, lit like the model, for
+## the models with "octa" in the table; IMPOSTOR_SHADER with one front picture for the others): thousands of leaf
+## triangles smaller than a pixel flicker, a filtered picture does not.
 ##
 ## main.gd keeps one instance (`modern_props`): apply() after _collect_props and _collect_prop_anim.
 class_name ModernProps
@@ -184,6 +185,140 @@ void fragment() {
 	BACKLIGHT = backlight;
 }
 """
+## The far stand-in of a plant model with a view atlas (modern/sets.json "octa"; baked by tools/bake_impostors.gd +
+## tools/pack_impostors.py): an octahedral impostor (after Ryan Brucks' "Octahedral Impostors", Epic Games 2018; no
+## code taken). The atlas holds grid x grid views of the model from the upper half of the directions around it
+## (octa_dir: its border is the horizon, its centre the view from above), not lit: `tex_a` colour + coverage,
+## `tex_n` the model's light normal (model space) + depth, `tex_m` leaf / wood and roughness.
+##   - The card is a square of 2 x `radius` through the model's `centre`, square to the direction from the centre
+##     to the camera's place. A camera below the centre's height is treated as one at that height (the atlas ends
+##     at the horizon; the card then stands upright, so its foot does not dip into the ground). In an orthogonal
+##     pass (the sun's shadows) the card stands upright, turned to the light, and shows the plant as the light sees
+##     it: the shadow on the ground is the plant's own outline from the sun, and the plane that shades the far half
+##     of the plant itself (model or card) goes through its axis, as IMPOSTOR_SHADER's card does. (Square to the
+##     light it would put everything below the centre in shadow: a palm's trunk dark from the middle down.)
+##   - The direction, in the model's own frame (so a model's turn shows a different side), picks the three views
+##     around it and their weights (vertex(), the same for the whole card). Per view the fragment's line of sight
+##     is cut with that view's picture plane and, with the view's depth there, once more with the plane through
+##     the surface (`parallax`): the three pictures lie on each other where the crown is, so circling the plant
+##     blends them without ghosts or a pop.
+##   - Lit like the model, by the engine's own light code with the model's inputs: albedo, the baked normal (the
+##     crown normals at their far blend and the normal maps are in it), roughness, the leaves' sheen and light from
+##     behind by `tex_m`. LIGHT_VERTEX is the surface's own place (from the depth), so the card takes shadows as
+##     the model does: the half of the crown behind its own shadow card lies in shadow on both.
+##   - The cut: alpha test with the threshold per mip level that keeps the crown's coverage (`alpha_mip`, measured
+##     by the packer); `card_bias` (FSR 2) reads every map that much coarser, as CARD_TEXEL.
+##   - `fade`, `far`, `temporal_dither`: the dissolves, as IMPOSTOR_SHADER.
+## %s: alpha to coverage; PostFx.ALPHA_EDGE.
+const OCTA_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, world_vertex_coords%s;
+global uniform float temporal_dither;
+global uniform float card_bias;
+""" + ALPHA_MIP + """
+uniform sampler2D tex_a : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D tex_m : filter_linear_mipmap, repeat_disable;
+uniform float grid = 8.0;                     // views per side
+uniform float frame = 256.0;                  // pixels per view
+uniform vec3 centre = vec3(0.0);              // model space
+uniform float radius = 5.0;                   // model units: half the side of a view (the bounding sphere's x IMPOSTOR_K)
+uniform vec2 fade = vec2(-2.0, -1.0);
+uniform vec2 far = vec2(1.0e8, 2.0e8);
+uniform vec3 backlight = vec3(0.32, 0.4, 0.14);   // of the leaves
+uniform vec2 spec = vec2(0.2, 0.05);          // SPECULAR of wood, leaves
+uniform float parallax = 1.0;
+varying vec3 rel;                             // the card's point from the centre, in the model's frame (model units)
+varying flat vec3 eye;                        // ... the camera's place
+varying flat vec3 beam;                       // ... an orthogonal pass' direction of view
+varying flat float ortho;
+varying flat vec3 m0;                         // the model's axes in the world (unit)
+varying flat vec3 m1;
+varying flat vec3 m2;
+varying flat float scl;
+varying flat vec4 cells;                      // the three views: a.xy, b.xy
+varying flat vec2 cell_c;
+varying flat vec3 wgt;
+vec3 octa_dir(vec2 e) {                       // ModernProps.octa_dir
+	vec2 t = e * 2.0 - 1.0; vec2 p = vec2(t.x + t.y, t.x - t.y) * 0.5;
+	return normalize(vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y));
+}
+vec3 view_right(vec3 d) {                     // a view's picture axes: right, and up = cross(d, right)
+	return abs(d.y) > 0.999 ? vec3(1.0, 0.0, 0.0) : normalize(cross(vec3(0.0, 1.0, 0.0), d));
+}
+void vertex() {
+	scl = length(MODEL_MATRIX[1].xyz);
+	m0 = MODEL_MATRIX[0].xyz / scl; m1 = MODEL_MATRIX[1].xyz / scl; m2 = MODEL_MATRIX[2].xyz / scl;
+	vec3 c = (MODEL_MATRIX * vec4(centre, 1.0)).xyz;
+	ortho = PROJECTION_MATRIX[3][3];
+	vec3 to_view = ortho > 0.5 ? INV_VIEW_MATRIX[2].xyz : CAMERA_POSITION_WORLD - c;
+	eye = vec3(dot(to_view, m0), dot(to_view, m1), dot(to_view, m2)) / scl;
+	vec3 vm = normalize(eye);
+	beam = -vm;
+	vec3 vc = vec3(vm.x, max(vm.y, 0.0), vm.z);
+	vc = dot(vc, vc) < 1.0e-6 ? vec3(1.0, 0.0, 0.0) : normalize(vc);
+	vec2 pp = vc.xz / (abs(vc.x) + abs(vc.y) + abs(vc.z));
+	vec2 g = (vec2(pp.x + pp.y, pp.x - pp.y) * 0.5 + 0.5) * (grid - 1.0);
+	vec2 cl = clamp(floor(g), vec2(0.0), vec2(grid - 2.0)); vec2 f = g - cl;
+	cells = vec4(cl, cl + (f.x > f.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0))); cell_c = cl + 1.0;
+	wgt = vec3(1.0 - max(f.x, f.y), abs(f.x - f.y), min(f.x, f.y));
+	// the card: square to that direction; in an orthogonal pass upright (and as much taller as the light is steep)
+	vec3 pn = ortho > 0.5 ? normalize(vec3(vc.x, 0.0, vc.z) + vec3(1.0e-5, 0.0, 0.0)) : vc;
+	vec3 rm = view_right(pn);
+	rel = (rm * (UV.x - 0.5) + cross(pn, rm) * ((0.5 - UV.y) / max(dot(pn, vc), 0.3))) * 2.0 * radius;
+	VERTEX = c + (m0 * rel.x + m1 * rel.y + m2 * rel.z) * scl;
+	NORMAL = m0 * vc.x + m1 * vc.y + m2 * vc.z;
+}
+void octa_view(vec2 cell, float w, vec3 o, vec3 dir, float coarse, inout vec4 col, inout vec4 nd, inout vec2 mt, inout float lod) {
+	if (w < 0.004) return;
+	vec3 dv = octa_dir(cell / (grid - 1.0));
+	vec3 r = view_right(dv); vec3 u = cross(dv, r);
+	float dn = min(dot(dir, dv), -0.05);          // (the line of sight runs against a view's direction)
+	vec3 q = o - dir * (dot(o, dv) / dn);         // ... and meets its picture plane (through the centre) here
+	vec2 uv = vec2(dot(q, r), -dot(q, u)) / (2.0 * radius) + 0.5;
+	vec2 gx = dFdx(uv) * coarse, gy = dFdy(uv) * coarse;
+	vec2 lo = vec2(0.5 / frame), hi = 1.0 - lo;
+	if (parallax > 0.0) {                         // the surface is `h` before that plane: cut again there
+		float h = (textureGrad(tex_n, (cell + clamp(uv, lo, hi)) / grid, gx / grid, gy / grid).a * 2.0 - 1.0) * radius * parallax;
+		q = o + dir * ((h - dot(o, dv)) / dn);
+		uv = vec2(dot(q, r), -dot(q, u)) / (2.0 * radius) + 0.5;
+	}
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return;
+	vec2 at = (cell + clamp(uv, lo, hi)) / grid;
+	vec4 a = textureGrad(tex_a, at, gx / grid, gy / grid);
+	vec4 n = textureGrad(tex_n, at, gx / grid, gy / grid);
+	float k = w * a.a;
+	col += vec4(a.rgb * k, k); nd += vec4(n.rgb * 2.0 - 1.0, n.a) * k;
+	mt += textureGrad(tex_m, at, gx / grid, gy / grid).rg * k;
+	vec2 tx = gx * frame, ty = gy * frame;
+	lod = max(lod, 0.5 * log2(max(max(dot(tx, tx), dot(ty, ty)), 1e-8)));
+}
+void fragment() {
+	if (ortho < 0.5) {
+		float d = length(VERTEX);
+		float ign = fract(52.9829189 * fract(dot(FRAGCOORD.xy + temporal_dither, vec2(0.06711056, 0.00583715))));
+		float model = 1.0 - smoothstep(fade.x, fade.y, d);
+		if (model >= max(ign, 0.001) || 1.0 - smoothstep(far.x, far.y, d) < max(ign, 0.001)) discard;
+	}
+	vec3 o = ortho > 0.5 ? rel : eye;
+	vec3 dir = ortho > 0.5 ? beam : rel - eye;
+	float coarse = ortho > 0.5 ? 1.0 : exp2(card_bias);
+	vec4 col = vec4(0.0); vec4 nd = vec4(0.0); vec2 mt = vec2(0.0); float lod = -8.0;
+	octa_view(cells.xy, wgt.x, o, dir, coarse, col, nd, mt, lod);
+	octa_view(cells.zw, wgt.y, o, dir, coarse, col, nd, mt, lod);
+	octa_view(cell_c, wgt.z, o, dir, coarse, col, nd, mt, lod);
+	float inv = 1.0 / max(col.a, 1.0e-4);
+	ALBEDO = col.rgb * inv;
+	ALPHA = col.a; ALPHA_SCISSOR_THRESHOLD = alpha_at(lod);
+	ALPHA_ANTIALIASING_EDGE = %.3f;             // added to the threshold (PostFx.ALPHA_EDGE)
+	vec3 nm = normalize(nd.xyz + vec3(0.0, 1.0e-5, 0.0));
+	NORMAL = normalize((VIEW_MATRIX * vec4(m0 * nm.x + m1 * nm.y + m2 * nm.z, 0.0)).xyz);
+	float leaf = mt.x * inv;
+	ROUGHNESS = mt.y * inv; SPECULAR = mix(spec.x, spec.y, leaf); METALLIC = 0.0;
+	BACKLIGHT = backlight * leaf;
+	if (ortho < 0.5) LIGHT_VERTEX = VERTEX + normalize(-VERTEX) * ((nd.a * inv * 2.0 - 1.0) * radius * scl);
+}
+"""
 const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
 const CROWN_DIST := Vector2(10.0, 50.0)   # m: the near blend up to x, the far blend from y
 const CROWN_CENTRE := 0.1         # the crown's centre: this share up the leaves' box (low: the normals point up and out, the shaded side stays soft)
@@ -205,6 +340,7 @@ var _mesh := {}                 # model name -> [Mesh, AABB] (null: not readable
 var _sign := {}                 # Texture2D -> uv box [u0, v0, u1, v1] of a sign picture's board, [] (none found)
 var _art := {}                  # the current track's upscaled artwork: glb material name -> {"tex", "box"}
 var _impostor := {}             # model name -> ShaderMaterial of its card (null: no picture baked)
+var _octa := {}                 # model name -> ShaderMaterial of its view atlas card (OCTA_SHADER; null: none baked)
 var _card: QuadMesh
 var _road_dir := Vector3.FORWARD   # the road's direction at the prop being replaced (apply)
 var _plant_mats := {}           # model name -> [ShaderMaterial] of its surfaces (PLANT_SHADER): their `fade` follows lod_k
@@ -215,6 +351,10 @@ static var lod_k := 4.25
 ## its card at every distance (2 triangles facing the sun; the model casts none); on, by the model within "near"
 ## (173 000 triangles for a tree, into every shadow split it reaches).
 static var shadows_full := false
+## --noocta: the plants' far cards are the one front picture (IMPOSTOR_SHADER) also where a view atlas is baked
+## (the cards before 2026-12-18, to compare). --octaparallax=<0..1>: x OCTA_SHADER's depth correction.
+static var octa_on := true
+static var octa_parallax := 1.0
 static var leaf_a2c := true     # --noleafa2c: the models' leaves cut out without alpha to coverage (measuring)
 ## Crown normals of the plant models' leaves (PLANT_SHADER; --crown=<far>, --crownnear=<near>; 0 = the leaves' own
 ## normals, 1 = the crown's alone), per model x modern/sets.json "crown" (0 for the forest's models).
@@ -233,10 +373,13 @@ func _init() -> void:
 		if a.begins_with("--crown="): crown_far = clampf(float(a.substr(8)), 0.0, 1.0)
 		if a.begins_with("--crownnear="): crown_near = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a == "--noleafmips": leaf_mips = false
+		if a == "--noocta": octa_on = false
+		if a.begins_with("--octaparallax="): octa_parallax = clampf(float(a.substr(15)), 0.0, 1.0)
 
-## Metres within which model `info` (an entry of modern/sets.json "models") is drawn as a model: its "near" x lod_k.
+## Metres within which model `info` (an entry of modern/sets.json "models") is drawn as a model: its "near" x lod_k,
+## at least its "near_min" (a plant whose card cannot stand in for it from near: the palm's feathery fronds).
 static func near_of(info: Dictionary) -> float:
-	return float(info.get("near", NEAR_DEFAULT)) * lod_k
+	return maxf(float(info.get("near", NEAR_DEFAULT)) * lod_k, float(info.get("near_min", 0.0)))
 ## ... and within which as its full model, where it has a coarser one too ("lod", "lod_from"); else 0.
 static func lod_from(info: Dictionary) -> float:
 	return float(info.get("lod_from", 0.0)) * lod_k if info.has("lod") else 0.0
@@ -298,12 +441,17 @@ func _set_fades(modern: ModernMaterial) -> void:
 	for key: String in _plant_mats:
 		var info: Dictionary = infos.get(key.trim_suffix("/lod"), {})
 		var from := lod_from(info)
+		# the crown normals reach their far blend (what the card's picture holds) where the dissolve to the card
+		# starts at the latest: with a short "Plant detail distance" the model has its far look before it hands over
+		var cd := Vector2(minf(CROWN_DIST.x, fade_of(info).x * 0.2), minf(CROWN_DIST.y, fade_of(info).x))
 		for m: ShaderMaterial in _plant_mats[key]:
+			m.set_shader_parameter("crown_dist", cd)
 			if key.ends_with("/lod"):
 				m.set_shader_parameter("fade_in", band(from)); m.set_shader_parameter("fade", fade_of(info))
 			else: m.set_shader_parameter("fade", band(from) if from > 0.0 else fade_of(info))
-	for name: String in _impostor:
-		if _impostor[name] != null: (_impostor[name] as ShaderMaterial).set_shader_parameter("fade", fade_of(infos.get(name, {})))
+	for cards: Dictionary in [_impostor, _octa]:
+		for name: String in cards:
+			if cards[name] != null: (cards[name] as ShaderMaterial).set_shader_parameter("fade", fade_of(infos.get(name, {})))
 
 ## The mesh of model `name` (modern/sets.json "models": {"file": path below assets/modern/}), read once:
 ## [Mesh, its box, the table entry].
@@ -450,7 +598,8 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 	var centre := Vector3(box.get_center().x, 0.0, box.get_center().z) * float(info.get("centre", 0.0))
 	c.global_transform = Transform3D(b, foot - b * centre - Vector3(0, float(info.get("sink", 0.0)) * s, 0))
 	c.layers = 1 | CarLights.HEAD_SHADOW_LAYER         # casts into the headlights as it is (no lamp-facing copy)
-	var card := impostor(str(e.model), box, info)
+	var atlas := octa(modern, str(e.model))
+	var card := atlas if atlas != null else impostor(str(e.model), box, info)
 	if card == null:                                   # no picture baked: the game's sprite is the far stand-in
 		var r := float(e.get("range", RANGE_DEFAULT))
 		c.visibility_range_end = r + RANGE_MARGIN; c.visibility_range_end_margin = RANGE_MARGIN
@@ -481,8 +630,13 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 	if _card == null: _card = QuadMesh.new(); _card.size = Vector2.ONE
 	var f := MeshInstance3D.new(); f.name = "modern_far"; f.mesh = _card; f.material_override = card
 	mi.add_child(f)
-	f.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), foot)
-	f.custom_aabb = AABB(Vector3(-reach, -reach, -reach) / s, Vector3.ONE * 2.0 * reach / s)   # it turns: any side
+	if atlas != null:              # the view atlas card stands in the model's own frame (its turn picks the views)
+		f.global_transform = c.global_transform
+		var r: float = atlas.get_shader_parameter("radius")
+		f.custom_aabb = AABB((atlas.get_shader_parameter("centre") as Vector3) - Vector3.ONE * r, Vector3.ONE * 2.0 * r)
+	else:
+		f.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * s), foot)
+		f.custom_aabb = AABB(Vector3(-reach, -reach, -reach) / s, Vector3.ONE * 2.0 * reach / s)   # it turns: any side
 	# the card casts the plant's shadow: at every distance (it is always drawn: near the camera its pixels are
 	# left out), or with the models' own shadows only where the model is not drawn
 	if shadows_full: f.visibility_range_begin = maxf(fade_of(info).x - reach - 2.0, 0.0)
@@ -506,6 +660,50 @@ func impostor(name: String, box: AABB, info: Dictionary) -> ShaderMaterial:
 			m.set_shader_parameter("alpha_far", ALPHA_FAR)
 			m.set_shader_parameter("fade", fade_of(info))
 	_impostor[name] = m
+	return m
+
+## The direction of the view at `e` (0 ... 1 on both axes) of a view atlas: a hemi-octahedral map, the square's
+## border is the horizon, its centre straight up (OCTA_SHADER `octa_dir`, tools/bake_impostors.gd).
+static func octa_dir(e: Vector2) -> Vector3:
+	var t := e * 2.0 - Vector2.ONE
+	var p := Vector2(t.x + t.y, t.x - t.y) * 0.5
+	return Vector3(p.x, 1.0 - absf(p.x) - absf(p.y), p.y).normalized()
+
+## The view atlas card of model `name` (OCTA_SHADER; null without "octa" in the table, without the baked files
+## <model file>_octa.json, _octa_a.webp, _octa_n.webp, _octa_m.webp, before Godot imported them, or with --noocta).
+## It stands in the model's own frame: give its node or instance the model's transform.
+func octa(modern: ModernMaterial, name: String) -> ShaderMaterial:
+	if _octa.has(name): return _octa[name]
+	var m: ShaderMaterial = null
+	var mm := model_mesh(modern, name)
+	var info: Dictionary = mm[2] if not mm.is_empty() else {}
+	var base := "%s/%s_octa" % [ModernMaterial.ASSET_DIR, str(info.get("file", "")).get_basename()]
+	if octa_on and info.has("octa") and FileAccess.file_exists(base + ".json") and ResourceLoader.exists(base + "_a.webp") \
+			and ResourceLoader.exists(base + "_n.webp") and ResourceLoader.exists(base + "_m.webp"):
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(base + ".json"))
+		if d is Dictionary:
+			var sh := Shader.new(); sh.code = OCTA_SHADER % [PostFx.A2C_RENDER_MODE, PostFx.ALPHA_EDGE]
+			m = ShaderMaterial.new(); m.shader = sh
+			for t in ["a", "n", "m"]: m.set_shader_parameter("tex_" + t, load("%s_%s.webp" % [base, t]))
+			var c: Array = d.centre
+			m.set_shader_parameter("grid", float(d.grid)); m.set_shader_parameter("frame", float(d.frame))
+			m.set_shader_parameter("centre", Vector3(c[0], c[1], c[2]))
+			m.set_shader_parameter("radius", float(d.radius) * float(d.k))
+			var lv := PackedFloat32Array(); lv.resize(8); lv.fill(0.5)
+			for i in mini((d.alpha as Array).size(), 8): lv[i] = float(d.alpha[i])
+			m.set_shader_parameter("alpha_mip", lv)
+			m.set_shader_parameter("fade", fade_of(info)); m.set_shader_parameter("parallax", octa_parallax)
+			# the leaves' light from behind and the sheen of leaves and wood: the model's own materials' values
+			var spec := Vector2(0.2, 0.05)
+			for pm: ShaderMaterial in _plant_mats.get(name, []):
+				var bl: Variant = pm.get_shader_parameter("backlight")
+				var sp: float = pm.get_shader_parameter("specular")
+				var ck: Variant = pm.get_shader_parameter("crown")
+				if bl is Vector3 and (bl as Vector3).length() > 0.0:
+					m.set_shader_parameter("backlight", bl); spec.y = sp * (1.0 - ((ck as Vector2).y if ck is Vector2 else 0.0))
+				else: spec.x = sp
+			m.set_shader_parameter("spec", spec)
+	_octa[name] = m
 	return m
 
 ## The sprite `mi` (and its sun-facing shadow copy) is drawn only beyond `r` m: the far level of detail of its 3D
