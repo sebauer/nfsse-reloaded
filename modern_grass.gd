@@ -254,7 +254,8 @@ func apply(modern: ModernMaterial, model: Node3D, track: String, road: TrackRoad
 		var c := int(str(mi.name).get_slice("_", 2))
 		if not _by_chunk.has(c): _by_chunk[c] = []
 		var us: Variant = m.get_shader_parameter("uv_scale")
-		(_by_chunk[c] as Array).append([mi, mask, images[m], us if us is Vector3 else Vector3.ONE])
+		var un: Variant = m.get_shader_parameter("unify") if mask.is_empty() else null     # the ground's colour scale (ModernMaterial._unify)
+		(_by_chunk[c] as Array).append([mi, mask, images[m], us if us is Vector3 else Vector3.ONE, un if un is Vector3 else Vector3.ONE])
 	# every chunk's triangles now: reading a mesh back while frames are drawn waits for the graphics card (10 ms a chunk)
 	var t0 := Time.get_ticks_msec()
 	for k: int in _by_chunk: _inputs[k] = _read(k)
@@ -374,7 +375,7 @@ func _read(c: int) -> Dictionary:
 		var vw := PackedVector3Array(); vw.resize(v.size()); var nw := PackedVector3Array(); nw.resize(v.size())
 		for i in v.size(): vw[i] = g * v[i]; nw[i] = g.basis * vn[i]
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
-		items.append([vw, arr[Mesh.ARRAY_TEX_UV], nw, idx, it[1], it[2], it[3]])
+		items.append([vw, arr[Mesh.ARRAY_TEX_UV], nw, idx, it[1], it[2], it[3], it[4]])
 	return {"c": c, "items": items}
 
 ## Works out chunk `c`'s patches (thread-safe: reads the road and the textures' pixels only): random points on its
@@ -388,7 +389,7 @@ func _plant(input: Dictionary) -> Dictionary:
 	var density := DENSITY * density_k
 	for it: Array in input.items:
 		var v: PackedVector3Array = it[0]; var uv: PackedVector2Array = it[1]; var vn: PackedVector3Array = it[2]
-		var idx: PackedInt32Array = it[3]; var mask: Array = it[4]; var img: Image = it[5]; var us: Vector3 = it[6]
+		var idx: PackedInt32Array = it[3]; var mask: Array = it[4]; var img: Image = it[5]; var us: Vector3 = it[6]; var un: Vector3 = it[7]
 		for t in range(0, idx.size() - 2, 3):
 			var a := v[idx[t]]; var b := v[idx[t + 1]]; var e := v[idx[t + 2]]
 			var face := (b - a).cross(e - a)
@@ -425,6 +426,9 @@ func _plant(input: Dictionary) -> Dictionary:
 						var lm := maxf(lin.r, maxf(lin.g, lin.b))
 						var val := (lm - minf(lin.r, minf(lin.g, lin.b))) / maxf(lm, 1e-4) if str(mask[0]) != "green" else (lin.g - lin.r) / maxf(lm, 1e-4)
 						if val < float(mask[2]) or lm < 0.005: continue
+					elif un != Vector3.ONE:
+						var lin := col.srgb_to_linear()
+						col = Color(lin.r * un.x, lin.g * un.y, lin.b * un.z).linear_to_srgb()
 				# the patch lies on the ground: y along the terrain's normal, turned at random about it
 				var yaw := rng.randf() * TAU
 				var x := Vector3(cos(yaw), 0, sin(yaw))

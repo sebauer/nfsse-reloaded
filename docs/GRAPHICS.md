@@ -1077,7 +1077,23 @@ What it does:
   The road's lines, the lane's dark band and the layout (road, shoulder, grass, rock, sand where the game has
   them) are unchanged; the game's texture still sets where the shoulder ends and the grass begins (the mask).
   Open: the cliff's beds run
-  level everywhere (three-sided projection), not with the rock's dip; the distant landscape keeps its own colours.
+  level everywhere (three-sided projection), not with the rock's dip.
+- **Hillsides of one ground** (2026-12-18, owner's feedback at CL1 segment 1138). The upper slopes turned into a
+  pale beige surface with a hard line against the gold-green grass below. Cause: not the distant landscape but the
+  track's own strips. The game paints its hillsides with several textures (green grass, olive, and the golden-dry
+  crackle of the hilltops, `7/C000`, 12 ... 74 m above the sea), and the table had mapped the crackle to `sand`:
+  60 % beach-sand photo, × `pch`'s pale sand tint. And each strip had its own texture's colour, so wherever two
+  strips met the colour jumped. Now:
+  - `7/C000` is `grass` (it lies nowhere near the sea). Sand is for beaches only; `verify/modern_surfaces.gd` checks
+    that every `sand` material of the table reaches down to within 3 m of the sea level.
+  - `unify` (sets.json, per class; grass 1): every material of the class is scaled from its game texture's own mean
+    colour to the class' mean on the track (by area; `ModernMaterial._unify`, uniform `unify`, layer A only), so the
+    texture's pattern stays but the colour is one; the hillside's variation is the world-space macro patches
+    (golden-dry / green), which run across the strips. The grass blades on those strips get the same factor
+    (`ModernGrass`). A table entry with a fixed `color` is left out. 0 = each texture its own colour, as before.
+  - The distant landscape's grass is the same class mean (`ModernMaterial.class_mean`) and the same macro patches
+    and factors (it had its own dry patches, pulled to a pale straw), so the land beyond the track's edge goes on in
+    the track's colours.
 - **Road shoulder** (2026-12-18, the hi-fi round; table entry `"shoulder"`, `#define SHOULDER`). The review found the
   shoulder a wide, flat, bright beige band (sandy_gravel, as bright as the sky) that competed with the road and gave no
   speed sensation (the classic's dark cobble shoulder did). Now:
@@ -1532,8 +1548,10 @@ What it does:
     around the first (`ModernOcean.extend`, mask 128 m per texel; the beach reaches 40 m into the fine mask and
     200 m into the coarse one, so the mask's edge is under the sand). Open sea stays open to the horizon; the far
     shore of CL1's bay is the track's own last leg and the land behind it.
-  - **Colour:** grass, dry grass in patches, rock on steep faces, sand at sea level, dark woods; the grass and rock
-    colours are the mean of the track's own grass and rock textures (so the join does not show), the Poly Haven
+  - **Colour:** grass, dry grass in patches, rock on steep faces, sand at sea level (1.2 ... 4.5 m above it, never on
+    the hills), dark woods; the grass colour is the one the track's grass strips are drawn in (`class_mean`, "Hillsides
+    of one ground" above), its golden-dry and green patches the track's own (`MACRO_CODE`, sets.json "macro"), the
+    rock colour the mean of the track's rock textures (so the join does not show), the Poly Haven
     sets give the grain near the camera. Relief the mesh is too coarse for comes from three scales of noise as a
     normal. Light: `TrackMaterial.TRACK_LIGHT`, as the track's terrain. No shadows are cast (the sun's shadow range
     ends long before).
@@ -1571,7 +1589,7 @@ What it does:
     `SKIRT_ROWS`, `SKIRT_MIN`, `GRID_CLEAR`, `SINK`, `SINK_FAR`, `NEAR_CELL`, `NEAR_REACH`, `FAR_CELL`, `BASE_FADE`,
     `BEACH`, `BEACH_OUT`, `BEACH_OUT_FAR`, `SEA_KEEP`, `HAZE_K` (table `haze`), `AERIAL_FAR` (table `aerial`),
     `AERIAL_HAND` 8 km, `AERIAL_BLUE`, `TRACK_FAR`, `PROXY_NODES`, `TREE_REACH`, `FLOOR_H`; table: `profile`,
-    `silhouette`, `base`, `relief`, `colors` (grass, dry, rock, wood, sand), `woods_behind`, `trees` (`models`,
+    `silhouette`, `base`, `relief`, `colors` (grass, rock, wood, sand), `woods_behind`, `trees` (`models`,
     `per_km2`, `size`, `reach`, `tint`), `city` (`node`, `ahead`, `left`, `radius`, `blocks`, `height`, `street`,
     `seed`).
   - Open: the hills are noise, not a designed landscape; the far skyline is smooth (192 m cells); the towns'
@@ -1611,7 +1629,7 @@ An entry's parts (all optional; what is left out stays as without a variant):
 | `grass` | `fresh`, `dry` [r, g, b] (× the ground's colour), `back` [r, g, b] (light through the tip) | the grass blades (`ModernGrass.SHADER` `fresh_k`, `dry_k`, `blade_back`; defaults 0.8 / 1.1 / 0.66, 1.2 / 1.1 / 0.72, 0.16 / 0.2 / 0.06) |
 | `tone` | `mapper` (`agx`, `aces`, `filmic`, `reinhard`, `linear`), `white`, `agx_contrast`, `exposure` (× "Look exposure") | `PostFx.tone`, Look "Modern" only; `white` and `agx_contrast` stand in for the panel's "Film curve white" / "Film curve contrast" |
 | `ocean` | `ModernOcean.KNOBS`, table below | the water materials |
-| `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1: grass a little greener, the orange sand paler |
+| `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1 `pch`: grass golden, the beach sand paler |
 
 The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 `pch` in brackets):
 

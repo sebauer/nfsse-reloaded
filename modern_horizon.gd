@@ -127,7 +127,9 @@ uniform sampler2D rock_alb : source_color, filter_linear_mipmap_anisotropic, rep
 uniform vec3 grass_mean = vec3(0.3, 0.24, 0.1);
 uniform vec3 rock_mean = vec3(0.23, 0.15, 0.08);
 uniform vec3 col_grass : source_color = vec3(0.3, 0.36, 0.16);
-uniform vec3 col_dry : source_color = vec3(0.5, 0.45, 0.26);
+uniform vec3 macro_dry = vec3(1.0);     // the grass: x its colour in the dry patches, as the track's grass (sets.json "macro")
+uniform vec3 macro_lush = vec3(1.0);    // ... and in the others
+uniform float macro_m = 420.0;
 uniform vec3 col_rock : source_color = vec3(0.42, 0.38, 0.33);
 uniform vec3 col_wood : source_color = vec3(0.12, 0.2, 0.09);
 uniform vec3 col_sand : source_color = vec3(0.72, 0.66, 0.5);
@@ -161,7 +163,6 @@ void fragment() {
 	n = normalize(n + relief * vec3(h0 - bumps(p + vec2(e, 0.0)), 0.0, h0 - bumps(p + vec2(0.0, e))) / e);
 	float slope = 1.0 - n.y;
 	float n_a = nz(p / 97.0 + vec2(0.11, 0.53));
-	float n_b = nz(p / 1300.0 + vec2(0.7, 0.2));
 	float n_c = nz(p / 211.0 + vec2(0.41, 0.87));
 	// the sets' grain, two scales, as a factor around 1
 	float near = 1.0 - smoothstep(60.0, 420.0, dist);
@@ -171,13 +172,13 @@ void fragment() {
 		mix(texture(rock_alb, side / 41.0).rgb, texture(rock_alb, side / 9.0).rgb, near), steep) / max(rock_mean, vec3(0.02));
 	dg = clamp(mix(vec3(1.0), dg, 0.8), vec3(0.4), vec3(1.9));
 	dr = clamp(mix(vec3(1.0), dr, 0.8), vec3(0.4), vec3(1.9));
-	float dry = smoothstep(0.42, 0.62, n_b * 0.6 + n_c * 0.4);
+	float dry = macro_patch(noise_tex, p, macro_m);     // the track's own golden-dry and green patches, continued
 	float wood = wood_k * smoothstep(0.50, 0.60, nz(p / 2300.0) * 0.7 + nz(p / 610.0 + vec2(0.3, 0.3)) * 0.3)
 		* (1.0 - smoothstep(0.16, 0.3, slope));
 	wood = max(wood, smoothstep(0.25, 0.6, edge_wood + (n_a - 0.5) * 0.3));          // behind the track's painted tree walls
 	float rock = smoothstep(0.17, 0.33, slope + (n_a - 0.5) * 0.14) * (1.0 - 0.85 * smoothstep(0.3, 0.7, edge_wood));
 	float sand = 1.0 - smoothstep(1.2, 4.5, world_p.y - sea_level + (n_a - 0.5) * 3.0);
-	vec3 col = mix(col_grass, col_dry, dry) * dg;
+	vec3 col = col_grass * mix(macro_lush, macro_dry, dry) * dg;
 	col = mix(col, col_wood * mix(vec3(1.0), dg, 0.5), wood * mix(0.55, 1.0, max(smoothstep(700.0, 2200.0, dist), edge_wood)));
 	col = mix(col, col_rock * dr, rock);
 	col = mix(col, col_sand * mix(vec3(1.0), dg, 0.3), sand);
@@ -1159,7 +1160,7 @@ func _grid(rect: Rect2, cell: float, hole: Rect2, near: bool) -> Dictionary:
 ## rock), the grain of the grass and rock sets.
 func _material(modern: ModernMaterial, track: String) -> ShaderMaterial:
 	var sh := Shader.new()
-	sh.code = SHADER % [AERIAL, CarLights.track_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % ""]
+	sh.code = SHADER % [AERIAL + ModernMaterial.MACRO_CODE, CarLights.track_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % ""]
 	var m := ShaderMaterial.new(); m.shader = sh
 	var tab := ModernMaterial.load_table(track)
 	var e: Dictionary = tab.get("horizon", {})
@@ -1188,7 +1189,9 @@ func _material(modern: ModernMaterial, track: String) -> ShaderMaterial:
 				sums[c][0] += Vector3(px.r, px.g, px.b); sums[c][1] += 1
 	var cols: Dictionary = e.get("colors", {})
 	var grass := Color(0.3, 0.36, 0.16); var rock := Color(0.42, 0.38, 0.33)
-	if int(sums.grass[1]) > 0:
+	var gc := modern.class_mean("grass")         # the colour the track's grass strips are drawn in (ModernMaterial._unify)
+	if gc != Vector3.ZERO: grass = Color(gc.x, gc.y, gc.z).linear_to_srgb()
+	elif int(sums.grass[1]) > 0:
 		var v: Vector3 = sums.grass[0] / float(sums.grass[1]); grass = Color(v.x, v.y, v.z).linear_to_srgb()
 	if int(sums.rock[1]) > 0:
 		var v: Vector3 = sums.rock[0] / float(sums.rock[1]); rock = Color(v.x, v.y, v.z).linear_to_srgb()
@@ -1200,7 +1203,10 @@ func _material(modern: ModernMaterial, track: String) -> ShaderMaterial:
 	grass = Color(grass.r * gm.x, grass.g * gm.y, grass.b * gm.z); rock = Color(rock.r * rm.x, rock.g * rm.y, rock.b * rm.z)
 	m.set_shader_parameter("col_grass", grass)
 	m.set_shader_parameter("col_rock", rock)
-	m.set_shader_parameter("col_dry", pick.call("dry", grass.lerp(Color(0.62, 0.55, 0.3), 0.55)))
+	var mc: Dictionary = (cls.get("grass", {}) as Dictionary).get("macro", {})
+	var md: Array = mc.get("dry", [1.0, 1.0, 1.0]); var ml: Array = mc.get("lush", [1.0, 1.0, 1.0])
+	m.set_shader_parameter("macro_dry", Vector3(md[0], md[1], md[2])); m.set_shader_parameter("macro_lush", Vector3(ml[0], ml[1], ml[2]))
+	m.set_shader_parameter("macro_m", ModernMaterial.MACRO_M)
 	m.set_shader_parameter("col_wood", pick.call("wood", Color(grass.r * 0.42, grass.g * 0.55, grass.b * 0.5)))
 	m.set_shader_parameter("col_sand", pick.call("sand", Color(0.72, 0.66, 0.5)))
 	m.set_shader_parameter("sea_level", _sea)

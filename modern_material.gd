@@ -97,6 +97,7 @@ uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
 uniform vec3 a_mul = vec3(1.0);     // look variant: x the colour of layer A's class (modern/<T>.json "look" "tints")
 uniform vec3 b_mul = vec3(1.0);     // ... of layer B's
+uniform vec3 unify = vec3(1.0);     // layer A: x the colour, from the game texture's own mean to its class' (sets.json "unify")
 uniform float normal_k = 1.6;
 uniform float macro_k = 0.14;
 uniform float sky_reflect = 0.08;
@@ -179,7 +180,7 @@ void fragment() {
 #endif
 	vec3 mean = a_mean;
 	float mk = macro_patch(noise_tex, world_p.xz, macro_m);
-	vec3 cmul = a_mul * mix(macro_lush[0], macro_dry[0], mk);
+	vec3 cmul = a_mul * unify * mix(macro_lush[0], macro_dry[0], mk);
 	float pmin = photo_min.x;
 	float tint_l = tint_ab.x;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
@@ -200,7 +201,7 @@ void fragment() {
 		lb_c = lb.c; lb_n = lb.n; lb_r = lb.r;
 		l.c = mix(l.c, lb.c, wb); l.n = mix(l.n, lb.n, wb); l.r = mix(l.r, lb.r, wb); l.ao = mix(l.ao, lb.ao, wb);
 		mean = mix(a_mean, b_mean, wb);
-		cmul = mix(cmul, b_mul * mix(macro_lush[1], macro_dry[1], mk), wb);
+		cmul = mix(cmul, b_mul * mix(macro_lush[1], macro_dry[1], mk), wb);     // (layer B: the texel's own colour)
 		pmin = mix(photo_min.x, photo_min.y, wb);
 		tint_l = mix(tint_ab.x, tint_ab.y, wb);
 	}
@@ -380,6 +381,7 @@ var _look_opt: OptionButton
 var _sets := {}                       # modern/sets.json
 var _tex := {}                        # path -> Texture2D
 var _noise: ImageTexture
+var _class_mean := {}                 # ground class -> mean colour of its game textures on the current track (_unify)
 
 func _init() -> void:
 	enabled = "--modern" in OS.get_cmdline_user_args()
@@ -503,7 +505,7 @@ static func sky_grade(sat: float, t: Vector3) -> Basis:
 ## own track materials). Does nothing while the look is off or the track has no table. `tmat`: the modern materials
 ## on road strips join its road_extra (the panel's "Road gloss" scales their highlight).
 func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMaterial = null) -> void:
-	mats.clear(); kept.clear(); up_count = 0
+	mats.clear(); kept.clear(); up_count = 0; _class_mean = {}
 	var table: Dictionary = load_table(track).get("materials", {}) if enabled else {}
 	active = not table.is_empty()
 	if not active: return
@@ -512,6 +514,7 @@ func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMateri
 	# the upscaled textures belong to the standard textures (the variants T / R have none)
 	var up: Dictionary = upscale_textures(track) if upscaled and variant == "" else {}
 	var key := "modern_mat_up" if not up.is_empty() else "modern_mat"
+	var area := {}                  # modern material -> its vertices on the track (the weight of its colour in its class' mean)
 	var stack: Array[Node] = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -537,7 +540,62 @@ func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMateri
 				if mm.has_meta("upscaled"): up_count += 1
 				if mm.has_meta("road") and tmat != null:
 					tmat.road_extra.append(mm); mm.set_shader_parameter("road_gloss", tmat.road_gloss)
+			area[mm] = int(area.get(mm, 0)) + mi.mesh.surface_get_array_len(s)
 			mi.mesh.surface_set_material(s, mm)
+	_unify(table, area)
+
+## One colour per ground class (sets.json "unify" > 0; the grass): the game paints a hillside with several textures of
+## its own colour each (green grass, olive, the golden-dry crackle of the hilltops), and each strip of the track has one
+## of them, so a hillside showed hard lines where the strips meet. Each such material's colour is scaled from its
+## texture's own mean towards the mean of its class (by area), "unify" of the way: the texture's pattern stays, its
+## colour is the class' (the world-space macro patches, MACRO_CODE, vary it over the hillside, across the strips).
+## The distant landscape takes the same mean (class_mean). Materials with a fixed colour (table "color") are left out.
+func _unify(table: Dictionary, area: Dictionary) -> void:
+	_class_mean = {}
+	var cls: Dictionary = sets().get("classes", {})
+	var sums := {}
+	for mm: ShaderMaterial in area:
+		var c := str((table.get(mm.resource_name, {}) as Dictionary).get("class", ""))
+		mm.set_shader_parameter("unify", Vector3.ONE)
+		if float((cls.get(c, {}) as Dictionary).get("unify", 0.0)) <= 0.0 or (table[mm.resource_name] as Dictionary).has("color"): continue
+		var tm := tex_mean(mm)
+		if tm == Vector3.ZERO: continue
+		if not sums.has(c): sums[c] = [Vector3.ZERO, 0.0]
+		sums[c][0] += tm * float(area[mm]); sums[c][1] += float(area[mm])
+	for c: String in sums:
+		if float(sums[c][1]) > 0.0: _class_mean[c] = sums[c][0] / float(sums[c][1])
+	for mm: ShaderMaterial in area:
+		var c := str((table.get(mm.resource_name, {}) as Dictionary).get("class", ""))
+		if not _class_mean.has(c) or (table[mm.resource_name] as Dictionary).has("color"): continue
+		var tm := tex_mean(mm); var k := float((cls[c] as Dictionary).get("unify", 0.0))
+		if tm == Vector3.ZERO: continue
+		var cm: Vector3 = _class_mean[c]
+		mm.set_shader_parameter("unify", Vector3.ONE.lerp(Vector3(cm.x / maxf(tm.x, 1e-3), cm.y / maxf(tm.y, 1e-3), cm.z / maxf(tm.z, 1e-3)), k))
+
+## The mean colour (linear rgb, x albedo_col) of a modern material's game texture; zero without pixels. Kept on it.
+static func tex_mean(mm: ShaderMaterial) -> Vector3:
+	if mm.has_meta("tex_mean"): return mm.get_meta("tex_mean")
+	var out := Vector3.ZERO
+	var tex := mm.get_shader_parameter("albedo_tex") as Texture2D
+	var img := tex.get_image() if tex != null else null
+	if img != null and not img.is_empty():
+		if img.is_compressed(): img = img.duplicate(); img.decompress()
+		var sx := maxi(img.get_width() / 32, 1); var sy := maxi(img.get_height() / 32, 1)
+		var n := 0
+		for y in range(0, img.get_height(), sy):
+			for x in range(0, img.get_width(), sx):
+				var px := img.get_pixel(x, y).srgb_to_linear()
+				out += Vector3(px.r, px.g, px.b); n += 1
+		var ac: Variant = mm.get_shader_parameter("albedo_col")
+		var acl := (ac as Color).srgb_to_linear() if ac is Color else Color.WHITE      # (a source_color uniform)
+		out = out / float(maxi(n, 1)) * Vector3(acl.r, acl.g, acl.b)
+	mm.set_meta("tex_mean", out)
+	return out
+
+## The mean colour (linear rgb) of the game textures of ground class `cls` on the current track, as _unify set it;
+## `def` where the class has none (no "unify", no material of it).
+func class_mean(cls: String, def := Vector3.ZERO) -> Vector3:
+	return _class_mean.get(cls, def)
 
 ## tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
 ## {"scale", "tex": {glb material name: ImageTexture with mipmaps}, "art": {sprite material name: {"tex", "box"}}},

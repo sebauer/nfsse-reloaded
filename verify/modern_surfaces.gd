@@ -18,6 +18,8 @@ extends SceneTree
 # The forest (ModernForest): off, every painted tree wall of the table "forest" is drawn and no forest stands; on,
 # none of them is drawn, the forest stands (trees, undergrowth, cards further in), no plant inside the road's
 # invisible walls, and the land behind those walls starts at their foot too (they count as walls above).
+# Sand only at the sea: every terrain material the table calls "sand" reaches down to within SAND_LOW m of the sea level
+# (a beach; the hilltops' dry crackle once was "sand" and drew a pale beach on the hills).
 # Prints PASS / FAIL; needs a track with a table in modern/ (CL1).
 var main: Node
 var f := 0
@@ -74,6 +76,25 @@ func _named(name: String) -> int:
 	return n
 
 const WALL_R := 4.0
+const SAND_LOW := 3.0
+
+## Terrain materials of class "sand" in the track's table whose lowest vertex lies more than SAND_LOW m above `sea`.
+func _sand_above(table: Dictionary, sea: float) -> PackedStringArray:
+	var low := {}
+	var stack: Array[Node] = [main.get("track_root")]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		for c in nd.get_children(): stack.append(c)
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
+		var mt := mi.mesh.surface_get_material(0)
+		if mt == null or str((table.get(mt.resource_name, {}) as Dictionary).get("class", "")) != "sand": continue
+		for v: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			low[mt.resource_name] = minf(float(low.get(mt.resource_name, 1.0e9)), (mi.global_transform * v).y - sea)
+	var out := PackedStringArray()
+	for k: String in low:
+		if float(low[k]) > SAND_LOW: out.append("%s (%.1f m)" % [k, low[k]])
+	return out
 
 ## Of the terrain meshes with one of the materials `mats`: [drawn (render layers set), not drawn].
 func _wall_meshes(mats: Array) -> Array:
@@ -260,6 +281,9 @@ func _process(_d: float) -> bool:
 			", not drawn ", tw[1], " (off: ", off.tree_walls, ")")
 		ok = ok and int(off.forest) == 0 and int(off.tree_walls[1]) == 0 and int(off.tree_walls[0]) > 0 and tw[0] == 0 and tw[1] == int(off.tree_walls[0]) \
 			and mf.hidden == tw[1] and int(mf.count.get("tree", 0)) > 0 and int(mf.count.get("bush", 0)) > 0 and int(mf.count.get("back", 0)) > 0 and f_inside == 0
+		var sand_hi := _sand_above(ModernMaterial.load_table(road.track_name).get("materials", {}), (main.get("modern_ocean") as ModernOcean).level) if oc.active else PackedStringArray()
+		print("  sand-class terrain not reaching down to the sea: ", sand_hi.size(), " ", sand_hi)
+		ok = ok and sand_hi.is_empty()
 		ok = ok and mh.active and not bool(off.horizon) and mh.nodes.size() >= 3 and _named("modern_horizon") >= 1 and land > 1000 and wet == 0 \
 			and (main.get("cam") as Camera3D).far > 3000.0
 

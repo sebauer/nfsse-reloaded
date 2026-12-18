@@ -67,7 +67,7 @@
 		"background/7/A000":  {"class": "grass"},
 		"background/7/B000":  {"class": "grass"},
 		"background/8/A000":  {"class": "grass"},
-		"background/7/C000":  {"class": "sand", "b": "grass", "mask": ["green", -0.12, 0.02]},
+		"background/7/C000":  {"class": "grass"},
 		"background/8/B000":  {"class": "sand", "photo": 1.0, "tint": 1.0, "color": [0.63, 0.54, 0.39]},
 		"background/17/B000": {"class": "sand", "photo": 1.0, "tint": 1.0, "color": [0.63, 0.54, 0.39]}
 	},
