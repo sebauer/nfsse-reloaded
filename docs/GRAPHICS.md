@@ -1190,6 +1190,17 @@ What it does:
     with every `lod_bias`: the simplifier finds no cheaper version of a cloud of leaf cards within its error).
     No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
     draws repeated meshes with the same material as instances.
+  - Not in the gravel (2026-12-18; table `"plant_ground"`: `off` classes, `clear` m, `max` m; `ModernProps._off_hard`). The
+    game stands some trees and bushes in the road's shoulder; a flat picture got away with that, a 3D trunk in the
+    gravel reads as a mistake (CL1: the umbrella tree on the right at the start). A plant model whose foot lies on
+    ground the look draws as one of the `off` classes (CL1: asphalt, gravel), or within `clear` (0.8 m) of it, is
+    drawn moved straight away from the road to the first level place clear of them, at most `max` (10 m; none
+    found: it stays), standing on the terrain there. "Draws as": on a texture of two grounds (the shoulder's
+    gravel running into grass) the rule reads the same mask from the game's texture as the surface shader, so a
+    plant on the texture's grass part stays. CL1: 13 of 523 plants move, by 0.3 ... 7.3 m (`verify/modern_surfaces.gd`
+    lists them). Only the drawing moves: the game's prop point (`TrackRoad.prop_pos`) is where it was, so a car
+    off the lanes still knocks such a plant over by driving through its old place in the gravel, and the plant
+    falls about that point. Signs, lamps, poles and parasols are not moved.
   - Density (`"thin"` per sprite in the table): the share of a sprite's plants that is left out, always the same
     ones, and only plants beyond the road's invisible walls (what a car can hit stays where the game put it). CL1:
     the umbrella tree 0.35 (the start's hillside stood too full of them next to the woods); 0 = as the game placed

@@ -156,6 +156,7 @@ func _process(_d: float) -> bool:
 		print("off: modern materials ", modern.mats.size(), " active ", modern.active)
 		off = snapshot()
 		off["none"] = modern.mats.is_empty() and not modern.active
+		off["prop_pos"] = (main.get("road") as TrackRoad).prop_pos.duplicate()
 		off["props"] = (main.get("modern_props") as ModernProps).models + (main.get("modern_props") as ModernProps).signs + (main.get("modern_props") as ModernProps).built
 		off["ocean"] = (main.get("modern_ocean") as ModernOcean).active
 		off["scatter"] = (main.get("modern_scatter") as ModernScatter).samples.size()
@@ -188,6 +189,13 @@ func _process(_d: float) -> bool:
 		var oc: ModernOcean = main.get("modern_ocean")
 		print("  props as models ", mp.models, ", built ", mp.built, ", as 3D signs ", mp.signs, " (off: ", off.props, "); ocean ", oc.active, " (off: ", off.ocean, ")")
 		ok = ok and oc.active and not bool(off.ocean) and mp.built > 0
+		# plants moved off the shoulder's gravel (table "plant_ground"): the drawing only, within the table's reach
+		var far_moved := 0; var most := 0.0; var where := ""
+		for mv: Array in mp.moved:
+			most = maxf(most, float(mv[1])); where += " %d@%d:%.1f" % [mv[0], (main.get("road") as TrackRoad).prop_node[mv[0]], mv[1]]
+			if float(mv[1]) > float((ModernMaterial.load_table((main.get("road") as TrackRoad).track_name).get("plant_ground", {}) as Dictionary).get("max", 10.0)): far_moved += 1
+		print("  plants moved off hard ground ", mp.moved.size(), " (at most ", most, " m; prop@node:m", where, ")")
+		ok = ok and far_moved == 0 and (main.get("road") as TrackRoad).prop_pos == off.prop_pos
 		var mr: ModernRails = main.get("modern_rails")
 		print("  rail / fence runs ", mr.runs, ", game polygons not drawn ", mr.hidden, " (off: ", off.rails, ")")
 		ok = ok and mr.runs > 0 and mr.hidden > 0 and int(off.rails) == 0

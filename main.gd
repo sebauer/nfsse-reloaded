@@ -970,7 +970,7 @@ func _load_track(i: int) -> void:
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
-			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes())   # modern look (off: nothing)
+			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # modern look (off: nothing)
 			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			modern_horizon.apply(modern, modern_ocean, modern_props, model, road.track_name, road, track_root)   # modern look: the distant landscape
 			modern_forest.apply(modern, modern_props, modern_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls

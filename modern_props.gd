@@ -526,8 +526,10 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 
 ## Replaces the drawing of the props in `prop_meshes` (main.gd: prop index -> its prop_<i> nodes) by the table of
 ## `track`; nothing while the look is off or the track has no "props" table. `skip`: nodes main.gd animates.
-func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary) -> void:
+func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRoad, prop_meshes: Dictionary, skip: Dictionary, model: Node3D = null) -> void:
 	models = 0; signs = 0; built = 0; thinned = 0; _road = road
+	moved = []; _ground = {}; _ground_tris = {}; _off = {}; _mask_img = {}
+	if modern.enabled and model != null: _collect_ground(model, ModernMaterial.load_table(track))
 	if modern.enabled: setup_materials(modern)
 	var lamps_on := TrackLights.street_on(track, variant)
 	_art = (modern.upscale_textures(track).get("art", {}) as Dictionary) if modern.upscaled and variant == "" else {}
@@ -548,6 +550,121 @@ func apply(modern: ModernMaterial, track: String, variant: String, road: TrackRo
 				for kind in ["lamp", "pole", "parasol"]:
 					if e.has(kind): built += int(_built_prop(mi, bm, kind, e[kind], e, lamps_on))
 	_set_fades(modern)
+
+## Plants do not stand on the road's hard ground (table "plant_ground" of modern/<T>.json: {"off": [material
+## classes], "clear": m, "max": m}; none: nothing moves). The game puts some trees and bushes into the gravel
+## shoulder; as a flat picture that passed, a 3D trunk in the gravel reads as a mistake. A plant whose foot lies on
+## a terrain strip of one of the "off" classes (or within "clear" m of one, towards the road) is moved straight
+## away from the road, in steps of OFF_STEP, to the first level place that is clear of them, at most "max" m (none
+## found: it stays), and stands on the terrain there. Only the drawing moves (model, card, shadows): the game's
+## prop point (TrackRoad.prop_pos: what a car hits, where the prop falls over) stays where it was. `moved`:
+## [prop index, metres] of the current track (verify/modern_surfaces.gd).
+const OFF_STEP := 0.25
+const OFF_MIN_UP := 0.5           # the new place's ground normal y: not on a bank's face
+var moved: Array = []
+var _off := {}                    # the table "plant_ground"
+var _ground := {}                 # chunk -> [[MeshInstance3D, off class?]] of its terrain strips
+var _ground_tris := {}            # MeshInstance3D -> [corners (world), indices, plan box]
+
+func _collect_ground(model: Node3D, table: Dictionary) -> void:
+	_off = table.get("plant_ground", {})
+	var off: Array = _off.get("off", [])
+	if off.is_empty(): return
+	var mats: Dictionary = table.get("materials", {})
+	var stack: Array[Node] = [model]
+	while not stack.is_empty():
+		var nd: Node = stack.pop_back()
+		stack.append_array(nd.get_children())
+		var mi := nd as MeshInstance3D
+		if mi == null or mi.mesh == null or not str(mi.name).begins_with("terrain_chunk_"): continue
+		var m := mi.mesh.surface_get_material(0)
+		var c := int(str(mi.name).get_slice("_", 2))
+		if not _ground.has(c): _ground[c] = []
+		var e: Dictionary = mats.get(m.resource_name, {}) if m != null else {}
+		# a texture of two grounds (the shoulder's gravel running into grass: "b" + "mask") is hard only where the
+		# shader shows its first class: the mask is read from the game's texture as the shader reads it
+		var two := e.has("b") and e.has("mask") and not str(e.b) in off and m is ShaderMaterial
+		(_ground[c] as Array).append([mi, str(e.get("class", "")) in off, e if two else {}])
+
+## The share of layer "b" the modern surface shader shows at `uv` of terrain strip `mi` (table entry `e` with
+## "mask"; ModernMaterial.SHADER's `wb` without its noise), from a small copy of the game's texture (some 0.3 m per texel).
+var _mask_img := {}               # Texture2D -> Image (48 px, null: not readable)
+func _layer_b(mi: MeshInstance3D, e: Dictionary, uv: Vector2) -> float:
+	var m := mi.mesh.surface_get_material(0) as ShaderMaterial
+	var tex := m.get_shader_parameter("albedo_tex") as Texture2D
+	if tex == null: return 0.0
+	if not _mask_img.has(tex):
+		var img := tex.get_image()
+		if img != null and not img.is_empty():
+			img = img.duplicate()
+			if img.is_compressed(): img.decompress()
+			img.convert(Image.FORMAT_RGBA8); img.resize(48, 48, Image.INTERPOLATE_LANCZOS)
+		_mask_img[tex] = img
+	var img: Image = _mask_img[tex]
+	if img == null or img.is_empty(): return 0.0
+	var sc: Vector3 = m.get_shader_parameter("uv_scale"); var of: Vector3 = m.get_shader_parameter("uv_offset")
+	var q := Vector2(uv.x * sc.x + of.x, uv.y * sc.y + of.y)
+	var g := img.get_pixel(clampi(int(fposmod(q.x, 1.0) * 48.0), 0, 47), clampi(int(fposmod(q.y, 1.0) * 48.0), 0, 47)).srgb_to_linear()
+	var mx := maxf(g.r, maxf(g.g, g.b))
+	var mk: Array = e.mask
+	var v := (g.g - g.r) / maxf(mx, 1e-4) if str(mk[0]) == "green" else (mx - minf(g.r, minf(g.g, g.b))) / maxf(mx, 1e-4)
+	return smoothstep(float(mk[1]), float(mk[2]), v)
+
+## The terrain under `p` in the chunks around `c` (plan view, the surface within 3 m of p's height):
+## [found, on an "off" class, height, normal y].
+func _ground_at(c: int, p: Vector3) -> Array:
+	var out := [false, false, p.y, 1.0]
+	for k: int in [c, c - 1, c + 1]:
+		for e: Array in _ground.get(k, []):
+			if not _ground_tris.has(e[0]):
+				var mi: MeshInstance3D = e[0]
+				var arr := mi.mesh.surface_get_arrays(0)
+				var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+				var g := mi.global_transform
+				var box := Rect2(); var first := true
+				for i in v.size():
+					v[i] = g * v[i]
+					if first: box = Rect2(v[i].x, v[i].z, 0, 0); first = false
+					else: box = box.expand(Vector2(v[i].x, v[i].z))
+				_ground_tris[mi] = [v, arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size())), box, arr[Mesh.ARRAY_TEX_UV]]
+			var t: Array = _ground_tris[e[0]]
+			if not (t[2] as Rect2).grow(0.01).has_point(Vector2(p.x, p.z)): continue
+			var v: PackedVector3Array = t[0]; var idx: PackedInt32Array = t[1]
+			for j in range(0, idx.size() - 2, 3):
+				var a := v[idx[j]]; var b := v[idx[j + 1]]; var d := v[idx[j + 2]]
+				var den := (b.z - d.z) * (a.x - d.x) + (d.x - b.x) * (a.z - d.z)
+				if absf(den) < 1e-9: continue
+				var w1 := ((b.z - d.z) * (p.x - d.x) + (d.x - b.x) * (p.z - d.z)) / den
+				var w2 := ((d.z - a.z) * (p.x - d.x) + (a.x - d.x) * (p.z - d.z)) / den
+				var w3 := 1.0 - w1 - w2
+				if w1 < -1e-5 or w2 < -1e-5 or w3 < -1e-5: continue
+				var y := w1 * a.y + w2 * b.y + w3 * d.y
+				if absf(y - p.y) > 3.0: continue
+				var hard: bool = e[1]
+				if hard and not (e[2] as Dictionary).is_empty() and t[3] != null:
+					var uv: PackedVector2Array = t[3]
+					hard = _layer_b(e[0], e[2], uv[idx[j]] * w1 + uv[idx[j + 1]] * w2 + uv[idx[j + 2]] * w3) < 0.5
+				if hard: return [true, true, y, 1.0]           # (an "off" strip wins where strips overlap)
+				if not out[0]: out = [true, false, y, absf((b - a).cross(d - a).normalized().y)]
+	return out
+
+func _off_hard(foot: Vector3, index: int) -> Vector3:
+	if _ground.is_empty() or _road == null or index >= _road.prop_node.size(): return foot
+	var nd := _road.node(_road.prop_node[index]); var c := nd >> 2
+	var clear := float(_off.get("clear", 0.8))
+	var lat := _road.lateral(nd, Vector2(foot.x, foot.z))
+	var out := _road.right[nd] * (1.0 if lat >= 0.0 else -1.0); out.y = 0.0; out = out.normalized()
+	var t := 0.0
+	while t <= float(_off.get("max", 10.0)):
+		var p := foot + out * t
+		var g := _ground_at(c, p)
+		if t == 0.0 and not g[0]: return foot              # (not on the track's terrain at all)
+		if g[0] and not g[1] and float(g[3]) >= (OFF_MIN_UP if t > 0.0 else 0.0) and not _ground_at(c, p - out * clear)[1]:
+			if t == 0.0: return foot
+			moved.append([index, t])
+			return Vector3(p.x, float(g[2]), p.z)
+		t += OFF_STEP
+	return foot
 
 ## The sprite's quad in world space: [foot (bottom centre), height, width, right (unit, along its u), up (unit)].
 static func quad_frame(mi: MeshInstance3D) -> Array:
@@ -587,7 +704,7 @@ func _model(modern: ModernMaterial, mi: MeshInstance3D, e: Dictionary, index: in
 			_far_sprite(mi, 1.0e6); thinned += 1
 			return false
 	var origin: Vector3 = q[0]; var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
-	var foot := origin + pu * 0.5 + pv                 # bottom centre of the picture
+	var foot := _off_hard(origin + pu * 0.5 + pv, index)   # bottom centre of the picture (moved off the shoulder's gravel)
 	var height := pv.length() * float(e.get("height_k", 1.0))
 	var s := height / maxf(box.end.y, 0.01)
 	# a fixed "random" turn per prop (the same on every load), the model's own centre over the foot
