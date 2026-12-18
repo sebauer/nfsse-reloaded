@@ -1552,6 +1552,8 @@ game's stands inland):
 | variant | sky | light | film curve | what it is |
 |---|---|---|---|---|
 | `pch` (default) | `drakensberg_solitary_mountain_puresky`, clear, × 2.2, gamma 1.45 | sun 34°, warm, 1.40; ambient 0.28, bluish | AgX, white 4, exposure × 1.1 | clear afternoon: deep blue sky, long shadows, the sun's glitter path on the sea |
+| `pch_photo` | as `pch`, saturation 0.92, gamma 1.3 | sun 1.36, ambient 0.31, less blue; light from the ground; haze × 2 | AgX, white 5, contrast 1.1, exposure × 1.08 | `pch` pulled towards a photograph (2026-12-18, below) |
+| `photo` | as `pch`, × 2.1, saturation 0.88, gamma 1.22 | sun 1.28, warmer; ambient 0.34, near neutral; more light from the ground; haze × 2.3, bluish | AgX, white 8, contrast 1.0, exposure × 1.12 | a photographic grade of its own: soft curve, muted olive greens, a paler sky, lifted blacks |
 | `noon` | `qwantani_noon_puresky`, clear, × 2.8, saturation 1.35, gamma 1.25 | sun 50° (the game's elevation), near white, 1.04; ambient 0.24 | ACES, white 6, exposure × 0.95 | clear midday: harder, cooler, the sea dark blue without a glitter path (the sun stands too high for one) |
 | `clouds` | the first sky (`kloofendal_48d_partly_cloudy_puresky`), × 0.85, saturation 1.4, gamma 1.15 | sun 48°, warm, 0.96; ambient 0.30 | AgX, white 4, exposure × 1.1 | the cumulus sky kept, graded to blue |
 | `current` | - | - | - | empty entry: the look before the variants, for comparison |
@@ -1562,7 +1564,10 @@ An entry's parts (all optional; what is left out stays as without a variant):
 |---|---|---|
 | `sky` | `hdri`, `exposure`, `knee`; `sat` (saturation around the luminance), `tint` [r, g, b], `gamma` (> 1: the blue deeper, the bright horizon stays) | laid over the track's "sky"; `ModernMaterial.apply_sky`, `sky_grade`. The sea's far fade and the distant landscape's haze read the same graded picture (`SKY_PARAMS`), the haze colour is the graded horizon |
 | `light` | any field of `SceneLight.LIGHT_SCENE` (LIGHTING.md 1.7): `ambient`, `sun` (× 0.4 / 0.8), `contrast`, `haze`, `glare`, `horizon_fog` ...; colours as [r, g, b] (`sun_color`, `ambient_color`, `haze_color`); `sun_elev`, `sun_heading` in degrees; `fog_zone_k` (× the density of the track's fog zones) | laid over the track's entry: `SceneLight.look_scene`, read by `light_scene()`. Set the sun's elevation to the HDRI's (`sets.json` "skies" `sun_elev`): the sky is only turned, not tilted |
-| `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
+| `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift`, `shadow_sat`, `green_sat` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
+| `post` | `ssil` (× Godot's screen-space indirect light, 0 = off), `ssil_radius` (m, default 6) | `PostFx.look_post`, Look "Modern" only |
+| `bounce` | [r, g, b], linear | the global shader uniform `bounce_light` (`ModernMaterial.BOUNCE_CODE`): light thrown back by the sunlit ground |
+| `crown` | `near`, `dist` [m, m], `shade` [strength, from, to], `clump`, `rim` | the plant models' leaves and their view atlas cards (`ModernProps._set_fades`, `CROWN_CODE`) |
 | `tone` | `mapper` (`agx`, `aces`, `filmic`, `reinhard`, `linear`), `white`, `agx_contrast`, `exposure` (× "Look exposure") | `PostFx.tone`, Look "Modern" only; `white` and `agx_contrast` stand in for the panel's "Film curve white" / "Film curve contrast" |
 | `ocean` | `ModernOcean.KNOBS`, table below | the water materials |
 | `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1: grass a little greener, the orange sand paler |
@@ -1579,6 +1584,47 @@ The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 
 | `glitter`, `glitter_s2` | 0, 0.03 (0.4, 0.04) | the sun's glitter path: the share of wave facets that mirror the sun to the eye (Cox and Munk's slope distribution of variance `glitter_s2`: wider path), × the Fresnel term, as sparkles near the camera and a sheen far out. Above 0 the engine's own sun highlight on the water is off (`specular_disabled`). Shows when looking towards a sun below some 40° |
 | `caps` | 0 (0.3) | whitecaps on the open water |
 | `surf` | 0 (0.8) | lines of surf running up to the shore (the sea strip) |
+
+#### The photographic variants (2026-12-18)
+
+`pch` still read as a comic: pure, saturated colours (a deep blue sky, candy grass), a hard sun over near-black
+blue shadows, tree crowns as smooth green lumps, and a picture that stays clear from 100 m to 2 km. `pch_photo`
+and `photo` (`--lookvar=pch_photo`, `--lookvar=photo`, or the panel's "Look variant"; `pch` stays the default and
+is unchanged) answer each point with a part of the variant, so every one can be tuned or taken out in the table:
+
+- **Colour.** Lower saturation of the sky (`sky.sat`), of the whole frame (`grade.saturation`), of the yellows
+  and greens alone (`grade.green_sat`: hue 50 ... 150°) and of the dark tones (`grade.shadow_sat`: shadows go
+  towards grey, as on film, instead of deep blue); a gentler film curve (`tone`: AgX contrast 1.1 / 1.0 against
+  1.25, white 5 / 8 against 4: highlights roll off later and softer); `photo` also lifts the blacks a little.
+- **Light from the ground** (`bounce`). The scene's ambient light is one colour from every side, so what the sun
+  does not reach is lit by "sky" alone. With `bounce` every modern surface, plant leaf and view atlas card adds
+  its own colour × `bounce_light` × how far it faces down or sideways (0.1 facing up ... 1 facing down) × its AO,
+  as emission: cliffs and walls in shadow, trunks and the undersides of crowns get the warm light of the sunlit
+  ground. No light and no pass. It does not know tunnels or night: for daylight variants (CL1 has no tunnel).
+  The cars, the built props and the game's own sprites do not take part; the ambient colour is less blue instead
+  (`light.ambient_color`) and a little stronger.
+- **Screen-space indirect light** (`post.ssil`; Godot's SSIL): sunlit surfaces light what is near them on screen
+  (the road's edge on the car's flank, the shoulder on the verge's grass). The only part with a cost: + 0.8 ms
+  GPU at 5120 × 1440 (below).
+- **Aerial perspective** (`light.haze`: 0.0012 / 0.0014 per m against 0.0006, × 0.3 with the distant landscape):
+  10 % / 12 % of the haze colour at 300 m, 30 % / 34 % at 1 km, 51 % / 57 % at 2 km (`pch`: 5 %, 16 %, 30 %).
+  `photo` sets the haze colour itself, a little bluer than the horizon.
+- **Crowns** (`crown`; roadside trees, palms, bushes and the slopes' bushes). Three things, all in the leaves'
+  shader and the same in the view atlas card (which finds a leaf's place in the crown from its depth map), so
+  model and card still match (`verify/impostor_parity.gd -- --lookvar=photo`: within 8 %) and no atlas was
+  re-baked: `shade` darkens a leaf by its place in the crown, the inside and the underside by up to its strength
+  (0.5 / 0.6), as if the outer leaves shaded them, and `clump` (0.26 / 0.32) gives the leaf clusters their own
+  brightness in a smooth pattern of about a metre; `rim` lets the outer leaves pass more light from behind and
+  the inner ones less; `near` (0.3 / 0.25 against 0.5) and `dist` (20 ... 110 m / 25 ... 130 m against 10 ... 50 m)
+  keep more of the leaves' own normals near the camera and for longer. The far blend (0.85) is in the cards'
+  pictures and stays. Flicker under FSR 2 with the lower near blend was not measured (left to the play test);
+  if far crowns shimmer, raise `near` or shorten `dist` in the variant.
+- Cost (render cost probe, `--perf=base --perfsize=5120x1440`, segment 12, driving 150 km/h, one run each; GPU
+  ms of the main viewport): `pch` 7.19, `pch_photo` 7.97, `photo` 8.00 (frame 7.53 / 8.33 / 8.33 ms).
+- Pictures of the review: `shots/look3_compare.png` (start, segment 70, the cliff at 1372; three variants).
+- Open: the forest and the far woods keep their matte one-normal shading (no inner shadow); the shade is a
+  crown's box, not its real shape (a palm's fronds get little of it); `bounce` is one colour for the whole
+  track; the cars are lit as before.
 
 Cost: the water shader reads up to ten more textures per pixel with all of them on (noise, the mask); nothing else is
 added (no pass, no light, no mesh). Not measured.

@@ -136,11 +136,33 @@ vec4 leaf_texel(sampler2D t, vec2 uv, out float lod) {
 	return textureLod(t, uv, lod);
 }
 """
+## Inner shadow of a crown (a look variant's "crown": shade, clump, rim; 2026-12-18): with the crown normals a crown
+## is lit as one smooth body, a green lump. A leaf's place in the crown (the leaves' box: `crown_c` centre,
+## `crown_h` half size, model space) darkens it: the inside (within `crown_shade.y` ... `.z` of the box's radius)
+## and the underside by up to `crown_shade.x`, as if the outer leaves shaded them, and `crown_clump` x a smooth
+## pattern of some 1 m gives the clusters their own brightness. Shared by the model and its view atlas card
+## (the card finds the leaf's place from its depth map), so they stay alike. crown_rim: the outer leaves pass more
+## light from behind (x 1 + rim), the inner ones less.
+const CROWN_CODE := """
+uniform vec3 crown_c = vec3(0.0, 5.0, 0.0);
+uniform vec3 crown_h = vec3(5.0);
+uniform vec3 crown_shade = vec3(0.0, 0.3, 0.95);
+uniform float crown_clump = 0.0;
+uniform float crown_rim = 0.0;
+float crown_shell(vec3 p) {                   // 0 deep inside the crown ... 1 at its outer leaves
+	return smoothstep(crown_shade.y, crown_shade.z, length((p - crown_c) / crown_h));
+}
+float crown_occ(vec3 p) {                     // x the leaf's colour
+	float under = smoothstep(0.1, -0.7, (p.y - crown_c.y) / crown_h.y);
+	float cl = sin(p.x * 3.3 + p.y * 2.6) * sin(p.z * 3.7 - p.y * 1.4);
+	return (1.0 - crown_shade.x * max(1.0 - crown_shell(p), under * 0.7)) * (1.0 + crown_clump * cl);
+}
+"""
 const PLANT_SHADER := """
 shader_type spatial;
 render_mode %s%s;
 global uniform float temporal_dither;
-""" + ALPHA_MIP + """
+""" + ALPHA_MIP + CROWN_CODE + ModernMaterial.BOUNCE_CODE + """
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -162,9 +184,11 @@ uniform vec2 crown_dist = vec2(10.0, 50.0);  // m: near blend up to x, far blend
 uniform vec3 crown_mid = vec3(0.0, 5.0, 0.0);
 varying flat float ortho;
 varying vec3 crown_n;
+varying vec3 model_p;
 void vertex() {
 	ortho = PROJECTION_MATRIX[3][3];
 	crown_n = MODELVIEW_NORMAL_MATRIX * normalize(VERTEX - crown_mid + vec3(0.0, 1.0e-4, 0.0));
+	model_p = VERTEX;
 }
 void fragment() {
 	float d = length(VERTEX);
@@ -183,6 +207,11 @@ void fragment() {
 	AO = dot(texture(ao_tex, UV), ao_ch); AO_LIGHT_AFFECT = ao_light;
 	SPECULAR = specular * (1.0 - ck); METALLIC = 0.0;     // (one normal for a crown: no sheen of the sun or sky on all of it)
 	BACKLIGHT = backlight;
+	if (crown.y > 0.0 && ortho < 0.5) {                   // a leaf: its place in the crown (not in the bake: the card does the same)
+		ALBEDO *= crown_occ(model_p);
+		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(model_p));
+	}
+	if (ortho < 0.5) EMISSION = bounce(ALBEDO, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, AO);
 }
 """
 ## The far stand-in of a plant model with a view atlas (modern/sets.json "octa"; baked by tools/bake_impostors.gd +
@@ -215,7 +244,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords%s;
 global uniform float temporal_dither;
 global uniform float card_bias;
-""" + ALPHA_MIP + """
+""" + ALPHA_MIP + CROWN_CODE + ModernMaterial.BOUNCE_CODE + """
 uniform sampler2D tex_a : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D tex_m : filter_linear_mipmap, repeat_disable;
@@ -316,7 +345,14 @@ void fragment() {
 	float leaf = mt.x * inv;
 	ROUGHNESS = mt.y * inv; SPECULAR = mix(spec.x, spec.y, leaf); METALLIC = 0.0;
 	BACKLIGHT = backlight * leaf;
-	if (ortho < 0.5) LIGHT_VERTEX = VERTEX + normalize(-VERTEX) * ((nd.a * inv * 2.0 - 1.0) * radius * scl);
+	if (ortho < 0.5) {
+		float h = (nd.a * inv * 2.0 - 1.0) * radius;
+		LIGHT_VERTEX = VERTEX + normalize(-VERTEX) * (h * scl);
+		vec3 pm = centre + rel + normalize(eye - rel) * h;        // the surface's place in the model (as the model's crown_occ)
+		ALBEDO *= mix(1.0, crown_occ(pm), leaf);
+		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(pm));
+		EMISSION = bounce(ALBEDO, m0 * nm.x + m1 * nm.y + m2 * nm.z, 1.0);
+	}
 }
 """
 const FADE := Vector2(0.15, 8.0)   # the dissolve's length: this share of "near", at least y m
@@ -438,20 +474,40 @@ func refresh_fades(modern: ModernMaterial) -> void:
 ## The models' and cards' dissolve distances from the current lod_k (apply(); the materials outlive a reload).
 func _set_fades(modern: ModernMaterial) -> void:
 	var infos: Dictionary = modern.sets().get("models", {})
+	# the look variant's "crown": near = the crown-normal blend near the camera (else crown_near; the far blend is
+	# in the cards' pictures and stays), dist = [m, m] the near blend up to / the far blend from, shade = [strength,
+	# from, to] + clump + rim (CROWN_CODE)
+	var cr: Dictionary = modern.look_now.get("crown", {})
+	var sh: Array = cr.get("shade", [0.0, 0.3, 0.95])
+	var shade := Vector3(sh[0], sh[1], sh[2])
 	for key: String in _plant_mats:
 		var info: Dictionary = infos.get(key.trim_suffix("/lod"), {})
 		var from := lod_from(info)
 		# the crown normals reach their far blend (what the card's picture holds) where the dissolve to the card
 		# starts at the latest: with a short "Plant detail distance" the model has its far look before it hands over
-		var cd := Vector2(minf(CROWN_DIST.x, fade_of(info).x * 0.2), minf(CROWN_DIST.y, fade_of(info).x))
+		var dist: Array = cr.get("dist", [CROWN_DIST.x, CROWN_DIST.y])
+		var cd := Vector2(minf(float(dist[0]), fade_of(info).x * 0.2), minf(float(dist[1]), fade_of(info).x))
 		for m: ShaderMaterial in _plant_mats[key]:
 			m.set_shader_parameter("crown_dist", cd)
+			if m.has_meta("crown_k"):
+				m.set_shader_parameter("crown", Vector2(float(cr.get("near", crown_near)), crown_far) * float(m.get_meta("crown_k")))
+				m.set_shader_parameter("crown_shade", shade); m.set_shader_parameter("crown_clump", float(cr.get("clump", 0.0)))
+				m.set_shader_parameter("crown_rim", float(cr.get("rim", 0.0)))
 			if key.ends_with("/lod"):
 				m.set_shader_parameter("fade_in", band(from)); m.set_shader_parameter("fade", fade_of(info))
 			else: m.set_shader_parameter("fade", band(from) if from > 0.0 else fade_of(info))
 	for cards: Dictionary in [_impostor, _octa]:
 		for name: String in cards:
 			if cards[name] != null: (cards[name] as ShaderMaterial).set_shader_parameter("fade", fade_of(infos.get(name, {})))
+	for name: String in _octa:                 # the cards shade their crowns as the models do
+		var om := _octa[name] as ShaderMaterial
+		if om == null: continue
+		for pm: ShaderMaterial in _plant_mats.get(name, []):
+			if not pm.has_meta("crown_k"): continue
+			om.set_shader_parameter("crown_c", pm.get_shader_parameter("crown_c")); om.set_shader_parameter("crown_h", pm.get_shader_parameter("crown_h"))
+			om.set_shader_parameter("crown_shade", shade); om.set_shader_parameter("crown_clump", float(cr.get("clump", 0.0)))
+			om.set_shader_parameter("crown_rim", float(cr.get("rim", 0.0)))
+			break
 
 ## The mesh of model `name` (modern/sets.json "models": {"file": path below assets/modern/}), read once:
 ## [Mesh, its box, the table entry].
@@ -518,6 +574,8 @@ func _load(file: String, info: Dictionary, key: String) -> Mesh:
 				pm.set_shader_parameter("crown", Vector2(crown_near, crown_far) * ck)
 				pm.set_shader_parameter("crown_dist", CROWN_DIST)
 				pm.set_shader_parameter("crown_mid", Vector3(lb.get_center().x, lb.position.y + lb.size.y * CROWN_CENTRE, lb.get_center().z))
+				pm.set_shader_parameter("crown_c", lb.get_center()); pm.set_shader_parameter("crown_h", (lb.size * 0.5).maxf(0.01))
+				pm.set_meta("crown_k", ck)
 			mesh.surface_set_material(s, pm)
 			if not _plant_mats.has(key): _plant_mats[key] = []
 			(_plant_mats[key] as Array).append(pm)

@@ -38,6 +38,10 @@ temporal_dither={
 "type": "float",
 "value": 0.0
 }
+bounce_light={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
 card_bias={
 "type": "float",
 "value": 0.0

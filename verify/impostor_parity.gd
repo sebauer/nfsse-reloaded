@@ -2,7 +2,7 @@ extends SceneTree
 # Modern look: a plant's view atlas card (ModernProps.OCTA_SHADER, docs/GRAPHICS.md "Octahedral impostors") must look
 # like the plant's model under the same light: else the change from model to card shows. Needs a window (it renders;
 # through the workspace's hidden-desktop runner, never two at once):
-#   Godot --path . -s res://verify/impostor_parity.gd [-- --only=<model>,<model> --out=<folder> --dist=<x radius>]
+#   Godot --path . -s res://verify/impostor_parity.gd [-- --only=<model>,<model> --out=<folder> --dist=<x radius> --lookvar=<CL1 look variant>]
 # Per model with an "octa" entry in modern/sets.json: the model and its card, each alone before a transparent
 # background, same place, same turn, same camera (DIST x the bounding sphere's radius away, a little above the
 # ground), same sun (34 degrees up, from SUNS directions around the plant) and sky light, both shadowed by the card
@@ -27,6 +27,7 @@ var sun_i := 0
 var wait := 0
 var out_dir := ""
 var dist := DIST
+var look := ""                  # --lookvar=<name>: with the crown settings of that look variant of CL1
 var ok := true
 var sun_k := 1.0                # --sun=<x>, --ambient=<x>: x the sun's / the sky light's energy (which light differs)
 var ambient_k := 1.0
@@ -39,6 +40,7 @@ func _initialize() -> void:
 		if a.begins_with("--only="): only = a.substr(7).split(",", false)
 		if a.begins_with("--out="): out_dir = a.substr(6)
 		if a.begins_with("--dist="): dist = float(a.substr(7))
+		if a.begins_with("--lookvar="): look = a.substr(10)
 		if a == "--noshadows": shadows = false
 		if a.begins_with("--msaa="): msaa = int(a.substr(7))
 		if a.begins_with("--size="): SIZE = int(a.substr(7))
@@ -82,6 +84,9 @@ func _setup() -> void:
 	var card := props.octa(modern, name)
 	if m.is_empty() or card == null:
 		print("  %s: no model or no baked view atlas" % name); ok = false; sun_i = SUNS.size(); return
+	if look != "":       # a look variant's crowns (inner shadow, clump, rim: ModernProps.CROWN_CODE), on model and card
+		modern.look_now = ((ModernMaterial.load_table("CL1").get("look", {}) as Dictionary).get("variants", {}) as Dictionary).get(look, {})
+		props.refresh_fades(modern)
 	card = card.duplicate() as ShaderMaterial
 	card.set_shader_parameter("fade", Vector2(-2.0, -1.0))
 	var mesh: Mesh = m[0]

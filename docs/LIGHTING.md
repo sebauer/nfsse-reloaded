@@ -1191,7 +1191,14 @@ Panel "Eye adaptation" (section "Sun, shadows & exposure") 0 ... 2 (`--exposure=
 `{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
 colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
 to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
-from neutral (`--grade=<k>`, `--nograde` = 0). First guesses (2026-12-15, for the author to tune):
+from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (the modern look's photographic
+look variants, GRAPHICS.md "Look variants"): `"shadow_sat"` = × the saturation of the darkest tones (in full at black,
+none from `SHADOW_SAT_TO` 0.4 of the display range on) and `"green_sat"` = × the saturation of the yellows and greens
+(hue 50 ... 150°, soft edges). With either other than 1 the curve and both go into one 3D lookup table
+(`PostFx._grade_lut`, `LUT_N` 24 per side) instead of the 1D curve. The same variants can switch on Godot's
+screen-space indirect light (`PostFx.look_post`: `ssil`, `ssil_radius`; Look "Modern" only, not in the mirror) and a
+light thrown back by the ground (`bounce`, the global shader uniform `bounce_light`: modern surfaces and plants
+only). First guesses (2026-12-15, for the author to tune):
 
 | Track | grade | Mood |
 |---|---|---|
