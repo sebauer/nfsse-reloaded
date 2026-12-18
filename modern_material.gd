@@ -100,6 +100,7 @@ uniform vec3 b_mul = vec3(1.0);     // ... of layer B's
 uniform vec3 unify = vec3(1.0);     // layer A: x the colour, from the game texture's own mean to its class' (sets.json "unify")
 uniform float normal_k = 1.6;
 uniform float macro_k = 0.14;
+uniform float streaks = 0.0;        // layer A (sets.json "streaks"; the rock): darker and lighter bands running down a face
 uniform float sky_reflect = 0.08;
 uniform float sun_spec = 0.5;
 uniform vec4 line_vu[4];            // per line: v0, v1 across the strip; u0, u1 of the dash within a tile (u1 <= u0: solid)
@@ -124,11 +125,34 @@ void vertex() {
 
 // one projection of a set: fine and coarse scale (the coarse one turned and shifted), n = tangent-space normal xy.
 // dx, dy: the uv's screen derivatives, given (textureGrad) because tri() calls this inside a branch.
-Lay proj(sampler2D alb, sampler2D nor, sampler2D arm, vec2 uv, vec2 dx, vec2 dy, float far) {
+const float STOCH_F = 0.15;     // the noise that picks the offsets: its scale (x the set's uv: lower = larger areas)
+const float STOCH_N = 5.0;      // ... offsets it runs through (more = more, smaller areas)
+const float STOCH_W = 0.08;     // half width of the blend between two areas (narrow: the picture stays sharp)
+const float STOCH_H = 0.5;      // how far the blend's edge follows the darker picture (its joints and cracks)
+// st > 0 (a class with sets.json "stochastic", layer A only: STOCH_A): no visible repeat. A slow noise over the
+// tiles picks one of 8 offsets of the picture per area; between two areas both are read and blended (where the
+// darker one wins: the joints and cracks stay sharp), so the same crack never comes back at the same spacing
+// (Quilez's "texture repetition", variant 3). Offsets only, no turning: a cliff's bedding stays level.
+Lay proj(sampler2D alb, sampler2D nor, sampler2D arm, vec2 uv, vec2 dx, vec2 dy, float far, float st) {
 	vec2 uv2 = vec2(uv.x * 0.2588 - uv.y * 0.1494, uv.x * 0.1494 + uv.y * 0.2588) + vec2(0.37, 0.61);
 	vec2 dx2 = vec2(dx.x * 0.2588 - dx.y * 0.1494, dx.x * 0.1494 + dx.y * 0.2588);
 	vec2 dy2 = vec2(dy.x * 0.2588 - dy.y * 0.1494, dy.x * 0.1494 + dy.y * 0.2588);
 	Lay l;
+	if (st > 0.0) {
+		float k = textureGrad(noise_tex, uv * STOCH_F, dx * STOCH_F, dy * STOCH_F).r * STOCH_N;
+		float ia = floor(k), f = fract(k);
+		vec2 oa = fract(sin(vec2(3.1, 7.7) * ia) * 43.7), ob = fract(sin(vec2(3.1, 7.7) * (ia + 1.0)) * 43.7);
+		vec3 ca = mix(textureGrad(alb, uv + oa, dx, dy).rgb, textureGrad(alb, uv2 + oa, dx2, dy2).rgb, far);
+		vec3 cb = mix(textureGrad(alb, uv + ob, dx, dy).rgb, textureGrad(alb, uv2 + ob, dx2, dy2).rgb, far);
+		float w = smoothstep(0.5 - STOCH_W, 0.5 + STOCH_W, f + dot(ca - cb, vec3(STOCH_H)));
+		l.c = mix(ca, cb, w);
+		vec2 na = mix(textureGrad(nor, uv + oa, dx, dy).rg, textureGrad(nor, uv2 + oa, dx2, dy2).rg, far);
+		vec2 nb = mix(textureGrad(nor, uv + ob, dx, dy).rg, textureGrad(nor, uv2 + ob, dx2, dy2).rg, far);
+		l.n = vec3(mix(na, nb, w) * 2.0 - 1.0, 0.0);
+		vec3 m = mix(textureGrad(arm, uv + oa, dx, dy).rgb, textureGrad(arm, uv + ob, dx, dy).rgb, w);
+		l.ao = m.r; l.r = m.g;
+		return l;
+	}
 	l.c = mix(textureGrad(alb, uv, dx, dy).rgb, textureGrad(alb, uv2, dx2, dy2).rgb, far);
 	vec2 n = mix(textureGrad(nor, uv, dx, dy).rg, textureGrad(nor, uv2, dx2, dy2).rg, far) * 2.0 - 1.0;
 	l.n = vec3(n, 0.0);
@@ -138,28 +162,28 @@ Lay proj(sampler2D alb, sampler2D nor, sampler2D arm, vec2 uv, vec2 dx, vec2 dy,
 }
 // from above: u = world x, v = world z; l.n = the world-space bend of the normal. dpx, dpy: the position's
 // screen derivatives.
-Lay top(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, float far) {
-	Lay l = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far);
+Lay top(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, float far, float st) {
+	Lay l = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far, st);
 	l.n = vec3(l.n.x, 0.0, -l.n.y);
 	return l;
 }
 // from three sides, weighted by the normal. A side that would count less than TRI_MIN is not read at all (level
 // ground reads one projection instead of three: 5 texture reads instead of 15 per set).
 const float TRI_MIN = 0.03;
-Lay tri(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, vec3 n, float far) {
+Lay tri(sampler2D alb, sampler2D nor, sampler2D arm, float tile, vec3 p, vec3 dpx, vec3 dpy, vec3 n, float far, float st) {
 	vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z);
 	w *= step(vec3(TRI_MIN), w); w /= (w.x + w.y + w.z);
 	Lay l; l.c = vec3(0.0); l.n = vec3(0.0); l.r = 0.0; l.ao = 0.0;
 	if (w.x > 0.0) {
-		Lay x = proj(alb, nor, arm, vec2(p.z, -p.y) / tile, vec2(dpx.z, -dpx.y) / tile, vec2(dpy.z, -dpy.y) / tile, far);
+		Lay x = proj(alb, nor, arm, vec2(p.z, -p.y) / tile, vec2(dpx.z, -dpx.y) / tile, vec2(dpy.z, -dpy.y) / tile, far, st);
 		l.c += x.c * w.x; l.r += x.r * w.x; l.ao += x.ao * w.x; l.n += vec3(0.0, x.n.y, x.n.x) * w.x;
 	}
 	if (w.y > 0.0) {
-		Lay y = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far);
+		Lay y = proj(alb, nor, arm, p.xz / tile, dpx.xz / tile, dpy.xz / tile, far, st);
 		l.c += y.c * w.y; l.r += y.r * w.y; l.ao += y.ao * w.y; l.n += vec3(y.n.x, 0.0, -y.n.y) * w.y;
 	}
 	if (w.z > 0.0) {
-		Lay z = proj(alb, nor, arm, vec2(p.x, -p.y) / tile, vec2(dpx.x, -dpx.y) / tile, vec2(dpy.x, -dpy.y) / tile, far);
+		Lay z = proj(alb, nor, arm, vec2(p.x, -p.y) / tile, vec2(dpx.x, -dpx.y) / tile, vec2(dpy.x, -dpy.y) / tile, far, st);
 		l.c += z.c * w.z; l.r += z.r * w.z; l.ao += z.ao * w.z; l.n += vec3(z.n.x, z.n.y, 0.0) * w.z;
 	}
 	return l;
@@ -174,9 +198,9 @@ void fragment() {
 	float n_hi = texture(noise_tex, world_p.xz / 5.3 + vec2(0.31, 0.17)).r;
 	vec3 dpx = dFdx(world_p), dpy = dFdy(world_p);
 #ifdef TRI_A
-	Lay l = tri(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, ng, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
+	Lay l = tri(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, ng, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)), STOCH_A);
 #else
-	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)));
+	Lay l = top(a_alb, a_nor, a_arm, a_tile, world_p, dpx, dpy, mix(0.25, 0.9, smoothstep(4.0 * a_tile, 30.0 * a_tile, dist)), STOCH_A);
 #endif
 	vec3 mean = a_mean;
 	float mk = macro_patch(noise_tex, world_p.xz, macro_m);
@@ -185,20 +209,21 @@ void fragment() {
 	float tint_l = tint_ab.x;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
 	vec3 lb_c = vec3(0.0), lb_n = vec3(0.0); float lb_r = 0.5;     // layer B's own (SHOULDER)
+	float wb_out = 0.0;                                            // layer B's share
 #ifdef LAYER_B
 	{
 		float far_b = mix(0.25, 0.9, smoothstep(4.0 * b_tile, 30.0 * b_tile, dist));
 #ifdef TRI_B
-		Lay lb = tri(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, ng, far_b);
+		Lay lb = tri(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, ng, far_b, 0.0);
 #else
-		Lay lb = top(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, far_b);
+		Lay lb = top(b_alb, b_nor, b_arm, b_tile, world_p, dpx, dpy, far_b, 0.0);
 #endif
 		float mx = max(g.r, max(g.g, g.b));
 		float sat = (mx - min(g.r, min(g.g, g.b))) / max(mx, 1e-4);
 		float q = mask.x < 0.5 ? sat : (g.g - g.r) / max(mx, 1e-4);
 		// the game texels are 10 ... 20 cm big: the edge follows the set's own detail and the noise instead
 		float wb = smoothstep(mask.y, mask.z, q + (n_hi - 0.5) * 0.25 + (dot(lb.c, vec3(0.333)) - dot(b_mean, vec3(0.333))) * 0.6);
-		lb_c = lb.c; lb_n = lb.n; lb_r = lb.r;
+		lb_c = lb.c; lb_n = lb.n; lb_r = lb.r; wb_out = wb;
 		l.c = mix(l.c, lb.c, wb); l.n = mix(l.n, lb.n, wb); l.r = mix(l.r, lb.r, wb); l.ao = mix(l.ao, lb.ao, wb);
 		mean = mix(a_mean, b_mean, wb);
 		cmul = mix(cmul, b_mul * mix(macro_lush[1], macro_dry[1], mk), wb);     // (layer B: the texel's own colour)
@@ -222,6 +247,19 @@ void fragment() {
 	oc *= 1.0 + detail_k * (fine - 1.0);
 	float ph = max(photo, pmin * min(photo / max(photo_full, 1e-3), 1.0));
 	vec3 col = mix(oc, pc, ph) * cmul;
+	if (streaks > 0.0) {
+		// weathering down a cliff: noise stretched along the fall line, read along the face (x + z and x - z, so a face
+		// of any heading varies), and a slow brightness patch over some 40 m; darker bands a little warmer
+		vec2 q = vec2(world_p.x + world_p.z, world_p.x - world_p.z);
+		// (differences of two reads: around 0 whatever the noise's mean)
+		float sk = (texture(noise_tex, vec2(q.x / 19.0, world_p.y / 70.0)).r - texture(noise_tex, vec2(q.y / 13.0 + 0.37, world_p.y / 55.0 + 0.4)).r) * 3.0
+			+ (texture(noise_tex, vec2(q.x / 150.0, world_p.y / 120.0 + 0.7)).r - texture(noise_tex, vec2(q.y / 170.0 + 0.21, world_p.y / 110.0 + 0.13)).r) * 2.5;
+		float sw = streaks * clamp(sk, -1.0, 1.0);
+#ifdef LAYER_B
+		sw *= 1.0 - wb_out;
+#endif
+		col *= mix(vec3(1.0), sw < 0.0 ? vec3(0.78, 0.74, 0.70) : vec3(1.12, 1.1, 1.08), min(abs(sw), 1.0));
+	}
 	float rough = l.r;
 	float bend = normal_k;
 #ifdef SHOULDER
@@ -636,6 +674,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	var road := e.has("lines")
 	var defs := ""
 	if bool(a.get("triplanar", true)): defs += "#define TRI_A\n"
+	defs += "#define STOCH_A %s\n" % ("1.0" if bool(a.get("stochastic", false)) else "0.0")
 	if not b.is_empty():
 		defs += "#define LAYER_B\n"
 		if bool(b.get("triplanar", true)): defs += "#define TRI_B\n"
@@ -697,6 +736,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 		m.set_shader_parameter("fixed_col", Color(c[0], c[1], c[2], 1.0))
 	m.set_shader_parameter("normal_k", NORMAL_K * float(a.get("normal", 1.0)))
 	m.set_shader_parameter("macro_k", MACRO_K); m.set_shader_parameter("sky_reflect", SKY_REFLECT)
+	m.set_shader_parameter("streaks", float(a.get("streaks", 0.0)))
 	m.set_shader_parameter("sun_spec", SUN_SPEC); m.set_shader_parameter("paint_rough", PAINT_ROUGHNESS)
 	if road:
 		var vu: Array[Vector4] = []; var col: Array[Color] = []

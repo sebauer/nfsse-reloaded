@@ -1094,6 +1094,25 @@ What it does:
   - The distant landscape's grass is the same class mean (`ModernMaterial.class_mean`) and the same macro patches
     and factors (it had its own dry patches, pulled to a pale straw), so the land beyond the track's edge goes on in
     the track's colours.
+- **Rock without repeats** (2026-12-18, owner's feedback: "looks like a 2000s video game maker" on the big cliff
+  faces, segments 1348, 1372, 1450). The cliff set (`marble_cliff_03`, 8 m per repeat, a coarse turned copy taking
+  over with distance) showed the same joints and slabs every 8 m along a 100 m face. Two sets.json fields of the
+  rock class, layer A only:
+  - `stochastic` (`#define STOCH_A`, `proj()`): a slow noise over the set's uv (`STOCH_F` 0.15 per repeat) runs through
+    `STOCH_N` 5 offsets of the picture; each area reads its own offset, and where two areas meet both are read and
+    blended over a narrow band (`STOCH_W` 0.08) whose edge follows the darker picture (`STOCH_H` 0.5: the seam runs
+    along joints and cracks, the picture stays sharp). Offsets only, no turning: the bedding stays level. Tried
+    first: the wide blend of Quilez's variant (0.2 ... 0.8, 8 offsets, `STOCH_F` 0.3), which averaged most pixels of
+    two pictures: blurred, a patchwork of small blocks.
+  - `streaks` (0.8): weathering bands down a face: noise stretched along the fall line (19 / 13 m across, 55 ... 70 m
+    down, plus a slow patch of some 150 m), read along the face as x + z and x - z, so a face of any heading varies;
+    the darker bands slightly warmer (× 0.78 / 0.74 / 0.70 at full), the lighter × 1.12 / 1.1 / 1.08. Differences of
+    two noise reads, so they are centred whatever the noise's mean (one read minus 0.5 made almost the whole face
+    lighter).
+  - The second rock set (Poly Haven / ambientCG) was not needed: the repeat is gone with the one set.
+  - Cost: 11 texture reads per projection instead of 5 on rock only. `--perf=base` at 5120 x 1440 (another Godot
+    running beside): segment 12 7.41 ms both; standing at segment 1450 (the cliff fills 40 % of the picture) GPU
+    4.73 / 4.76 -> 4.87 / 4.90 ms (+0.14 ms).
 - **Road shoulder** (2026-12-18, the hi-fi round; table entry `"shoulder"`, `#define SHOULDER`). The review found the
   shoulder a wide, flat, bright beige band (sandy_gravel, as bright as the sky) that competed with the road and gave no
   speed sensation (the classic's dark cobble shoulder did). Now:
