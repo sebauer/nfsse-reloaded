@@ -97,7 +97,8 @@ uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
 uniform vec3 a_mul = vec3(1.0);     // look variant: x the colour of layer A's class (modern/<T>.json "look" "tints")
 uniform vec3 b_mul = vec3(1.0);     // ... of layer B's
-uniform vec3 unify = vec3(1.0);     // layer A: x the colour, from the game texture's own mean to its class' (sets.json "unify")
+uniform vec4 unify = vec4(0.0);    // layer A (sets.json "unify", _unify): rgb = the colour its texture's mean goes to, a = share of the texels' own hue kept (0 = off)
+uniform vec3 unify_m = vec3(1.0);  // ... the texture's own mean (linear)
 uniform float normal_k = 1.6;
 uniform float macro_k = 0.14;
 uniform float streaks = 0.0;        // layer A (sets.json "streaks"; the rock): darker and lighter bands running down a face
@@ -204,7 +205,7 @@ void fragment() {
 #endif
 	vec3 mean = a_mean;
 	float mk = macro_patch(noise_tex, world_p.xz, macro_m);
-	vec3 cmul = a_mul * unify * mix(macro_lush[0], macro_dry[0], mk);
+	vec3 cmul = a_mul * mix(macro_lush[0], macro_dry[0], mk);
 	float pmin = photo_min.x;
 	float tint_l = tint_ab.x;
 	vec4 g = texture(albedo_tex, UV) * albedo_col;                 // the game's texel: mask and tint
@@ -246,7 +247,12 @@ void fragment() {
 	float fine = clamp(dot(l.c, vec3(0.2126, 0.7152, 0.0722)) / max(dot(mean, vec3(0.2126, 0.7152, 0.0722)), 1e-3), 0.4, 1.8);
 	oc *= 1.0 + detail_k * (fine - 1.0);
 	float ph = max(photo, pmin * min(photo / max(photo_full, 1e-3), 1.0));
-	vec3 col = mix(oc, pc, ph) * cmul;
+	vec3 col = mix(oc, pc, ph);
+	if (unify.a > 0.0) {
+		float ul = dot(col, vec3(0.2126, 0.7152, 0.0722)) / max(dot(unify_m, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+		col = mix(max(unify.rgb * ul + unify.a * (col - unify_m * ul), vec3(0.0)), col, wb_out);
+	}
+	col *= cmul;
 	if (streaks > 0.0) {
 		// weathering down a cliff: noise stretched along the fall line, read along the face (x + z and x - z, so a face
 		// of any heading varies), and a slow brightness patch over some 40 m; darker bands a little warmer
@@ -419,6 +425,7 @@ var _look_opt: OptionButton
 var _sets := {}                       # modern/sets.json
 var _tex := {}                        # path -> Texture2D
 var _noise: ImageTexture
+const UNIFY_HUE := 0.5            # unify: share of the game texels' own hue (around their texture's mean) that stays
 var _class_mean := {}                 # ground class -> mean colour of its game textures on the current track (_unify)
 
 func _init() -> void:
@@ -585,8 +592,8 @@ func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMateri
 ## One colour per ground class (sets.json "unify" > 0; the grass): the game paints a hillside with several textures of
 ## its own colour each (green grass, olive, the golden-dry crackle of the hilltops), and each strip of the track has one
 ## of them, so a hillside showed hard lines where the strips meet. Each such material's colour is scaled from its
-## texture's own mean towards the mean of its class (by area), "unify" of the way: the texture's pattern stays, its
-## colour is the class' (the world-space macro patches, MACRO_CODE, vary it over the hillside, across the strips).
+## texture's own mean towards the mean of its class (by area), "unify" of the way (unify_map): the texture's pattern
+## stays, its colour is the class' (the world-space macro patches, MACRO_CODE, vary it over the hillside, across the strips).
 ## The distant landscape takes the same mean (class_mean). Materials with a fixed colour (table "color") are left out.
 func _unify(table: Dictionary, area: Dictionary) -> void:
 	_class_mean = {}
@@ -594,7 +601,7 @@ func _unify(table: Dictionary, area: Dictionary) -> void:
 	var sums := {}
 	for mm: ShaderMaterial in area:
 		var c := str((table.get(mm.resource_name, {}) as Dictionary).get("class", ""))
-		mm.set_shader_parameter("unify", Vector3.ONE)
+		mm.set_shader_parameter("unify", Vector4.ZERO)
 		if float((cls.get(c, {}) as Dictionary).get("unify", 0.0)) <= 0.0 or (table[mm.resource_name] as Dictionary).has("color"): continue
 		var tm := tex_mean(mm)
 		if tm == Vector3.ZERO: continue
@@ -608,7 +615,19 @@ func _unify(table: Dictionary, area: Dictionary) -> void:
 		var tm := tex_mean(mm); var k := float((cls[c] as Dictionary).get("unify", 0.0))
 		if tm == Vector3.ZERO: continue
 		var cm: Vector3 = _class_mean[c]
-		mm.set_shader_parameter("unify", Vector3.ONE.lerp(Vector3(cm.x / maxf(tm.x, 1e-3), cm.y / maxf(tm.y, 1e-3), cm.z / maxf(tm.z, 1e-3)), k))
+		var t := tm + (cm - tm) * k
+		mm.set_shader_parameter("unify", Vector4(t.x, t.y, t.z, lerpf(1.0, UNIFY_HUE, k)))
+		mm.set_shader_parameter("unify_m", tm)
+
+## The colour map of _unify (shader and grass blades alike), linear rgb: a texel of relative brightness l (its
+## luminance / the mean's) becomes `u.rgb` x l + u.a x (its own colour - `m` x l): the class colour at the texel's
+## brightness, plus u.a of how far its hue differs from its texture's mean. Neither a factor per channel (a bright
+## green texture scaled to gold took its blue x 4 and turned its yellow flowers orange) nor an offset (dark texels got
+## the full hue shift: orange-red blades).
+static func unify_apply(c: Vector3, u: Vector4, m: Vector3) -> Vector3:
+	var lw := Vector3(0.2126, 0.7152, 0.0722)
+	var l := c.dot(lw) / maxf(m.dot(lw), 1e-4)
+	return (Vector3(u.x, u.y, u.z) * l + (c - m * l) * u.w).maxf(0.0)
 
 ## The mean colour (linear rgb, x albedo_col) of a modern material's game texture; zero without pixels. Kept on it.
 static func tex_mean(mm: ShaderMaterial) -> Vector3:

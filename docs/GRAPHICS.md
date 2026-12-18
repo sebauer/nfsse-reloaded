@@ -1086,11 +1086,16 @@ What it does:
   strips met the colour jumped. Now:
   - `7/C000` is `grass` (it lies nowhere near the sea). Sand is for beaches only; `verify/modern_surfaces.gd` checks
     that every `sand` material of the table reaches down to within 3 m of the sea level.
-  - `unify` (sets.json, per class; grass 1): every material of the class is scaled from its game texture's own mean
-    colour to the class' mean on the track (by area; `ModernMaterial._unify`, uniform `unify`, layer A only), so the
-    texture's pattern stays but the colour is one; the hillside's variation is the world-space macro patches
-    (golden-dry / green), which run across the strips. The grass blades on those strips get the same factor
-    (`ModernGrass`). A table entry with a fixed `color` is left out. 0 = each texture its own colour, as before.
+  - `unify` (sets.json, per class; grass 1): every material of the class has its game texture's mean colour taken
+    to the class' mean on the track (by area; `ModernMaterial._unify`, uniforms `unify` / `unify_m`, layer A only):
+    a texel becomes the class colour at its own relative brightness, plus `UNIFY_HUE` 0.5 of how far its hue differs
+    from its texture's mean (`unify_apply`). So the texture's pattern stays but the colour is one; the hillside's
+    variation is the world-space macro patches (golden-dry / green), which run across the strips. The grass blades
+    on those strips get the same map (`ModernGrass`). A table entry with a fixed `color` is left out. 0 = each
+    texture its own colour, as before. Tried first: a factor per channel (the promenade's bright green texture went
+    × 2.4 / 1.2 / 3.8 to gold, its yellow flowers turned orange) and a brightness factor plus a hue offset (dark
+    texels got the whole shift: orange-red blades). The promenade's lawns (`6/A000`, `9/A000`, bright green in the
+    game) are golden now as well.
   - The distant landscape's grass is the same class mean (`ModernMaterial.class_mean`) and the same macro patches
     and factors (it had its own dry patches, pulled to a pale straw), so the land beyond the track's edge goes on in
     the track's colours.
