@@ -1121,6 +1121,12 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
   records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
 - [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
   until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
+- [ ] Car material maps in a higher resolution (the owner, 2026-12-18): `materials/<CAR>.json` holds one class per
+  game texel (e.g. 81 x 36 for DVIPER `bott`), so paint / trim / glass / chrome borders are texel-sized steps and the
+  paint looks blotchy under the modern light (sky reflections, sun highlight). Make the class maps finer than the
+  game textures (e.g. 4x, with smooth borders: upsampled masks, edge-aware against the upscaled car textures, or
+  hand-drawn regions as vectors) and feed paint roughness / clearcoat from them; check every car, keep the old
+  maps' look as the baseline.
 
 ## Verification debt
 
