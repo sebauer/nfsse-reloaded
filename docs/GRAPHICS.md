@@ -1551,7 +1551,7 @@ game's stands inland):
 
 | variant | sky | light | film curve | what it is |
 |---|---|---|---|---|
-| `pch` (default) | `drakensberg_solitary_mountain_puresky`, clear, × 2.2, gamma 1.45 | sun 34°, warm, 1.40; ambient 0.28, bluish | AgX, white 4, exposure × 1.1 | clear afternoon: deep blue sky, long shadows, the sun's glitter path on the sea |
+| `pch` (default) | `kloofendal_48d_partly_cloudy_puresky` (cumulus), × 1.0, saturation 1.1, gamma 1.25; hero sky: the blue deepened to ultramarine upwards, the HDRI's sun capped, a sun drawn at the scene's (below) | sun 34°, warm, 1.40; ambient 0.28, bluish | AgX, white 4, exposure × 1.1 | clear afternoon with cumulus: deep blue sky, long shadows, the sun's glitter path on the sea |
 | `pch_photo` | as `pch`, saturation 0.92, gamma 1.3 | sun 1.36, ambient 0.31, less blue; light from the ground; haze × 2 | AgX, white 5, contrast 1.1, exposure × 1.08 | `pch` pulled towards a photograph (2026-12-18, below) |
 | `photo` | as `pch`, × 2.1, saturation 0.88, gamma 1.22 | sun 1.28, warmer; ambient 0.34, near neutral; more light from the ground; haze × 2.3, bluish | AgX, white 8, contrast 1.0, exposure × 1.12 | a photographic grade of its own: soft curve, muted olive greens, a paler sky, lifted blacks |
 | `noon` | `qwantani_noon_puresky`, clear, × 2.8, saturation 1.35, gamma 1.25 | sun 50° (the game's elevation), near white, 1.04; ambient 0.24 | ACES, white 6, exposure × 0.95 | clear midday: harder, cooler, the sea dark blue without a glitter path (the sun stands too high for one) |
@@ -1562,7 +1562,7 @@ An entry's parts (all optional; what is left out stays as without a variant):
 
 | part | fields | goes to |
 |---|---|---|
-| `sky` | `hdri`, `exposure`, `knee`; `sat` (saturation around the luminance), `tint` [r, g, b], `gamma` (> 1: the blue deeper, the bright horizon stays) | laid over the track's "sky"; `ModernMaterial.apply_sky`, `sky_grade`. The sea's far fade and the distant landscape's haze read the same graded picture (`SKY_PARAMS`), the haze colour is the graded horizon |
+| `sky` | `hdri`, `exposure`, `knee`; `sat` (saturation around the luminance), `tint` [r, g, b], `gamma` (> 1: the blue deeper, the bright horizon stays); hero sky: `zenith` [r, g, b], `zenith_el` [deg, deg], `sun_cap` [cap, deg, deg], `sun_disk` [strength, radius deg, halo] (below) | laid over the track's "sky"; `ModernMaterial.apply_sky`, `sky_grade`. The sea's far fade and the distant landscape's haze read the same graded picture (`SKY_PARAMS`), the haze colour is the graded horizon |
 | `light` | any field of `SceneLight.LIGHT_SCENE` (LIGHTING.md 1.7): `ambient`, `sun` (× 0.4 / 0.8), `contrast`, `haze`, `glare`, `horizon_fog` ...; colours as [r, g, b] (`sun_color`, `ambient_color`, `haze_color`); `sun_elev`, `sun_heading` in degrees; `fog_zone_k` (× the density of the track's fog zones) | laid over the track's entry: `SceneLight.look_scene`, read by `light_scene()`. Set the sun's elevation to the HDRI's (`sets.json` "skies" `sun_elev`): the sky is only turned, not tilted |
 | `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift`, `shadow_sat`, `green_sat` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
 | `post` | `ssil` (× Godot's screen-space indirect light, 0 = off), `ssil_radius` (m, default 6) | `PostFx.look_post`, Look "Modern" only |
@@ -1629,8 +1629,28 @@ is unchanged) answer each point with a part of the variant, so every one can be 
 Cost: the water shader reads up to ten more textures per pixel with all of them on (noise, the mask); nothing else is
 added (no pass, no light, no mesh). Not measured.
 
-Open: the sky around the sun is the HDRI's own bright aureole, so looking into the sun (CL1 `pch` around segment
-1370) half the sky is pale; the sun's heading is one per track, so parts of the road are always backlit; the game's
+#### Hero sky (2026-12-18, `pch`)
+
+The art-direction review (CL1, 2026-12-18) found the cloudless pale-cyan sky (hue 209°) the biggest gap to both the
+classic look (ultramarine 228° with cumulus) and current racing games. `pch` now uses the cumulus HDRI
+`kloofendal_48d_partly_cloudy_puresky` (Poly Haven, CC0; it was the `clouds` variant's), graded in the sky shader
+(`ModernMaterial.SKY_SHADER`; all of it neutral by default, so other variants are unchanged):
+
+- `zenith` [r, g, b] (`pch` 0.9, 0.62, 1.0): × the blue sky from `zenith_el.x` to `.y` degrees up (3 ... 35°). Only
+  the blue: a pixel counts by its blueness ((b - r) / b, from 0.2 to 0.55), so the clouds stay white (a global tint
+  turned them lavender). Lowering green is the hue shift: the bluest sky pixels at CL1's start measure 222° (sat
+  0.81, value 0.63) against 209° (0.62, 0.89) before and 229° (0.67, 0.71) in the classic look. Nothing of it reaches
+  below `zenith_el.x`, so the sea's and the landscape's horizon taps (`SKY_PARAMS`, same picture) still match.
+- `sun_cap` [cap, full within deg, none from deg] (`pch` 0.9, 8, 35): the HDRI's own sun and aureole are capped (a
+  brightness above `cap` keeps 15 % of the excess). The HDRI's sun stands at the picture's elevation (48°), not the
+  scene's (34°), and its aureole whitened half the sky when driving towards it.
+- `sun_disk` [strength, radius, halo] (`pch` 6, 0.55°, 0.25): a sun drawn at the scene sun's own direction
+  (`sun_world`, set by `update_sun`), with a small halo; so the visible sun, the shadows and the sea's glitter agree.
+
+Looking into the sun (segments 1450, 1750, look-back at 70) the sky is now blue with clouds around a small bright
+sun. The haze colour is still the HDRI's horizon ([0.38, 0.42, 0.50] linear, graded).
+
+Open: the sun's heading is one per track, so parts of the road are always backlit; the game's
 textures set the hue of grass and sand (the tints only shift them); cars and props are lit by the fixed ambient
 colour, not by the sky.
 

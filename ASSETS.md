@@ -197,8 +197,8 @@ maps (their shader reads nothing else).
 | `assets/modern/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
 | `assets/modern/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
 | `assets/modern/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_modern_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
-| `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
-| `assets/modern/sky/drakensberg_solitary_mountain_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 33°; CL1's look variant `pch`) | https://polyhaven.com/a/drakensberg_solitary_mountain_puresky | Dimitrios Savva, Jarod Guest | CC0 | 4.1 MB |
+| `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI, cumulus, sun at 48°; CL1's look variant `pch`, graded in the sky shader) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
+| `assets/modern/sky/drakensberg_solitary_mountain_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 33°; CL1's look variants `pch_photo` and `photo`) | https://polyhaven.com/a/drakensberg_solitary_mountain_puresky | Dimitrios Savva, Jarod Guest | CC0 | 4.1 MB |
 | `assets/modern/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
 
 The ground sets were replaced 2026-12-18 for the Pacific coast look (before: Poly Haven asphalt_04, gravelly_sand,

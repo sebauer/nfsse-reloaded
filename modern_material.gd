@@ -289,13 +289,35 @@ uniform float gamma = 1.0;           // ... and its contrast: > 1 deepens the bl
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+// hero sky (a look variant's sky "zenith", "sun_cap", "sun_disk"; all neutral by default). Nothing of it reaches
+// below `zenith_el.x` degrees, so the sea's and the landscape's horizon taps (SKY_PARAMS) still match the sky there.
+uniform vec3 zenith = vec3(1.0);                 // x the blue (not the clouds) from zenith_el.x to .y degrees up
+uniform vec2 zenith_el = vec2(2.0, 30.0);
+uniform vec3 hdri_sun = vec3(0.0, 1.0, 0.0);     // world direction of the HDRI's own sun (update_sun)
+uniform vec3 sun_cap = vec3(9.0, 6.0, 40.0);     // the brightness cap around it: cap, full within .y deg, none from .z deg
+uniform vec3 sun_world = vec3(0.0, 1.0, 0.0);    // towards the scene's sun (update_sun)
+uniform vec3 sun_disk = vec3(0.0, 0.6, 0.0);     // drawn sun at sun_world: strength, radius deg, halo strength
 void sky() {
 	vec2 uv = vec2(atan(EYEDIR.x, -EYEDIR.z) / TAU + 0.5 + yaw, acos(clamp(EYEDIR.y, -1.0, 1.0)) / PI);
 	vec3 c = pow(max(grade * textureLod(pano, uv, 0.0).rgb, vec3(0.0)) * exposure, vec3(gamma));
+	float el = degrees(asin(clamp(EYEDIR.y, -1.0, 1.0)));
+	// the HDRI's own sun and aureole: brightness capped around it (its sun stands where the picture had it, not at
+	// the scene's elevation; a sun is drawn at the scene's own below)
+	float ah = degrees(acos(clamp(dot(EYEDIR, hdri_sun), -1.0, 1.0)));
+	float cap = mix(sun_cap.x, 1.0e4, smoothstep(sun_cap.y, sun_cap.z, ah));
+	float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+	if (lum > cap) c *= (cap + (lum - cap) * 0.15) / lum;
+	// deeper blue towards the zenith: the blue sky only (blueness = how much more blue than red), the clouds stay white
+	float blue = smoothstep(0.2, 0.55, (c.b - c.r) / max(c.b, 1e-4));
+	c *= mix(vec3(1.0), zenith, blue * smoothstep(zenith_el.x, zenith_el.y, el));
+	if (sun_disk.x > 0.0) {
+		float as = degrees(acos(clamp(dot(EYEDIR, sun_world), -1.0, 1.0)));
+		c += vec3(1.0, 0.97, 0.9) * (sun_disk.x * (1.0 - smoothstep(sun_disk.y * 0.8, sun_disk.y, as))
+			+ sun_disk.z * exp(-as / 3.0) + sun_disk.z * 0.25 * exp(-as / 12.0));
+	}
 	float m = max(c.r, max(c.g, c.b));
 	if (m > knee) c *= (knee + (1.0 - knee) * (1.0 - exp(-(m - knee) / (1.0 - knee)))) / m;
 	if (fog_amount > 0.0) {
-		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
 		c = mix(c, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
 	COLOR = c;
@@ -329,6 +351,7 @@ var mats: Array[ShaderMaterial] = []  # the current track's modern materials
 var kept: PackedStringArray = []      # mapped materials that kept the game's texture (emissive, alpha), for the checks
 var sky: Sky                          # the HDRI sky (built on first use)
 var sky_sun_az := 0.0                 # the HDRI's own sun azimuth (rad, from -z towards +x)
+var sky_sun_el := 0.8                 # ... and its elevation (rad; sets.json "sun_elev")
 var scene_light: SceneLight           # for update_sun
 var look_var := ""                    # --lookvar=<name> / the panel's "Look variant" ("" = the track's default)
 var look_name := ""                   # the look variant in use on the current track ("" = none)
@@ -630,7 +653,12 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 	m.set_shader_parameter("pano", pano); m.set_shader_parameter("exposure", ex); m.set_shader_parameter("knee", knee)
 	var gamma := float(e.get("gamma", 1.0))
 	m.set_shader_parameter("grade", grade); m.set_shader_parameter("gamma", gamma)
+	var z: Array = e.get("zenith", [1.0, 1.0, 1.0]); var ze: Array = e.get("zenith_el", [2.0, 30.0])
+	m.set_shader_parameter("zenith", Vector3(z[0], z[1], z[2])); m.set_shader_parameter("zenith_el", Vector2(ze[0], ze[1]))
+	var sc: Array = e.get("sun_cap", [1.0e4, 6.0, 40.0]); var sd: Array = e.get("sun_disk", [0.0, 0.6, 0.0])
+	m.set_shader_parameter("sun_cap", Vector3(sc[0], sc[1], sc[2])); m.set_shader_parameter("sun_disk", Vector3(sd[0], sd[1], sd[2]))
 	sky_sun_az = (float(info.get("sun_u", 0.5)) - 0.5) * TAU
+	sky_sun_el = deg_to_rad(float(info.get("sun_elev", 45.0)))
 	var hz: Array = info.get("horizon", [0.4, 0.43, 0.5])        # linear rgb of the HDRI just above its horizon
 	if look_now.is_empty():      # as before the look variants
 		sl.haze_auto_color = Color(minf(hz[0] * ex, 1.0), minf(hz[1] * ex, 1.0), minf(hz[2] * ex, 1.0)).linear_to_srgb()
@@ -648,8 +676,13 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 ## Also called when the panel's sun sliders move (SceneLight.coat_sun_changed).
 func update_sun() -> void:
 	if sky == null or scene_light == null or scene_light.sun == null or scene_light.env == null or scene_light.env.sky != sky: return
-	var s := scene_light.sun.global_transform.basis.z      # towards the sun
-	(sky.sky_material as ShaderMaterial).set_shader_parameter("yaw", (sky_sun_az - atan2(s.x, -s.z)) / TAU)
+	var s := scene_light.sun.global_transform.basis.z.normalized()      # towards the sun
+	var sm := sky.sky_material as ShaderMaterial
+	var az := atan2(s.x, -s.z)
+	sm.set_shader_parameter("yaw", (sky_sun_az - az) / TAU)
+	sm.set_shader_parameter("sun_world", s)
+	# the HDRI's own sun after the turn: the scene sun's heading, the picture's elevation
+	sm.set_shader_parameter("hdri_sun", Vector3(sin(az) * cos(sky_sun_el), sin(sky_sun_el), -cos(az) * cos(sky_sun_el)))
 
 ## Game panel, section "Scenery & rendering" (Reloaded only): "Modern look (experimental)" check box, default off,
 ## --modern. `reload` loads the current track again (the materials and the sky are set while a track loads). Below it
