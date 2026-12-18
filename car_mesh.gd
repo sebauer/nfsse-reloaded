@@ -328,11 +328,14 @@ const CAR_FILL := 1.5
 const FILL_SHAPE := Vector2(0.7, -0.3)
 const FILL_SUN := 0.4
 ## Paint value floor (Reloaded 2026-12-18): the paint texels' colour (linear) is lifted to a soft minimum of its
-## largest channel, m' = sqrt(m² + PAINT_FLOOR²), the hue kept (× m' / m): the black Diablo (0.006) becomes a dark
-## grey (0.021) and the Viper's darkest painted shading (0.017) loses about a third of its depth, while every paint
-## brighter than about 0.06 is unchanged. Paint class only, both looks, also in tunnels and at night (it is the
+## largest channel, m' = sqrt(m² + PAINT_FLOOR²), the hue kept (× m' / m): at 0.02 the black Diablo (0.006) became a
+## dark grey (0.021), at 0.01 (below) 0.012. Paint class only, both looks, also in tunnels and at night (it is the
 ## paint's colour, not a light).
-const PAINT_FLOOR := 0.02
+## Dark paint fix (2026-12-18, the owner: a black Diablo 10 ... 20 m ahead read as a uniform silver-grey "mirror blob"):
+## 0.02 lifted the Diablo's and the Corvette's whole side (median 0.009) to about 0.022 and flattened the painted
+## shading (0.005 ... 0.03) into 0.02 ... 0.036; 0.01 keeps a black body black (0.009 -> 0.013) with its shading,
+## and every paint above about 0.04 changes by less than 3 %.
+const PAINT_FLOOR := 0.01
 ## Horizon in the coat (Reloaded 2026-12-18, the Forza / GT paint signature; panel "Horizon in coat", horizon_gain,
 ## --horizon=<k>, 0 ... 2, default HORIZON_GAIN): towards grazing angles the coat mirrors more than "Sky in coat"'s
 ## Fresnel gives (the sides got darker towards grazing, not brighter): weight horizon_gain × (1 - N·V) ^ HORIZON_POW
@@ -346,10 +349,17 @@ const PAINT_FLOOR := 0.02
 ## exists only where the reflection straddles the horizon (doors, sills, pillars, bumper sides); roof, boot lid and
 ## bonnet seen from the chase cam are grazing too, but mirror only sky there, so the term turned them into a mirror
 ## of the horizon picture's clouds (AL1 seg 20, 2026-12-18). Up-facing panels keep "Sky in coat"'s tuning.
-const HORIZON_GAIN := 0.6
-const HORIZON_POW := 2.0
+## Dark paint fix (2026-12-18): on near-black paints the term was the "mirror blob". Its ground part (GROUND_ALBEDO
+## 0.12, a lit road grey) was a flat grey added on every side and rear face that looks down into the road,
+## on top of the probe, which already mirrors the real road there, and the weight (1 - N·V) ^ 2 was broad enough to
+## reach face-on panels (0.15 at N·V 0.5). Now the ground part is only a dark hint (GROUND_ALBEDO 0.03; the probe
+## shows the road) and the weight is sharper, closer to Schlick's ^ 5 (HORIZON_POW 4, HORIZON_GAIN 0.9: 0.37 at N·V
+## 0.2, was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), so the band sits on the grazing edges and follows the shape. Bright
+## paints hardly change (their diffuse hides the term).
+const HORIZON_GAIN := 0.9
+const HORIZON_POW := 4.0
 const HORIZON_UP := Vector2(0.3, 0.65)
-const GROUND_ALBEDO := 0.12
+const GROUND_ALBEDO := 0.03
 ## Wheels (TYRE_LIT_SHADER, see there).
 ## Tyre fix (2026-12-18, after the owner's review of the paint round: light grey, plastic-like tyres as bright as
 ## the asphalt, a whitish sidewall sheen, pale rims): the rubber is near-black (RUBBER_ALBEDO: its linear luminance
@@ -683,10 +693,10 @@ uniform vec4 cls_e[6];          // the art-directed values on Godot's path (× b
 uniform float boost_w = 0.0;                         // weight of the art-directed boosts (0 in dark scenes / tunnels)
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (× boost_w)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
-uniform float paint_floor = 0.02;                    // PAINT_FLOOR
-uniform vec3 graze = vec3(0.0, 2.0, 1.0);            // HORIZON_GAIN × boost_w, HORIZON_POW, sky_level()
+uniform float paint_floor = 0.01;                    // PAINT_FLOOR
+uniform vec3 graze = vec3(0.0, 4.0, 1.0);            // HORIZON_GAIN × boost_w, HORIZON_POW, sky_level()
 uniform vec2 graze_up = vec2(0.3, 0.65);             // HORIZON_UP
-uniform vec3 ground_col = vec3(0.12);                // GROUND_ALBEDO × the scene's light (linear)
+uniform vec3 ground_col = vec3(0.03);                // GROUND_ALBEDO × the scene's light (linear)
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;

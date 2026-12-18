@@ -2119,15 +2119,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   ambient (colour × energy, `CarMesh.sky.amb` from `SceneLight.car_sun`) once more on side and down-facing faces
   (`FILL_SHAPE`: none above a normal y of 0.7, full below -0.3) that the sun does not light (`FILL_SUN`: faded out
   by N·L 0 ... 0.4), as emission on the albedo; and the paint value floor (`PAINT_FLOOR`
-  0.02): a paint texel's largest channel (linear) m becomes √(m² + 0.02²), the hue kept, so the black Diablo is a dark
+  0.02, 0.01 since "Dark paints" below): a paint texel's largest channel (linear) m becomes √(m² + 0.02²), the hue kept, so the black Diablo is a dark
   grey and every paint above about 0.06 is unchanged. The fill (and every later art-directed term of this round) is ×
   `boost_w` = `CarMesh.boost_weight()`: 0 in "dark" scenes, daylight ^ `COAT_BOOST_FADE_POW` in tunnels, so night
   scenes and tunnels keep the old look; the floor is the paint's colour and applies everywhere. Both looks.
-- Horizon in coat (2026-12-18, the Forza / GT paint signature; "Horizon in coat", `HORIZON_GAIN` 0.6,
+- Horizon in coat (2026-12-18, the Forza / GT paint signature; "Horizon in coat", `HORIZON_GAIN` 0.6 (0.9 since "Dark paints" below),
   `--horizon=<k>`, 0 ... 2): towards grazing angles the coat mirrors more than "Sky in coat"'s Fresnel gives (the
-  sides got darker towards grazing): weight `HORIZON_GAIN` × (1 − N·V) ^ `HORIZON_POW` (2; 0 head-on, so the bonnet
+  sides got darker towards grazing): weight `HORIZON_GAIN` × (1 − N·V) ^ `HORIZON_POW` (2, 4 since "Dark paints"; 0 head-on, so the bonnet
   and roof seen from above keep "Sky in coat"'s tuning), above the horizon line the same shaped sky as "Sky in coat"
-  (× `sky_level`, × the coat limit), below it the ground: `GROUND_ALBEDO` (0.12) × (the sun's luminance × the sine of
+  (× `sky_level`, × the coat limit), below it the ground: `GROUND_ALBEDO` (0.12, 0.03 since "Dark paints") × (the sun's luminance × the sine of
   its elevation + the ambient), a grey road lit like the scene; the line between them is `SKY_EDGE` (crisp). So a
   bright band runs along the upper doors and sills and the lower doors show the road; the grass hill the probe
   mirrors at grazing angles (an olive band on pillars and the rear window that read as yellow trim) is no longer the
@@ -2137,6 +2137,24 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   line exists only where the reflection straddles the horizon; roof, boot lid and bonnet seen from the chase cam are
   grazing too but mirror only sky, so the term made them a mirror of the horizon picture's clouds (and washed CY1's
   boot cyan). Up-facing panels are back to "Sky in coat" alone, as calibrated before the term.
+- Dark paints (2026-12-18, the owner: a black Diablo 10 ... 20 m ahead on CL1 modern, seg 1300, read as a uniform
+  silver-grey "mirror blob", no dark paint and no form). Found with flag-only shots (inspection camera at 12 ... 15 m,
+  each term switched off alone, the linear difference × 8): the coat on Godot's path (probe and sky) varies with the
+  shape (sky on the roof, the sunlit hill on the deck, road on the sides); "Horizon in coat" was a flat grey over the
+  whole rear face and every side face, because those faces mirror the road and the term added its ground colour
+  (`GROUND_ALBEDO` 0.12 × the scene's light) on top of the probe, which already shows the real road there, with a weight
+  (1 − N·V)² broad enough to reach face-on panels (0.15 at N·V 0.5); and the paint value floor 0.02 lifted the Diablo's
+  and the Corvette's sides (median 0.009 linear) to about 0.022 and flattened their painted shading (0.005 ... 0.03)
+  into 0.02 ... 0.036. Car fill light, "Sky in coat" and the flakes add little there. Fix: `GROUND_ALBEDO` 0.03 (a dark
+  hint only; the probe shows the road), `HORIZON_POW` 4 with `HORIZON_GAIN` 0.9 (closer to Schlick's ^ 5: 0.37 at N·V 0.2,
+  was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), `PAINT_FLOOR` 0.01 (0.009 -> 0.013; paints above about 0.04 change
+  by less than 3 %). The black and dark green bodies are dark again with their shading, the reflections sit on the
+  grazing faces (sky on roof and deck, the road on the sides) and glass and body separate. Unchanged by eye: DVIPER bonnet
+  (mean difference 0.9 / 255), DVIPER side and chase, F512TR; classic AL1 the rear a little darker. What stays: where the
+  probe mirrors bright scenery at grazing angles (CL1 seg 1300: the sunlit yellow hill on the Diablo's rear deck from
+  the chase cam) that panel reads in the scenery's colour; that is the probe's real reflection (Schlick at N·V about
+  0.3: 20 % of the hill), not a separate term. Shots `workspaces/modern-stabilize/shots/dark_before_*` /
+  `dark_after_*`, `dark_compare.png`.
 - Sun glint, two lobes (2026-12-18): the single 0.06 rad lobe was a blown-out white disc as large as a headlight. Now
   a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
   bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle
