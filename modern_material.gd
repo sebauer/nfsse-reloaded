@@ -61,21 +61,11 @@ float macro_patch(sampler2D nt, vec2 xz, float m) {
 	return smoothstep(0.36, 0.64, texture(nt, xz / m).r * 0.68 + texture(nt, xz / (m * 0.31) + vec2(0.53, 0.11)).r * 0.32);
 }
 """
-## Light thrown back by the sunlit ground (a look variant's "bounce": the global uniform bounce_light, linear rgb;
-## zero = none): what faces down or sideways gets it, what faces up none. `n` = the world normal. No light, no
-## pass: added as emission x the surface's own colour, so shadowed cliffs, walls and the undersides of crowns are
-## not lit by the blue sky alone. It does not know tunnels or the time of day: for daylight variants.
-const BOUNCE_CODE := """
-global uniform vec3 bounce_light;
-vec3 bounce(vec3 albedo, vec3 n, float ao) {
-	return albedo * bounce_light * (ao * clamp(0.55 - 0.45 * n.y, 0.0, 1.0));
-}
-"""
 const SHADER := """
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 %s
-""" + BOUNCE_CODE + """
+
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;   // the game's texture
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
@@ -268,7 +258,6 @@ void fragment() {
 	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - ph) * grad);
 	vec3 n = normalize(nb + l.n * bend);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	EMISSION = bounce(col, n, l.ao);
 }
 %s
 """
@@ -424,8 +413,6 @@ static func light_code() -> String:
 ##   "tone"   the film curve (PostFx.tone: mapper, white, agx_contrast, exposure);
 ##   "ocean"  the sea's knobs (ModernOcean.KNOBS);
 ##   "tints"  {class: [r, g, b]}: x the colour of that material class (the terrain, the grass blades, the far land).
-##   "post"   PostFx.look_post: "ssil" (screen-space indirect light), "ssil_radius";
-##   "bounce" [r, g, b]: light thrown back by the sunlit ground (BOUNCE_CODE; the global uniform bounce_light);
 ##   "crown"  the plants' crowns (ModernProps._set_fades: near, dist, shade, clump, rim).
 ## Only with the look on and the standard textures (the variants T / R keep their own light). main.gd calls this
 ## before SceneLight.start_track (the sun's direction is the variant's from the start).
@@ -440,9 +427,7 @@ func begin_track(track: String, variant: String, post: PostFx) -> void:
 	SceneLight.look_scene = {}
 	var sc := scene_fields(track, look_now)
 	if not sc.is_empty(): SceneLight.look_scene[track] = sc
-	if post != null: post.tone = look_now.get("tone", {}); post.look_post = look_now.get("post", {})
-	var bl: Array = look_now.get("bounce", [])
-	RenderingServer.global_shader_parameter_set("bounce_light", Vector3(bl[0], bl[1], bl[2]) if bl.size() >= 3 else Vector3.ZERO)
+	if post != null: post.tone = look_now.get("tone", {})
 	_fill_look_options(vs, str(lk.get("default", "")), variant == "")
 
 ## A look variant's "light" and "grade" as fields of SceneLight.LIGHT_SCENE (see begin_track).

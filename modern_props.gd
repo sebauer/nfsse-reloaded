@@ -162,7 +162,7 @@ const PLANT_SHADER := """
 shader_type spatial;
 render_mode %s%s;
 global uniform float temporal_dither;
-""" + ALPHA_MIP + CROWN_CODE + ModernMaterial.BOUNCE_CODE + """
+""" + ALPHA_MIP + CROWN_CODE + """
 uniform sampler2D albedo_tex : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
@@ -211,7 +211,6 @@ void fragment() {
 		ALBEDO *= crown_occ(model_p);
 		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(model_p));
 	}
-	if (ortho < 0.5) EMISSION = bounce(ALBEDO, (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz, AO);
 }
 """
 ## The far stand-in of a plant model with a view atlas (modern/sets.json "octa"; baked by tools/bake_impostors.gd +
@@ -244,7 +243,7 @@ shader_type spatial;
 render_mode cull_disabled, world_vertex_coords%s;
 global uniform float temporal_dither;
 global uniform float card_bias;
-""" + ALPHA_MIP + CROWN_CODE + ModernMaterial.BOUNCE_CODE + """
+""" + ALPHA_MIP + CROWN_CODE + """
 uniform sampler2D tex_a : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D tex_n : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D tex_m : filter_linear_mipmap, repeat_disable;
@@ -351,7 +350,6 @@ void fragment() {
 		vec3 pm = centre + rel + normalize(eye - rel) * h;        // the surface's place in the model (as the model's crown_occ)
 		ALBEDO *= mix(1.0, crown_occ(pm), leaf);
 		BACKLIGHT *= mix(1.0 - 0.6 * crown_shade.x, 1.0 + crown_rim, crown_shell(pm));
-		EMISSION = bounce(ALBEDO, m0 * nm.x + m1 * nm.y + m2 * nm.z, 1.0);
 	}
 }
 """

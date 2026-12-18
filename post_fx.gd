@@ -98,12 +98,12 @@ const EXP_K_MAX := 2.0
 ## brightness, contrast, saturation (Godot's adjustments, after the tonemapper) and a per-channel curve
 ## out = lift + in × (gain - lift) (a GradientTexture1D as the colour correction): gain tints the highlights, lift the
 ## shadows. The whole frame including the painted sky. × the panel's "Colour grade" (0 = neutral, 1 = as listed).
-## "shadow_sat", "green_sat" (2026-12-18, the photographic look variants): the saturation of the darkest tones (x; 1
-## at SHADOW_SAT_TO of the display range and above) and of the yellows and greens (hue 50 ... 150 degrees, soft
-## edges). With either below or above 1 the curve and both go into one 3D lookup table instead of the 1D curve.
+## "green_sat", "green_hue" (2026-12-18, the modern look's postcard grade): the saturation (x) of the yellows and
+## greens (hue 50 ... 150 degrees, soft edges) and a hue shift of the greens (degrees, negative = towards gold; full
+## from 75 to 140 degrees, none below 50 and above 165). With either set the curve and both go into one 3D lookup
+## table instead of the 1D curve.
 const GRADE_NEUTRAL := {"brightness": 1.0, "contrast": 1.0, "saturation": 1.0,
-	"gain": Color(1, 1, 1), "lift": Color(0, 0, 0), "shadow_sat": 1.0, "green_sat": 1.0}
-const SHADOW_SAT_TO := 0.4
+	"gain": Color(1, 1, 1), "lift": Color(0, 0, 0), "green_sat": 1.0, "green_hue": 0.0}
 const LUT_N := 24
 const GRADE_K_MAX := 2.0
 
@@ -243,10 +243,6 @@ var look_labels: Array[Label] = []
 ## "Modern" only: "mapper" (TONE_MAPPERS, default agx), "white" and "agx_contrast" (instead of the panel's "Film curve
 ## white" / "Film curve contrast"; white is also the other mappers' white point), "exposure" (x "Look exposure").
 var tone := {}
-## A look variant's "post" (ModernMaterial.begin_track): "ssil" (x Godot's screen-space indirect light: sunlit
-## surfaces light what is near them, 0 / none = off), "ssil_radius" (m, default SSIL_RADIUS).
-var look_post := {}
-const SSIL_RADIUS := 6.0
 var _lut: ImageTexture3D
 var _lut_key := ""
 const TONE_MAPPERS := {"agx": Environment.TONE_MAPPER_AGX, "aces": Environment.TONE_MAPPER_ACES,
@@ -550,7 +546,7 @@ func apply_grade() -> void:
 	if look == 1:   # Modern: the base grade under the track's (products: exact for pivot-based contrast / saturation)
 		env.adjustment_contrast = g.contrast * look_contrast
 		env.adjustment_saturation = g.saturation * look_saturation
-	if not is_equal_approx(g.shadow_sat, 1.0) or not is_equal_approx(g.green_sat, 1.0):
+	if not is_equal_approx(g.green_sat, 1.0) or not is_zero_approx(g.green_hue):
 		env.adjustment_color_correction = _grade_lut(g)
 	elif g.gain == GRADE_NEUTRAL.gain and g.lift == GRADE_NEUTRAL.lift:
 		env.adjustment_color_correction = null
@@ -563,10 +559,10 @@ func apply_grade() -> void:
 		grade_label.text = "Colour grade × %.2f (%s)" % [grade_k, "track's" if ls.has("grade") else "track neutral"]
 	sync_mirror()
 
-## The grade's curve (lift, gain) with "shadow_sat" and "green_sat" as a 3D lookup table (LUT_N per side; kept
+## The grade's curve (lift, gain) with "green_sat" and "green_hue" as a 3D lookup table (LUT_N per side; kept
 ## while the values stay the same).
 func _grade_lut(g: Dictionary) -> ImageTexture3D:
-	var key := str([g.lift, g.gain, g.shadow_sat, g.green_sat])
+	var key := str([g.lift, g.gain, g.green_sat, g.green_hue])
 	if key == _lut_key and _lut != null: return _lut
 	var n := LUT_N
 	var lift: Color = g.lift; var gain: Color = g.gain
@@ -578,7 +574,6 @@ func _grade_lut(g: Dictionary) -> ImageTexture3D:
 				var c := Vector3(lift.r + r / float(n - 1) * (gain.r - lift.r), lift.g + gi / float(n - 1) * (gain.g - lift.g),
 					lift.b + b / float(n - 1) * (gain.b - lift.b))
 				var l := c.dot(Vector3(0.2126, 0.7152, 0.0722))
-				var k := lerpf(float(g.shadow_sat), 1.0, smoothstep(0.0, SHADOW_SAT_TO, l))
 				var mx := maxf(c.x, maxf(c.y, c.z)); var mn := minf(c.x, minf(c.y, c.z))
 				if mx - mn > 1e-5:
 					var h := 0.0
@@ -586,8 +581,13 @@ func _grade_lut(g: Dictionary) -> ImageTexture3D:
 					elif mx == c.y: h = (c.z - c.x) / (mx - mn) + 2.0
 					else: h = (c.x - c.y) / (mx - mn) + 4.0
 					h *= 60.0
-					k *= lerpf(1.0, float(g.green_sat), smoothstep(35.0, 60.0, h) * (1.0 - smoothstep(140.0, 170.0, h)))
-				c = Vector3(l, l, l).lerp(c, k)
+					var gh := float(g.green_hue) * smoothstep(50.0, 75.0, h) * (1.0 - smoothstep(140.0, 165.0, h))
+					if gh != 0.0:      # turn the hue, keeping value (max) and saturation
+						var cc := Color(c.x, c.y, c.z); var hh := fposmod(h + gh, 360.0) / 360.0
+						cc = Color.from_hsv(hh, cc.s, cc.v); c = Vector3(cc.r, cc.g, cc.b)
+						l = c.dot(Vector3(0.2126, 0.7152, 0.0722))
+					var k := lerpf(1.0, float(g.green_sat), smoothstep(35.0, 60.0, h) * (1.0 - smoothstep(140.0, 170.0, h)))
+					c = Vector3(l, l, l).lerp(c, k)
 				var i := (gi * n + r) * 3
 				px[i] = c.x; px[i + 1] = c.y; px[i + 2] = c.z
 		imgs.append(Image.create_from_data(n, n, false, Image.FORMAT_RGBF, px.to_byte_array()))
@@ -652,8 +652,6 @@ func apply_look() -> void:
 	env.tonemap_white = float(tone.get("white", 1.0)) if m else 1.0
 	env.tonemap_exposure = exposure * look_base_exposure()
 	env.glow_hdr_threshold = SceneLight.GLOW_HDR_THRESHOLD * look_base_exposure()
-	var il := float(look_post.get("ssil", 0.0)) if m else 0.0
-	env.ssil_enabled = il > 0.0; env.ssil_intensity = il; env.ssil_radius = float(look_post.get("ssil_radius", SSIL_RADIUS))
 	vignette.strength = vignette_k if m else 0.0
 	vignette.enabled = vignette.strength > 0.0
 	_update_look_labels()
