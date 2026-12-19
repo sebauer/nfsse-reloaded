@@ -59,7 +59,7 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls: arrows (W / S / D are no driving keys), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
-`F1` = game settings panel (car, track and its texture variant; under them "Configure Race…" (popup: Time trial, Duel against one AI opponent or Single race against 7: track, variant, laps (circuits: 1 ... 16, default 2), your car, opponent car, strength 0.6 ... 1 and the "Rubber band" checkbox (default on; docs/AI_DRIVER.md "Rubber band"); "Start race" turns the race simulation on and restarts with the countdown; the HUD shows the race position "n/N" and on circuits "LAP x/y", and after the player's finish a results table opens (place, car, time, gap, best lap; Enter / Escape close it)) and "Cancel Race" (enabled only during a race: back to free driving, opponent removed); below them collapsible sections, all folded at startup (click a title to open; each stays open or closed while the program runs): "Opponent / rubber band" (live sliders for the opponent's strength and the rubber band's knobs, "Reset to defaults", "Clear AI cache" (see "Loading"); docs/AI_DRIVER.md "Rubber band"), "Driving & input" (gamepad rumble strength, gearbox, ABS, traction control, steering options, the game's rally and NITRO cheats), "Camera & views" (camera, pan, look back), "Sound", "HUD & debug" (HUD scale, virtual road, AI lines), "Sun, shadows & exposure", "Lights, glow & post" (track and car lights, light glow, bloom, haze, look, ambient occlusion, colour grade), "Scenery & rendering" (animated props, sea, horizon mirror, render scale, anti-aliasing), "Car look" (car materials, reflections, coat, paint roughness); open at startup, right edge below the game HUD's bar), `F2` = physics
+`F1` = game settings panel (car, track and its texture variant; under them "Configure Race…" (popup: Time trial, Duel against one AI opponent or Single race against 7: track, variant, laps (circuits: 1 ... 16, default 2), your car, opponent car, strength 0.6 ... 1 and the "Rubber band" checkbox (default on; docs/AI_DRIVER.md "Rubber band"); "Start race" turns the race simulation on and restarts with the countdown; the HUD shows the race position "n/N" and on circuits "LAP x/y", and after the player's finish a results table opens (place, car, time, gap, best lap; Enter / Escape close it)) and "Cancel Race" (enabled only during a race: back to free driving, opponent removed); below them nine tabs (see "Game panel" below), each a page of collapsible groups (the tab's first group open, the others folded; tab and groups keep their state while the program runs); open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
 line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `F4` = Reloaded's debug track map
@@ -68,7 +68,36 @@ the tachometer, open roads as a tall strip, circuits as a compact square, start 
 the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
 white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
 key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), `I` = inspection camera (below), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn, Start = pause). `P` = the game's pause (gamepad: Start): everything stands (every car, the race clock and countdown, particles, skid marks, animated props and lights) and every sound goes silent; the game's box "PAUSED" over the frozen picture; the panels, `C`, `F3`, `F4`, `F8` and `M` keep working, the driving keys do nothing; not during a load or over the results table, a load or a new race ends it.
-Gamepad rumble (Reloaded only, rumble.gd; panel "Driving & input" slider "Gamepad rumble" 0 ... 1.5, default 1, 0 = off,
+Game panel (`F1`, main.gd `_panel_tabs` / `_group`; Reloaded labels in yellow; tooltips explain each row and name its
+command line option). Tabs and their groups ("Advanced: ..." = developer / tuning rows, dimmer title, folded at
+startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `verify/panel_rows.gd` lists every row):
+- **Driving**: "Gearbox & aids" (automatic gearbox, ABS, traction control), "Steering & gamepad" (keyboard steering × 2,
+  fix steering overflow, gamepad rumble), "Opponents" (opponent strength, status), "Cheats" (rally mode, NITRO),
+  "Advanced: rubber band" (the rubber band's knobs, "Reset to defaults", "Clear AI cache"; docs/AI_DRIVER.md "Rubber band").
+- **Camera**: "Camera & views" (camera, look back with B, classic crash camera, camera pan).
+- **Sound**: "Volume" (effects volume, sound view), "Mixer" (one slider per bus group, "Reset mixer"), "Tunnel" (smooth
+  tunnel sound and its fade, tunnel reverb and its wet level), "Cabin" (cabin damping), "Advanced: cabin room & stereo"
+  (cabin room, its width, stereo width, rear shading); docs/SOUND.md section 2.
+- **HUD & Debug**: "HUD" (HUD scale), "Debug views" (virtual road, AI lines).
+- **Graphics**: "Quality & performance" (anti-aliasing, SMAA, FSR 2 sharpening, render scale, ambient occlusion),
+  "Scenery & effects" (animated props, particle effects, lighthouse beam, sea), "Advanced: horizon" (horizon mirror).
+- **Lighting**: "Sun & brightness" (sun elevation and heading, brightness, ambient), "Shadows" (soft shadows, shadow
+  distance, sun angle, shadow contrast, low-sun shadow), "Haze & fog" (haze, volumetric fog, sun shafts), "Track lights
+  & glow" (track lights, strength, distance, car shadows from lights, light glow, far glow), "Road surface" (road gloss,
+  road reflection steps and reach), "Car lights" (headlights mode, strength, glare, beam in fog, range, tail and brake
+  light glow), "Cockpit" (cockpit light, its range, lamp light), "Advanced: light tuning" (light shadow threshold and
+  opacity, headlights on / off delay, beams under a roof, headlights on cars); docs/LIGHTING.md table 2.8.
+- **Post FX**: "Look & exposure" (look Classic / Modern, vignette, eye adaptation, bloom, colour grade), "Speed blur"
+  (strength, from, full at), "Sun glare" (strength, size, lens ghosts), "Advanced: grading & blur tuning" (the Modern
+  look's film curve white / contrast, look exposure, base contrast / saturation; the speed blur's near range, far share,
+  clear centre, edge softness, samples).
+- **Car**: "Car look" (car materials, reflect scenery, reflections), "Advanced: paint & reflections" (coat, paint
+  roughness, coat reflection, sky in coat, coat limit, sun glint, metallic flakes, horizon in coat, car fill light, lamp
+  reflections).
+- **Reimagined**: "Reimagined track" (the switch, `--modern`; upscaled textures, original ↔ photo, look variant),
+  "Nature & landscape" (grass density, plant detail distance, plant shadows, smooth terrain, distant landscape);
+  docs/GRAPHICS.md "Modern look".
+Gamepad rumble (Reloaded only, rumble.gd; panel Driving → "Steering & gamepad", slider "Gamepad rumble" 0 ... 1.5, default 1, 0 = off,
 a global factor on both motors, clamped to full strength; `--rumble=<k>`, `--norumble` = 0): hits kick the strong motor
 with an instant attack and an exponential decay, each kind with its own shape: a hard wall hit hard and short (with a
 sharp edge on the weak motor), a car-to-car impulse duller and longer (resting contacts stay quiet), a roadside object
@@ -123,7 +152,7 @@ game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7, on the 
 docs/AI_DRIVER.md "Full field"), `--opponents=<CAR>,<CAR>,...` (the same with these 2 ... 7 cars in this order; one car
 = `--opponent=`), `--strength=`, `--norubber` and `--nodefend` apply to every opponent, `--laps=<n>` (circuits: laps of
 a race, 1 ... 16, default 2; as the race setup's "Laps"; free driving has no lap limit; docs/PORT_STATUS.md "Laps and the
-finish on circuits"), `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel "HUD & debug" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
+finish on circuits"), `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel HUD & Debug → "Debug views" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
 0.88), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3
 debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots; modes Time trial, Duel, Single race),
 `--loadsteps` (loads in steps also headless, as in a window; see "Loading" below), `--shotload=<n>` (with `--shot=<png>`:
@@ -169,7 +198,7 @@ The AI's calibration, racing lines and profiles are kept on disk (docs/AI_DRIVER
 `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/cache/ai`): the same race again, also after a
 restart, loads in about 1 s (AL1 full field). Any change of the AI or car physics code starts a new cache folder by
 itself. `--noaicache` turns it off (nothing read or written), `--aicache=<dir>` uses another folder; the panel's
-"Opponent / rubber band" section has a "Clear AI cache" button (deletes the files and the in-memory caches; a full
+Driving → "Advanced: rubber band" group has a "Clear AI cache" button (deletes the files and the in-memory caches; a full
 field for all 17 tracks takes about 4 MB).
 
 ## Back to a PBS file

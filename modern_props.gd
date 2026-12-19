@@ -1349,7 +1349,7 @@ func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -
 	var sl := HSlider.new(); sl.min_value = 0.5; sl.max_value = LOD_K_MAX; sl.step = 0.25; sl.value = lod_k
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = "Modern look: how far from the camera trees, bushes and rocks are 3D models (beyond: a picture of the model).\n1 = default (tree 80 m, palm 120 m, bush 50 m). Lower it on a weaker graphics card. Reloads the track when released."
+	sl.tooltip_text = "Reimagined: how far from the camera trees, bushes and rocks are 3D models (beyond: a picture of the model).\n1 = default (tree 80 m, palm 120 m, bush 50 m). Lower it on a weaker graphics card. Reloads the track when released."
 	l.tooltip_text = sl.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	sl.value_changed.connect(func(v: float) -> void: l.text = "Plant detail distance × %.2f" % v)
 	sl.drag_ended.connect(func(changed: bool) -> void:
@@ -1357,10 +1357,10 @@ func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -
 		lod_k = sl.value
 		if modern.enabled: reload.call())
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
-	var cb := CheckBox.new(); cb.text = "Plant shadows from the models (modern look)"; cb.focus_mode = Control.FOCUS_NONE
-	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var cb := CheckBox.new(); cb.text = "Plant shadows from the models"; cb.focus_mode = Control.FOCUS_NONE
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = shadows_full
-	cb.tooltip_text = "Modern look: near plants cast their shadow with every leaf (slower: a tree is drawn into every shadow split).\nOff: with the plant's picture, as far plants do. Reloads the track."
+	cb.tooltip_text = "Reimagined: near plants cast their shadow with every leaf (slower: a tree is drawn into every shadow split).\nOff: with the plant's picture, as far plants do. Reloads the track."
 	cb.toggled.connect(func(on: bool) -> void:
 		shadows_full = on
 		if modern.enabled: reload.call())

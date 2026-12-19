@@ -538,7 +538,7 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	elif _probe_due: probe_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if _probe_due: _probe_frames += 1
 
-## Game panel, section "Lights, glow & post" (Reloaded only): "Cockpit light" (light_strength 0 ... 1, default 1,
+## Game panel, Lighting → "Cockpit" (Reloaded only): "Cockpit light" (light_strength 0 ... 1, default 1,
 ## --cockpitlight=<k>; 0 = the dashboard exactly as the game draws it), "Cockpit light range" (range_k 0 ... 1,
 ## default COCKPIT_RANGE, --cockpitrange=<k>: share of the measured swing) and "Cockpit lamp light" (lamp_k 0 ...
 ## COCKPIT_LAMP_MAX, default 1, --cockpitlamps=<k>: × the measured lamp light). --cockpitprobe=<n>: the probe renders

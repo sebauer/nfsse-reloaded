@@ -1501,18 +1501,43 @@ func _build_ui() -> void:
 	cancel_race_btn.disabled = not race_on
 	_scan_tracks()
 	_scan_variants("")
-	# everything below the race controls in collapsible sections (FoldableContainer), all folded at startup; the panel
-	# is built once, so each section's open / closed state lasts while the program runs
-	var sec_opp := _section(box, "Opponent / rubber band")
-	var sec_drive := _section(box, "Driving & input")
-	var sec_cam := _section(box, "Camera & views")
-	var sec_snd := _section(box, "Sound")
-	var sec_hud := _section(box, "HUD & debug")
-	var sec_light := _section(box, "Sun, shadows & exposure")
-	var sec_lamps := _section(box, "Lights, glow & post")
-	var sec_scene := _section(box, "Scenery & rendering")
-	var sec_look := _section(box, "Car look")
-	_add_rubber_controls(sec_opp)
+	# below the race controls: one page per tab (PANEL_TABS, _panel_tabs), each with collapsible groups (_group: the
+	# tab's first group open, the rest and the "Advanced: ..." tuning groups folded at startup); the panel is built
+	# once, so the tab and each group's state last while the program runs
+	_panel_tabs(box)
+	var g_aids := _group("Driving", "Gearbox & aids")
+	var g_steer := _group("Driving", "Steering & gamepad")
+	var g_opp := _group("Driving", "Opponents")
+	var g_cheat := _group("Driving", "Cheats")
+	var g_rb := _group("Driving", "Advanced: rubber band", true)
+	var g_cam := _group("Camera", "Camera & views")
+	var g_vol := _group("Sound", "Volume")
+	var g_mix := _group("Sound", "Mixer")
+	var g_tun := _group("Sound", "Tunnel")
+	var g_cab := _group("Sound", "Cabin")
+	var g_snd_adv := _group("Sound", "Advanced: cabin room & stereo", true)
+	var g_hud := _group("HUD & Debug", "HUD")
+	var g_dbg := _group("HUD & Debug", "Debug views")
+	var g_quality := _group("Graphics", "Quality & performance")
+	var g_scenery := _group("Graphics", "Scenery & effects")
+	var g_gfx_adv := _group("Graphics", "Advanced: horizon", true)
+	var g_sun := _group("Lighting", "Sun & brightness")
+	var g_shadow := _group("Lighting", "Shadows")
+	var g_fog := _group("Lighting", "Haze & fog")
+	var g_lamps := _group("Lighting", "Track lights & glow")
+	var g_road := _group("Lighting", "Road surface")
+	var g_car_l := _group("Lighting", "Car lights")
+	var g_cockpit := _group("Lighting", "Cockpit")
+	var g_light_adv := _group("Lighting", "Advanced: light tuning", true)
+	var g_look := _group("Post FX", "Look & exposure")
+	var g_blur := _group("Post FX", "Speed blur")
+	var g_glare := _group("Post FX", "Sun glare")
+	var g_post_adv := _group("Post FX", "Advanced: grading & blur tuning", true)
+	var g_car := _group("Car", "Car look")
+	var g_paint := _group("Car", "Advanced: paint & reflections", true)
+	var g_re := _group("Reimagined", "Reimagined track")
+	var g_nature := _group("Reimagined", "Nature & landscape")
+	_add_rubber_controls(g_opp, g_rb)
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
 	cam_select.add_item("Reloaded camera (old)")
@@ -1520,70 +1545,82 @@ func _build_ui() -> void:
 	cam_select.item_selected.connect(func(i: int) -> void:
 		cam_mode = i
 		if i < GAME_CAMS.size(): crash_cam.choose(car, road, i))   # Reloaded: the next mode, at once unless the timer runs
-	sec_cam.add_child(cam_select)
+	cam_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cam_select.tooltip_text = "The view (C cycles the game's four)"
+	var cam_label := Label.new(); cam_label.text = "Camera"; cam_label.add_theme_font_size_override("font_size", 13)
+	cam_label.tooltip_text = cam_select.tooltip_text; cam_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var cam_row := HBoxContainer.new(); g_cam.add_child(cam_row); cam_row.add_child(cam_label); cam_row.add_child(cam_select)
 	# camera pan (Reloaded): orbits the chase views around the car
 	var pan_label := Label.new(); pan_label.add_theme_font_size_override("font_size", 13)
 	pan_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	sec_cam.add_child(pan_label)
 	pan_slider = HSlider.new(); pan_slider.min_value = -180; pan_slider.max_value = 180; pan_slider.step = 1
 	pan_slider.focus_mode = Control.FOCUS_NONE
+	pan_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL; pan_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pan_slider.tooltip_text = "Orbits the chase views around the car (0 = the game's camera). --pan=<deg>"
+	pan_label.tooltip_text = pan_slider.tooltip_text; pan_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	pan_slider.value_changed.connect(func(v: float):
 		cam_pan = deg_to_rad(v)
-		pan_label.text = "Camera pan: %+d° (chase views; 0 = game camera)" % int(v))
-	sec_cam.add_child(pan_slider); pan_label.text = "Camera pan: +0° (chase views; 0 = game camera)"
+		pan_label.text = "Camera pan %+d°" % int(v))
+	var pan_row := HBoxContainer.new(); pan_row.add_child(pan_label); pan_row.add_child(pan_slider)
+	pan_label.text = "Camera pan +0°"
 	# Reloaded only: look back while B is held (LOOK_BACK_TIME; --nolookback = off)
 	# Reloaded only: gamepad rumble strength (rumble.gd strength; --rumble=<k>, --norumble = 0 = off)
 	var rum_label := Label.new(); rum_label.add_theme_font_size_override("font_size", 13)
 	rum_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	sec_drive.add_child(rum_label)
 	var rum := HSlider.new(); rum.min_value = 0.0; rum.max_value = 1.5; rum.step = 0.05
 	rum.focus_mode = Control.FOCUS_NONE
+	rum.size_flags_horizontal = Control.SIZE_EXPAND_FILL; rum.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rum.tooltip_text = "Strength of the gamepad's rumble (1 = default, 0 = off). --rumble=<k>, --norumble"
+	rum_label.tooltip_text = rum.tooltip_text; rum_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	rum.value_changed.connect(func(v: float) -> void:
 		rumble.strength = v
 		if v <= 0.0: rumble.stop()
-		rum_label.text = "Gamepad rumble: %.2f (0 = off, 1 = default)" % v if v > 0.0 else "Gamepad rumble: off")
-	sec_drive.add_child(rum)
+		rum_label.text = "Gamepad rumble × %.2f" % v if v > 0.0 else "Gamepad rumble off")
+	var rum_row := HBoxContainer.new(); rum_row.add_child(rum_label); rum_row.add_child(rum)
 	var rum_k := 1.0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--rumble="): rum_k = clampf(float(a.substr(9)), 0.0, 1.5)
 		if a == "--norumble": rum_k = 0.0
 	rum.value = rum_k; rumble.strength = rum_k
 	rum.value_changed.emit(rum_k)   # the label also when the value stays at the slider's start
-	var look := CheckBox.new(); look.text = "Look back with B (chase: turn; cockpit/in-car: rear bumper cam)"
+	var look := CheckBox.new(); look.text = "Look back with B"
+	look.tooltip_text = "While B is held: the chase views turn round, cockpit and in-car show the rear bumper camera. --nolookback"
 	look.focus_mode = Control.FOCUS_NONE
 	look_back_on = not "--nolookback" in OS.get_cmdline_user_args(); look.button_pressed = look_back_on
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		look.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	look.toggled.connect(func(on: bool) -> void: look_back_on = on)
-	sec_cam.add_child(look)
+	g_cam.add_child(look)
 	# Reloaded option: the game's camera logic around a crash (crash_camera.gd `classic`; --classiccam = on)
 	var classic := CheckBox.new()
-	classic.text = "Classic camera (game: spins and wrong way also switch to the road camera, 2 s hold)"
+	classic.text = "Classic crash camera"
+	classic.tooltip_text = "The game's camera logic around a crash: spins and driving the wrong way also switch to the road camera\n(2 s hold). --classiccam"
 	classic.focus_mode = Control.FOCUS_NONE
 	crash_cam.classic = "--classiccam" in OS.get_cmdline_user_args(); classic.button_pressed = crash_cam.classic
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		classic.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	classic.toggled.connect(func(on: bool) -> void: crash_cam.classic = on)
-	sec_cam.add_child(classic)
+	g_cam.add_child(classic)
+	g_cam.add_child(pan_row)
 	var lines := CheckBox.new(); lines.text = "Show virtual road (centre, verges, walls)"
 	lines.focus_mode = Control.FOCUS_NONE
 	lines.toggled.connect(func(on):
 		show_road = on
 		if road_lines: road_lines.visible = on)
-	sec_hud.add_child(lines)
+	g_dbg.add_child(lines)
 	# the opponents' racing line (green) and the path the driver steers to (ai_lines.gd; --ailines)
 	var ail := CheckBox.new(); ail.text = "Show AI lines (racing line, planned path)"
 	ail.focus_mode = Control.FOCUS_NONE; ail.button_pressed = ai_lines.visible
 	ail.tooltip_text = "Green: the racing line. Path ahead: cyan on the line, orange passing, yellow alongside (leaving room),\nmagenta merging back"
 	ail.toggled.connect(func(on: bool) -> void:
 		ai_lines.visible = on; ai_plan_label.visible = on; ai_legend.visible = on)
-	sec_hud.add_child(ail)
+	g_dbg.add_child(ail)
 	# what the opponent does now, in its path's colour (AiLines.kind_text; shown with the AI lines)
 	ai_plan_label.visible = ai_lines.visible
 	# the colours' legend, small, bottom left of the screen, only with the lines
 	var ail_layer := CanvasLayer.new(); add_child(ail_layer)
 	ai_legend = AiLines.legend(); ai_legend.visible = ai_lines.visible; ail_layer.add_child(ai_legend)
-	sec_hud.add_child(ai_plan_label)
+	g_dbg.add_child(ai_plan_label)
 	# the drive log's marker key Q: a short confirmation at the top centre (drivelog_mark)
 	mark_label.visible = false; mark_label.add_theme_font_size_override("font_size", 20)
 	mark_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -1596,12 +1633,13 @@ func _build_ui() -> void:
 	animated_props = not "--staticprops" in OS.get_cmdline_user_args()
 	anim.button_pressed = animated_props
 	anim.toggled.connect(set_animated_props)
-	sec_scene.add_child(anim)
+	g_scenery.add_child(anim)
 	# Reloaded: tyre smoke, dust / stones on the shoulder, snow grains (particles.gd); --noparticles = off
-	var pfx := CheckBox.new(); pfx.text = "Particle effects (tyre smoke, dust, snow, crash smoke)"; pfx.focus_mode = Control.FOCUS_NONE
+	var pfx := CheckBox.new(); pfx.text = "Particle effects"; pfx.focus_mode = Control.FOCUS_NONE
+	pfx.tooltip_text = "Tyre smoke, dust and stones on the shoulder, snow grains, crash smoke. --noparticles"
 	pfx.button_pressed = fx.enabled
 	pfx.toggled.connect(fx.set_enabled)
-	sec_scene.add_child(pfx)
+	g_scenery.add_child(pfx)
 	# Reloaded: CL3's lighthouse turns two beams (Lighthouse, LIGHT_SCENE "lighthouse"); --nobeam, --beamangle=<deg>
 	var lhb := CheckBox.new(); lhb.text = "Lighthouse beam"; lhb.focus_mode = Control.FOCUS_NONE
 	for a in OS.get_cmdline_user_args():
@@ -1609,56 +1647,68 @@ func _build_ui() -> void:
 		if a.begins_with("--beamangle="): beam_angle_fixed = float(a.substr(12))
 	lhb.button_pressed = beam_on
 	lhb.toggled.connect(set_beam)
-	sec_scene.add_child(lhb)
+	lhb.tooltip_text = "CL3's lighthouse turns two light beams. --nobeam"
+	g_scenery.add_child(lhb)
 	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; the modern look has its own sea); --nosea / --sea; reloads the track
-	var sea := CheckBox.new(); sea.text = "Sea (water to the horizon, CL1 / CL3)"; sea.focus_mode = Control.FOCUS_NONE
+	var sea := CheckBox.new(); sea.text = "Sea to the horizon (CL1, CL3)"; sea.focus_mode = Control.FOCUS_NONE
 	sea.button_pressed = track_water.enabled
 	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
 	sea.toggled.connect(func(on: bool) -> void:
 		track_water.enabled = on
 		run_load(_track_job.bind(track_select.selected)))
-	sec_scene.add_child(sea)
+	g_scenery.add_child(sea)
 
-	var mode := CheckBox.new(); mode.text = "Rally mode (cheat, flag [0x4dd2c])"
+	var mode := CheckBox.new(); mode.text = "Rally mode (cheat)"
+	mode.tooltip_text = "The game's EARALLYE cheat (flag [0x4dd2c]): rally driving"
 	mode.focus_mode = Control.FOCUS_NONE
 	mode.toggled.connect(func(on): car.mode_m = on; car._update_limits(0.0))
-	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (flag [0x4cca0]; N + Shift: 2 s boost)"
+	var nitro := CheckBox.new(); nitro.text = "NITRO cheat (N + Shift)"
+	nitro.tooltip_text = "The game's NITRO cheat (flag [0x4cca0]): N + Shift gives a 2 s boost"
 	nitro.focus_mode = Control.FOCUS_NONE
 	nitro.toggled.connect(func(on: bool) -> void: car.nitro_cheat = on)
-	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (player option +0x3e9; T, shift A / Z)"
+	gearbox_check = CheckBox.new(); gearbox_check.text = "Automatic gearbox (T)"
+	gearbox_check.tooltip_text = "The game's player option +0x3e9; T switches it. Manual: shift up / down with A / Z. --auto"
 	car.set_automatic(false)                      # default: manual gearbox (Sebastian, 2026-12-03); --auto / T / checkbox: automatic
 	gearbox_check.focus_mode = Control.FOCUS_NONE; gearbox_check.button_pressed = car.auto_shift
 	gearbox_check.toggled.connect(func(on: bool) -> void: car.set_automatic(on))
-	sec_drive.add_child(gearbox_check)
+	g_aids.add_child(gearbox_check)
 	# driving aids, player options with the game's defaults (ABS on, traction control off); greyed out for a car
 	# without them (PBS 0x334 / 0x338), as the game's menu shows N/A (_update_aid_checks)
 	abs_check = CheckBox.new(); abs_check.focus_mode = Control.FOCUS_NONE; abs_check.button_pressed = car.abs_option
 	abs_check.toggled.connect(func(on: bool) -> void: car.abs_option = on)
-	sec_drive.add_child(abs_check)
+	abs_check.tooltip_text = "The game's player option (PBS 0x334); greyed out on a car without ABS"
+	g_aids.add_child(abs_check)
 	tc_check = CheckBox.new(); tc_check.focus_mode = Control.FOCUS_NONE; tc_check.button_pressed = car.tc_option
 	tc_check.toggled.connect(func(on: bool) -> void: car.tc_option = on)
-	sec_drive.add_child(tc_check)
+	tc_check.tooltip_text = "The game's player option (PBS 0x338); greyed out on a car without traction control"
+	g_aids.add_child(tc_check)
 	_update_aid_checks()
 	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
 	car.steer_kbd_mult = 1
-	for opt in [["Fix steering overflow (0x40e3c)", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow],
-			["Enhanced: keyboard steering × 2 (steer=2)", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false]]:
+	for opt in [["Keyboard steering × 2", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false,
+				"The keyboard's steering input × 2, as NFS SE Enhanced's steer=2 (the gamepad is always direct)"],
+			["Fix steering overflow", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow,
+				"Fixes the game's steering overflow (EXE 0x40e3c); off = as the game"]]:
 		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
-		cb.toggled.connect(opt[1]); sec_drive.add_child(cb)
-	# the game's cheats change the car's driving too: last in this section
-	sec_drive.add_child(mode); sec_drive.add_child(nitro)
+		cb.tooltip_text = opt[3]; cb.toggled.connect(opt[1]); g_steer.add_child(cb)
+	g_steer.add_child(rum_row)
+	# the game's cheats change the car's driving too: their own group
+	g_cheat.add_child(mode); g_cheat.add_child(nitro)
 
 	# sound: the game's effects volume (0..127, the SFX bus: master of every group below) and which view the sound
 	# logic assumes
 	var vol_label := Label.new(); vol_label.add_theme_font_size_override("font_size", 13)
 	vol_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	sec_snd.add_child(vol_label)
 	var vol := HSlider.new(); vol.min_value = 0; vol.max_value = 127; vol.step = 1
 	vol.focus_mode = Control.FOCUS_NONE
+	vol.size_flags_horizontal = Control.SIZE_EXPAND_FILL; vol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vol.tooltip_text = "The game's effects volume (0 ... 127): the master of every sound group in the mixer"
+	vol_label.tooltip_text = vol.tooltip_text; vol_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	vol.value_changed.connect(func(v: float):
 		SoundBuses.set_master(int(v))
-		vol_label.text = "Sound effects volume: %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
-	sec_snd.add_child(vol); vol.value = 100
+		vol_label.text = "Effects volume %d / 127%s" % [int(v), "  (off)" if int(v) == 0 else ""])
+	var vol_row := HBoxContainer.new(); g_vol.add_child(vol_row); vol_row.add_child(vol_label); vol_row.add_child(vol)
+	vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
 	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
 			"Always outside sound"]:
@@ -1666,18 +1716,23 @@ func _build_ui() -> void:
 	incar.tooltip_text = "Always cockpit sound: shift sound and the closed cabin (muffled world) in every view"
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
-	sec_snd.add_child(incar)
+	incar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var incar_label := Label.new(); incar_label.text = "Sound view"; incar_label.add_theme_font_size_override("font_size", 13)
+	incar_label.tooltip_text = incar.tooltip_text; incar_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var incar_row := HBoxContainer.new(); g_vol.add_child(incar_row); incar_row.add_child(incar_label); incar_row.add_child(incar)
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	sec_hud.add_child(hs_label)
 	hud_scale_slider = HSlider.new(); hud_scale_slider.min_value = GameHud.ELEMENT_SCALE_MIN
 	hud_scale_slider.max_value = GameHud.ELEMENT_SCALE_MAX; hud_scale_slider.step = 0.05
 	hud_scale_slider.focus_mode = Control.FOCUS_NONE
+	hud_scale_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL; hud_scale_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hud_scale_slider.tooltip_text = "Size of the game HUD's tachometer and map (1 = the game's). --hudscale=<k>"
+	hs_label.tooltip_text = hud_scale_slider.tooltip_text; hs_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	hud_scale_slider.value_changed.connect(func(v: float):
-		game_hud.element_scale = v; hs_label.text = "HUD scale: %.2f (tachometer, map; 1 = game)" % v)
-	sec_hud.add_child(hud_scale_slider); hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
-	sec_hud.move_child(lines, -1)       # below the HUD scale
+		game_hud.element_scale = v; hs_label.text = "HUD scale × %.2f" % v)
+	var hs_row := HBoxContainer.new(); g_hud.add_child(hs_row); hs_row.add_child(hs_label); hs_row.add_child(hud_scale_slider)
+	hud_scale_slider.value = GameHud.ELEMENT_SCALE_DEFAULT
 
 	# Reloaded only: fade the tunnel-dependent sounds in and out (sound_logic.gd smooth_tunnel; off = the game)
 	var tun := CheckBox.new(); tun.text = "Smooth tunnel sound"; tun.focus_mode = Control.FOCUS_NONE
@@ -1691,39 +1746,43 @@ func _build_ui() -> void:
 	var fade := HSlider.new(); fade.min_value = 0.05; fade.max_value = 1.0; fade.step = 0.05
 	fade.focus_mode = Control.FOCUS_NONE; fade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fade.size_flags_vertical = Control.SIZE_SHRINK_CENTER; fade.tooltip_text = "Tunnel sound fade time"
-	fade.value = snd.logic.tunnel_fade; fade_label.text = "%.2f s" % fade.value
+	fade.value = snd.logic.tunnel_fade; fade_label.text = "fade %.2f s" % fade.value
 	fade.value_changed.connect(func(v: float) -> void:
 		snd.logic.tunnel_fade = v
-		fade_label.text = "%.2f s" % v)
-	var tun_row := HBoxContainer.new(); sec_snd.add_child(tun_row)
+		fade_label.text = "fade %.2f s" % v)
+	var tun_row := HBoxContainer.new(); g_tun.add_child(tun_row)
 	for w: Control in [tun, fade_label, fade]: tun_row.add_child(w)
-	_add_mixer_controls(sec_snd)
-	# the light groups (Reloaded only), in this order: section "Sun, shadows & exposure": sun shadow, sun, ambient,
-	# brightness, shadow contrast and low-sun shadow (scene_light.gd); section "Lights, glow & post": track lights
-	# (track_lights.gd), car lights (car_lights.gd), cockpit light (cockpit.gd), light glow and far glow
-	# (track_material.gd), bloom and haze (scene_light.gd)
-	scene_light.add_shadow_controls(sec_light)
-	scene_light.add_sun_controls(sec_light)
-	scene_light.add_ambient_control(sec_light)
-	scene_light.add_brightness_control(sec_light)
-	scene_light.add_shadow_contrast_control(sec_light)
-	post.add_exposure_control(sec_light)
-	TrackLights.add_controls(sec_lamps)
-	CarLights.add_controls(sec_lamps)
-	Cockpit.add_controls(sec_lamps)
-	track_mat.add_glow_control(sec_lamps)
-	scene_light.add_post_controls(sec_lamps)
-	post.add_look_controls(sec_lamps)
-	post.add_post_controls(sec_lamps)
-	_add_horizon_mirror_control(sec_scene)
-	modern.add_control(sec_scene, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_grass.add_control(sec_scene, func() -> int: return cam_seg)
-	modern_props.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_smooth.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_horizon.add_control(sec_scene, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	_add_render_scale_control(sec_scene)
-	post.add_aa_controls(sec_scene)
-	_add_car_look_controls(sec_look)
+	_add_mixer_controls(g_tun, g_cab, g_snd_adv, g_mix)
+	# the light rows (Reloaded only), by tab: Lighting: sun, brightness, ambient (scene_light.gd); shadows (sun shadow,
+	# shadow contrast, low-sun shadow); haze and fog (scene_light.gd); track lights, light glow, far glow
+	# (track_lights.gd, track_material.gd); road gloss (track_material.gd); car lights (car_lights.gd); cockpit light
+	# (cockpit.gd); their tuning rows in "Advanced: light tuning". Post FX: look, eye adaptation, bloom, colour grade,
+	# vignette; speed blur; sun glare (post_fx.gd); the grading and blur tuning rows in "Advanced"
+	scene_light.add_sun_controls(g_sun)
+	scene_light.add_brightness_control(g_sun)
+	scene_light.add_ambient_control(g_sun)
+	scene_light.add_shadow_controls(g_shadow)
+	scene_light.add_shadow_contrast_control(g_shadow)
+	TrackLights.add_controls(g_lamps, g_light_adv)
+	track_mat.add_glow_control(g_lamps, g_road)
+	CarLights.add_controls(g_car_l, g_light_adv)
+	Cockpit.add_controls(g_cockpit)
+	post.add_look_controls(g_look, g_post_adv)
+	post.add_exposure_control(g_look)
+	scene_light.add_post_controls(g_look, g_fog)
+	post.add_grade_control(g_look)
+	post.add_speed_blur_controls(g_blur, g_post_adv)
+	post.add_sun_glare_controls(g_glare)
+	post.add_aa_controls(g_quality)
+	_add_render_scale_control(g_quality)
+	post.add_ao_control(g_quality)
+	_add_horizon_mirror_control(g_gfx_adv)
+	modern.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	modern_grass.add_control(g_nature, func() -> int: return cam_seg)
+	modern_props.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	modern_smooth.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	modern_horizon.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	_add_car_look_controls(g_car, g_paint)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(keys)
@@ -1757,9 +1816,12 @@ func _build_ui() -> void:
 	pbox.add_child(drivelog_check)
 	_style_panel(box); _style_panel(pbox)
 
-## The Sound section's mixer (docs/SOUND.md section 2): the tunnel reverb (on / off, wet level) and one slider per bus
-## group (sound_buses.gd: 0..200 % of linear amplitude, 100 % = 0 dB), a Reset button for the groups; all live.
-func _add_mixer_controls(box: VBoxContainer) -> void:
+## The Sound tab's mixer rows (docs/SOUND.md section 2), all live: the tunnel reverb (on / off, wet level) into `tunnel`,
+## the cabin damping into `cabin`, the by-ear tuning rows (cabin room, its width, stereo width, rear shading) into
+## `adv`, one slider per bus group (sound_buses.gd: 0..200 % of linear amplitude, 100 % = 0 dB) and a Reset button for
+## the groups into `mixer`.
+func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxContainer, mixer: VBoxContainer) -> void:
+	var box := tunnel
 	var gold := Color(1, 0.85, 0.3)
 	var rev := CheckBox.new(); rev.text = "Tunnel reverb"; rev.focus_mode = Control.FOCUS_NONE
 	rev.button_pressed = SoundBuses.reverb_on; rev.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1790,11 +1852,12 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 	cab.tooltip_text = "%s\n0 ... 200 %% of the cabin effects (100 %% = as designed, 0 = off; default %d %%); --cabin=<percent>" % [cab_label.tooltip_text, int(SoundBuses.CABIN_DAMPING_DEFAULT)]
 	cab.value_changed.connect(func(v: float) -> void:
 		SoundBuses.set_cabin_damping(v)
-		cab_label.text = "Cabin damping: %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ""])
+		cab_label.text = "Cabin damping %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ""])
 	cab.value = SoundBuses.cabin_damping
 	cab.value_changed.emit(cab.value)
-	var cab_row := HBoxContainer.new(); box.add_child(cab_row)
+	var cab_row := HBoxContainer.new(); cabin.add_child(cab_row)
 	cab_row.add_child(cab_label); cab_row.add_child(cab)
+	box = adv
 	# the cabin's small room (sound_buses.gd, Cabin bus reverb): its wet level (still scaled by the damping up to 100 %
 	# and faded with the stage) and its stereo width; tuning by ear, not part of "Reset mixer"
 	var room_tip := "Reloaded only: the small-room reverb on your own car in the closed cabin (cockpit view)"
@@ -1816,7 +1879,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		var r_name: String = d[0]; var unit: String = d[1]
 		r.value_changed.connect(func(v: float) -> void:
 			setter.call(v)
-			r_label.text = "%s: %s %.2f%s" % [r_name, unit, v, "  (off)" if v <= 0.0 and unit == "wet" else ""])
+			r_label.text = "%s %s %.2f%s" % [r_name, unit, v, "  (off)" if v <= 0.0 and unit == "wet" else ""])
 		r.value = d[5]
 		r.value_changed.emit(r.value)
 		var r_row := HBoxContainer.new(); box.add_child(r_row)
@@ -1834,7 +1897,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 	sw.value_changed.connect(func(v: float) -> void:
 		CarSound.stereo_width = v
 		var lr := CarSound.pan_db(Vector3(-1.0, 0.0, 0.0), v)
-		sw_label.text = "Stereo width: %.2f  (%s)" % [v, "mono" if v <= 0.0 else ("far side off" if v >= 1.0 else "%.0f dB L / R at the side" % (lr.x - lr.y))])
+		sw_label.text = "Stereo width %.2f  (%s)" % [v, "mono" if v <= 0.0 else ("far side off" if v >= 1.0 else "%.0f dB L / R at the side" % (lr.x - lr.y))])
 	sw.value = CarSound.stereo_width
 	sw.value_changed.emit(sw.value)
 	var sw_row := HBoxContainer.new(); box.add_child(sw_row)
@@ -1847,6 +1910,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		rear.add_theme_color_override(k, gold)
 	rear.toggled.connect(func(on: bool) -> void: CarSound.rear_shading = on)
 	box.add_child(rear)
+	box = mixer
 	var sliders: Array[HSlider] = []
 	for g: Array in SoundBuses.GROUPS:
 		var bus: StringName = g[0]
@@ -1859,7 +1923,7 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		sl.tooltip_text = "%s\n0 ... 200 %% of the level (100 %% = as designed, 200 %% = +6 dB, 0 = off; default %d %%); bus \"%s\"" % [g[2], int(g[3]), bus]
 		sl.value_changed.connect(func(v: float) -> void:
 			SoundBuses.set_group(bus, v)
-			label.text = "%s: %d %%%s" % [bus, int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
+			label.text = "%s %d %%%s" % [bus, int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
 		sl.value = SoundBuses.group(bus)
 		sl.value_changed.emit(sl.value)          # the label, also at 100 % (no change signal then)
 		var row := HBoxContainer.new(); box.add_child(row)
@@ -1871,10 +1935,51 @@ func _add_mixer_controls(box: VBoxContainer) -> void:
 		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
 	box.add_child(reset)
 
-## A collapsible section of the game panel (FoldableContainer, folded at startup) titled `title`; returns its box.
-func _section(box: VBoxContainer, title: String) -> VBoxContainer:
-	var fc := FoldableContainer.new(); fc.title = title; fc.folded = true; fc.focus_mode = Control.FOCUS_NONE
-	box.add_child(fc)
+## The game panel's tabs, in this order (one page each; docs/SETUP.md "Game panel").
+const PANEL_TABS := ["Driving", "Camera", "Sound", "HUD & Debug", "Graphics", "Lighting", "Post FX", "Car", "Reimagined"]
+var panel_pages := {}                # tab -> its page (VBoxContainer, meta "panel_tab")
+var panel_tab_buttons := {}          # tab -> its button
+var panel_tab := ""                  # the tab shown
+var _panel_open_all := false         # --paneltab=<tab>: every group of that tab open (screenshots)
+
+## The tab buttons (PANEL_TABS, three per row, one pressed) and below them the pages, one shown at a time (the first, or
+## --paneltab=<tab>: that one with all its groups open). The tab and the groups keep their state while the program runs.
+func _panel_tabs(box: VBoxContainer) -> void:
+	var grid := GridContainer.new(); grid.columns = 3; box.add_child(grid)
+	grid.add_theme_constant_override("h_separation", 2); grid.add_theme_constant_override("v_separation", 2)
+	var bg := ButtonGroup.new()
+	var start: String = PANEL_TABS[0]
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--paneltab="):
+			var want := a.substr(11).to_lower()
+			for t: String in PANEL_TABS:
+				if t.to_lower() == want or t.to_lower().begins_with(want): start = t; _panel_open_all = true; break
+	for t: String in PANEL_TABS:
+		var b := Button.new(); b.text = t; b.toggle_mode = true; b.button_group = bg; b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL; b.clip_text = true; b.set_meta("panel_tab_button", true)
+		b.pressed.connect(_show_panel_tab.bind(t))
+		grid.add_child(b); panel_tab_buttons[t] = b
+		var page := VBoxContainer.new(); page.set_meta("panel_tab", t); page.visible = false
+		box.add_child(page); panel_pages[t] = page
+	box.add_child(HSeparator.new())
+	_show_panel_tab(start)
+
+func _show_panel_tab(t: String) -> void:
+	panel_tab = t
+	for k: String in panel_pages: (panel_pages[k] as Control).visible = k == t
+	(panel_tab_buttons[t] as Button).set_pressed_no_signal(true)
+
+## A collapsible group (FoldableContainer) on the tab's page titled `title`; returns its box. The tab's first group
+## starts open, the others folded; `advanced` (developer / tuning rows): a dimmer title, always folded at startup.
+## --paneltab opens every group of that tab.
+func _group(tab: String, title: String, advanced := false) -> VBoxContainer:
+	var page: VBoxContainer = panel_pages[tab]
+	var fc := FoldableContainer.new(); fc.title = title; fc.focus_mode = Control.FOCUS_NONE
+	fc.folded = page.get_child_count() > 0 or advanced
+	if _panel_open_all and tab == panel_tab: fc.folded = false
+	if advanced:
+		for k in ["font_color", "collapsed_font_color"]: fc.add_theme_color_override(k, Color(0.7, 0.7, 0.7))
+	page.add_child(fc)
 	var v := VBoxContainer.new(); fc.add_child(v)
 	return v
 
@@ -1891,7 +1996,7 @@ var rb_timer: Timer
 var rb_dirty := false              # a profile knob changed since the last rebuild
 var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while there is no opponent (race setup default)
 
-func _add_rubber_controls(box: VBoxContainer) -> void:
+func _add_rubber_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	rb_timer = Timer.new(); rb_timer.one_shot = true; rb_timer.wait_time = RB_REBUILD_PAUSE; add_child(rb_timer)
 	rb_timer.timeout.connect(_rb_rebuild)
 	# [name, label format, min, max, step, rebuild, tooltip]
@@ -1912,8 +2017,10 @@ func _add_rubber_controls(box: VBoxContainer) -> void:
 		lb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 		var sl := HSlider.new(); sl.min_value = k[2]; sl.max_value = k[3]; sl.step = k[4]; sl.focus_mode = Control.FOCUS_NONE
 		sl.tooltip_text = k[6]; lb.tooltip_text = k[6]; lb.mouse_filter = Control.MOUSE_FILTER_PASS
-		box.add_child(lb); box.add_child(sl); rb_sliders[k[0]] = sl
+		var dest := box if k[0] == "strength" else adv     # the opponent's strength; the rubber band's knobs: tuning
+		dest.add_child(lb); dest.add_child(sl); rb_sliders[k[0]] = sl
 		var fmt: String = k[1]; var pct: bool = fmt.contains("%%"); var knob: String = k[0]; var rebuild: bool = k[5]
+		lb.text = fmt % (_rb_get(knob) * 100.0 if pct else _rb_get(knob))   # (a knob at the slider's minimum sends no change)
 		sl.value_changed.connect(func(v: float) -> void:
 			lb.text = fmt % (v * 100.0 if pct else v)
 			_rb_set(knob, v)
@@ -1921,7 +2028,7 @@ func _add_rubber_controls(box: VBoxContainer) -> void:
 		if rebuild:
 			sl.drag_ended.connect(func(_changed: bool) -> void:
 				if rb_dirty: rb_timer.stop(); _rb_rebuild())
-	var row := HBoxContainer.new(); box.add_child(row)
+	var row := HBoxContainer.new(); adv.add_child(row)
 	var reset := Button.new(); reset.text = "Reset to defaults"; reset.focus_mode = Control.FOCUS_NONE
 	reset.tooltip_text = "Strength %.2f and the rubber band's RB_* defaults" % AiDriver.STRENGTH_DEFAULT
 	reset.pressed.connect(func() -> void:
@@ -2047,7 +2154,7 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
 ## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
-func _add_car_look_controls(box: VBoxContainer) -> void:
+func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
 	CarMesh.scenery = not "--noscenery" in args
@@ -2079,7 +2186,8 @@ func _add_car_look_controls(box: VBoxContainer) -> void:
 		CarMesh.reflect_strength = v; rl.text = "Reflections × %.2f" % v; refresh.call()
 	rs.value_changed.connect(set_k); set_k.call(rs.value)
 	var rrow := HBoxContainer.new(); box.add_child(rrow); rrow.add_child(rl); rrow.add_child(rs)
-	# the paint's clear coat and its base roughness, 0 ... 1
+	# the paint's tuning rows (Car tab, "Advanced: paint & reflections"): the clear coat and its base roughness, 0 ... 1, ...
+	box = adv
 	_look_slider(box, "Coat", CarMesh.coat_strength, "Clear coat of the paint (%.2f = default)" % CarMesh.MAT_PARAMS.paint[3],
 			func(v: float) -> void: CarMesh.coat_strength = v; refresh.call())
 	_look_slider(box, "Paint roughness", CarMesh.paint_roughness,
@@ -2192,8 +2300,8 @@ func _on_car_selected(i: int) -> void:
 func _update_aid_checks() -> void:
 	if abs_check == null: return
 	abs_check.disabled = not car.abs_pbs; tc_check.disabled = not car.tc_pbs
-	abs_check.text = "ABS (player option, PBS 0x334)%s" % ("" if car.abs_pbs else ": not on this car")
-	tc_check.text = "Traction control (player option, PBS 0x338)%s" % ("" if car.tc_pbs else ": not on this car")
+	abs_check.text = "ABS%s" % ("" if car.abs_pbs else " (not on this car)")
+	tc_check.text = "Traction control%s" % ("" if car.tc_pbs else " (not on this car)")
 
 func _reload_car() -> void:
 	if car_select.selected >= 0: _on_car_selected(car_select.selected)

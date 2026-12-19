@@ -337,13 +337,18 @@ static reading, not checked by emulation or in the game.
   profile planned for that grip: `cal_grip`) instead of strength 0.95, power on straights +25 % → +8 %; ahead: cap
   −18 % (was −12 %), dead zone 20 m, full at 150 m (was 30 / 250). Behind the AI gains mainly in corners, ahead it
   loses on straights too (`verify/rubber_band.gd` prints the corner / straight split and checks it). Live knobs
-  (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults".
+  (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults" (since
+  2026-12-18: Driving → "Advanced: rubber band").
   `verify/ai_drive.gd --all` (16 tracks × 8 cars, totals).
 - [x] Game panel in collapsible sections (owner, 2026-12-07): below track, car, "Configure Race…" / "Cancel Race"
   everything sits in FoldableContainer sections, all folded at startup, state kept while the program runs: "Opponent /
   rubber band", "Driving & input", "Camera & views", "Sound", "HUD & debug", "Sun, shadows & exposure", "Lights, glow &
   post", "Scenery & rendering", "Car look" (docs/SETUP.md). No control removed, command line options unchanged.
-- [ ] Rubber band: tune the knobs by driving (owner; live in the panel section "Opponent / rubber band", then bake
+- [x] Game panel in tabs (owner, 2026-12-18: "too much and too unsorted"): nine tabs (Driving, Camera, Sound, HUD &
+  Debug, Graphics, Lighting, Post FX, Car, Reimagined), each with named groups, the developer / tuning rows in folded
+  "Advanced: ..." groups; labels without inline explanations (tooltips instead). Every row kept with its default
+  (`verify/panel_rows.gd`, 142 rows before and after); docs/SETUP.md "Game panel".
+- [ ] Rubber band: tune the knobs by driving (owner; live in the panel, Driving → "Advanced: rubber band", then bake
   the values into the RB_* constants). Behind it now comes back more slowly than before (AL1 −192 m after 60 s from
   −300, was −138): raise `rb_grip_behind` / `rb_power_behind` if it never catches up.
 - [x] AI strength above 0.88 (owner wanted about 0.95; 2026-12-07, docs/AI_DRIVER.md "Speed profile", "Understeer",

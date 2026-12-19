@@ -115,10 +115,10 @@ func _compute(mis: Array[MeshInstance3D]) -> Dictionary:
 
 ## Game panel, below the modern look's rows: "Smooth terrain" (default on, --nosmooth); reloads the track.
 func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -> void:
-	var cb := CheckBox.new(); cb.text = "Smooth terrain (modern look)"; cb.focus_mode = Control.FOCUS_NONE
-	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var cb := CheckBox.new(); cb.text = "Smooth terrain"; cb.focus_mode = Control.FOCUS_NONE
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = enabled
-	cb.tooltip_text = "Modern look: smooth shading over the slopes' polygons (normals only, nothing moves);\ncliff breaks, walls and the road's edge stay sharp. Off: the game's facets. Reloads the track."
+	cb.tooltip_text = "Reimagined: smooth shading over the slopes' polygons (normals only, nothing moves);\ncliff breaks, walls and the road's edge stay sharp. Off: the game's facets. Reloads the track."
 	cb.toggled.connect(func(on: bool) -> void:
 		enabled = on
 		if modern.enabled: reload.call())

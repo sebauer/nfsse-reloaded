@@ -861,23 +861,23 @@ func update_sun() -> void:
 	# the HDRI's own sun after the turn: the scene sun's heading, the picture's elevation
 	sm.set_shader_parameter("hdri_sun", Vector3(sin(az) * cos(sky_sun_el), sin(sky_sun_el), -cos(az) * cos(sky_sun_el)))
 
-## Game panel, section "Scenery & rendering" (Reloaded only): "Modern look (experimental)" check box, default off,
+## Game panel, tab "Reimagined" (Reloaded only): "Reimagined track (experimental)" check box, default off,
 ## --modern. `reload` loads the current track again (the materials and the sky are set while a track loads). Below it
 ## "Upscaled textures (if built)" (default on, --noupscale; reloads) and the slider "Original ↔ photo" 0 ... 1
 ## (PHOTO_DEFAULT, --modernmix=<k>), applied at once (set_photo).
 func add_control(box: VBoxContainer, reload: Callable) -> void:
-	var cb := CheckBox.new(); cb.text = "Modern look (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
-	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var cb := CheckBox.new(); cb.text = "Reimagined track (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = enabled
-	cb.tooltip_text = "Road and terrain with photographed PBR materials, painted lines from the shader and an HDRI sky\ninstead of the game's textures and horizon picture. Prototype: only CL1 has a material table (modern/CL1.json).\nReloads the track."
+	cb.tooltip_text = "Road and terrain with photographed PBR materials, painted lines from the shader and an HDRI sky\ninstead of the game's textures and horizon picture. Prototype: only CL1 has a material table (modern/CL1.json).\nReloads the track. --modern"
 	cb.toggled.connect(func(on: bool) -> void:
 		enabled = on
 		reload.call())
 	box.add_child(cb)
 	var ub := CheckBox.new(); ub.text = "Upscaled textures (if built)"; ub.focus_mode = Control.FOCUS_NONE
-	ub.add_theme_font_size_override("font_size", 13); ub.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: ub.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	ub.button_pressed = upscaled
-	ub.tooltip_text = "Modern look: show the game's textures upscaled x4 (tracks/<T>/upscale/, made by\nbuild_assets.py --only upscale with realesrgan-ncnn-vulkan) where they exist. Off: the game's own texels.\nReloads the track."
+	ub.tooltip_text = "Reimagined: show the game's textures upscaled x4 (tracks/<T>/upscale/, made by\nbuild_assets.py --only upscale with realesrgan-ncnn-vulkan) where they exist. Off: the game's own texels.\nReloads the track."
 	ub.toggled.connect(func(on: bool) -> void:
 		upscaled = on
 		if enabled: reload.call())
@@ -887,7 +887,7 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = 1.0; sl.step = 0.05; sl.value = photo
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = "Modern look: 0 = the game's own texture (its patches, cracks and lines) with the photographed set's\nfine detail, normal map and roughness; 1 = the set's own picture in the game texture's colour"
+	sl.tooltip_text = "Reimagined: 0 = the game's own texture (its patches, cracks and lines) with the photographed set's\nfine detail, normal map and roughness; 1 = the set's own picture in the game texture's colour"
 	l.tooltip_text = sl.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	var set_p := func(v: float) -> void: set_photo(v); l.text = "Original ↔ photo %.2f" % v
 	sl.value_changed.connect(set_p); set_p.call(sl.value)
@@ -895,9 +895,9 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	# "Look variant": the track's look variants (begin_track fills the list); reloads the track
 	var ll := Label.new(); ll.text = "Look variant"; ll.add_theme_font_size_override("font_size", 13)
 	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
-	_look_opt = OptionButton.new(); _look_opt.focus_mode = Control.FOCUS_NONE; _look_opt.add_theme_font_size_override("font_size", 13)
+	_look_opt = OptionButton.new(); _look_opt.focus_mode = Control.FOCUS_NONE
 	_look_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_look_opt.tooltip_text = "Modern look: sky, light, colour and sea as one set (modern/<track>.json \"look\"; --lookvar=<name>).\nReloads the track."
+	_look_opt.tooltip_text = "Reimagined: sky, light, colour and sea as one set (modern/<track>.json \"look\"; --lookvar=<name>).\nReloads the track."
 	ll.tooltip_text = _look_opt.tooltip_text; ll.mouse_filter = Control.MOUSE_FILTER_PASS
 	_look_opt.item_selected.connect(func(i: int) -> void:
 		look_var = str(_look_opt.get_item_metadata(i))

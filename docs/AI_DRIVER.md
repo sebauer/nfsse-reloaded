@@ -724,7 +724,7 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
   profile was planned for.
 - Live knobs (2026-12-07): the static `AiDriver.rb_dead`, `rb_full`, `rb_tau`, `rb_grip_behind`, `rb_power_behind`,
   `rb_strength_ahead`, `rb_speed_ahead` (defaults the `RB_*` constants, `AiDriver.rb_reset()`), shared by every
-  driver, and the opponent's `strength`. main.gd's game panel, section "Opponent / rubber band": a slider each, "Reset
+  driver, and the opponent's `strength`. main.gd's game panel, tab Driving ("Opponents": the strength; "Advanced: rubber band": the knobs): a slider each, "Reset
   to defaults", a status line. Strength and the three profile knobs rebuild the profiles (`AiDriver.rebuild_profiles`:
   the car drives on, the line is the same) once the slider is released or after 0.4 s without a change; a new value
   costs a build (cached afterwards): AL1 about 1 s for a new grip / power / ahead strength, 3 s for a new strength (the
@@ -1046,7 +1046,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   base's, behind: the ahead one's), whether those came from a cache or not. A cold load's values are unchanged
   (AL1 + TR1, Viper + ZR1, stepped and in one go: all entries bit-identical to the code before); only a rebuild after
   a live strength change, or a driver moved to another track with the same node count, can differ from before.
-- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel "Opponent / rubber band" →
+- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel Driving → "Advanced: rubber band" →
   "Clear AI cache": deletes all files under the root and empties the in-memory caches.
 - Size: AL1 with a full field (7 opponents + the player's calibration) 44 files, 311 KB; about 19 bytes per road node
   per car (line + profile 9, each rubber band profile 5), the calibration 3 KB per car. All 17 tracks × 8 cars at one

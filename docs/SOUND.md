@@ -22,7 +22,7 @@ Files: `sound_logic.gd` (`SoundLogic`: the game's logic per car, its integer tar
 and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel reverb, closed-cabin stage).
 `verify/sound_logic.gd` proves that the logic layer still produces the old integers (section 5).
 
-## 2. Buses (AudioServer) and sliders (game panel, section "Sound")
+## 2. Buses (AudioServer) and sliders (game panel, tab Sound)
 
 ```
 Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect

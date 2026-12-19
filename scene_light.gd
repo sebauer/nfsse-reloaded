@@ -1097,7 +1097,10 @@ func add_shadow_min_control(box: VBoxContainer) -> void:
 ## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
 ## × the track's haze density (0 = fog off) and "Volumetric fog" 0 ... VOL_FOG_K_MAX (default 1, --volfog=<k>) × the
 ## LIGHT_SCENE vol_fog density (0 = off; tracks without vol_fog: none); applied at once (apply_post).
-func add_post_controls(box: VBoxContainer) -> void:
+## Panel: "Bloom" into `box`, "Haze", "Volumetric fog" and "Sun shafts" into `fog_box` (null: `box`).
+func add_post_controls(box: VBoxContainer, fog_box: VBoxContainer = null) -> void:
+	if fog_box == null: fog_box = box
+	var dest := [box]       # where mk puts its row
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
 		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
@@ -1111,11 +1114,12 @@ func add_post_controls(box: VBoxContainer) -> void:
 		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
 		sl.value_changed.connect(on_change)
-		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+		var row := HBoxContainer.new(); (dest[0] as VBoxContainer).add_child(row); row.add_child(l); row.add_child(sl)
 		return l
 	bloom_label = mk.call(0.0, BLOOM_K_MAX, bloom_k,
 		"Halo around the bright HDR lights (emissive lamps, neon, the car's sun glint) × the track's bloom;\n0 = off. Sky and sunlit surfaces stay below the threshold",
 		func(v: float) -> void: bloom_k = v; apply_post())
+	dest[0] = fog_box
 	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
 		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
 		func(v: float) -> void: haze_k = v; apply_post())

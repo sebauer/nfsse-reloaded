@@ -1,4 +1,4 @@
-## The sea (Reloaded only; docs/GRAPHICS.md "Sea"; on by default, panel "Sea" in "Scenery & rendering", --nosea /
+## The sea (Reloaded only; docs/GRAPHICS.md "Sea"; on by default, panel "Sea to the horizon" in Graphics → "Scenery & effects", --nosea /
 ## --sea): the game paints the sea into one terrain strip of a track (CL1: the outermost strip on the right, texture
 ## 8/C000: blue water with painted waves, dark shore rocks, sand) and the world ends there. With an entry in SEA
 ##   - that strip gets WATER_SHADER (variant SHORE): its sand and rocks stay the game's picture, the water part of

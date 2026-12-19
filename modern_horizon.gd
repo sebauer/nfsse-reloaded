@@ -586,10 +586,10 @@ func update(env: Environment) -> void:
 
 ## Game panel, below the modern look's rows: "Distant landscape" (default on, --nohorizon); reloads the track.
 func add_control(box: VBoxContainer, modern: ModernMaterial, reload: Callable) -> void:
-	var cb := CheckBox.new(); cb.text = "Distant landscape (modern look)"; cb.focus_mode = Control.FOCUS_NONE
-	cb.add_theme_font_size_override("font_size", 13); cb.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+	var cb := CheckBox.new(); cb.text = "Distant landscape"; cb.focus_mode = Control.FOCUS_NONE
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = enabled
-	cb.tooltip_text = "Modern look: the land goes on beyond the track's terrain, 15 km out: hills, a mountain skyline,\nfar trees and towns, fading into the sky. Off: the sky begins at the track's edge. Reloads the track."
+	cb.tooltip_text = "Reimagined: the land goes on beyond the track's terrain, 15 km out: hills, a mountain skyline,\nfar trees and towns, fading into the sky. Off: the sky begins at the track's edge. Reloads the track."
 	cb.toggled.connect(func(on: bool) -> void:
 		enabled = on
 		if modern.enabled: reload.call())

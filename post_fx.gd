@@ -675,7 +675,7 @@ static func _slider_row(box: VBoxContainer, l: Label, hi: float, v: float, on_ch
 	sl.value_changed.connect(on_change)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
 
-## Section "Scenery & rendering": "Anti-aliasing" Off / MSAA 2x / 4x / 8x / TAA / FSR 2, "SMAA" and "FSR 2 sharpening".
+## Graphics tab: "Anti-aliasing" Off / MSAA 2x / 4x / 8x / TAA / FSR 2, "SMAA" and "FSR 2 sharpening".
 func add_aa_controls(box: VBoxContainer) -> void:
 	var l := _gold_label("MSAA: smooths the polygon edges and the edges of the cut-out sprites (trees, fences: alpha to coverage).\nTAA / FSR 2: temporal, smooth everything incl. leaves and far foliage; softer, may ghost at speed.\n--aa=off|msaa2|msaa4|msaa8|taa|fsr2 (--msaa=0|2|4|8, --nomsaa)")
 	l.text = "Anti-aliasing"
@@ -692,12 +692,21 @@ func add_aa_controls(box: VBoxContainer) -> void:
 	_slider_row(box, fsr_label, FSR_SHARPNESS_MAX, 2.0 - fsr_sharpness, func(v: float) -> void: fsr_sharpness = 2.0 - v; apply_aa())
 	apply_aa()
 
-## Section "Lights, glow & post": "Ambient occlusion", "Colour grade", the speed blur's eight rows, the sun glare's three.
-func add_post_controls(box: VBoxContainer) -> void:
+## Graphics tab: "Ambient occlusion".
+func add_ao_control(box: VBoxContainer) -> void:
 	ao_label = _gold_label("Contact shading under the cars, at wall feet and in corners (SSAO); 0 = off. --ssao=<k>, --nossao")
 	_slider_row(box, ao_label, AO_K_MAX, ao_k, func(v: float) -> void: ao_k = v; apply_ao())
+	apply_ao()
+
+## Post FX tab: "Colour grade".
+func add_grade_control(box: VBoxContainer) -> void:
 	grade_label = _gold_label("The track's colour grade (LIGHT_SCENE \"grade\") × k; 0 = neutral. --grade=<k>, --nograde")
 	_slider_row(box, grade_label, GRADE_K_MAX, grade_k, func(v: float) -> void: grade_k = v; apply_grade())
+	apply_grade()
+
+## Post FX tab: the speed blur's strength, start and full speed into `box`, its five shape and quality rows (tuning)
+## into `adv`.
+func add_speed_blur_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	sb_label = _gold_label("Speed blur: the scenery streaks along its motion, from the point the car drives towards, growing with\nthe speed; the near road and roadside streak, the far view ahead stays sharp (the own car, dashboard, HUD and mirror too).\n0 = off. --speedblur=<k>, --nospeedblur")
 	_slider_row(box, sb_label, SB_K_MAX, sb_k, func(v: float) -> void: sb_k = v; _apply_sb())
 	sb_start_label = _gold_label("Below this speed no speed blur. --sbstart=<km/h>")
@@ -705,25 +714,30 @@ func add_post_controls(box: VBoxContainer) -> void:
 	sb_full_label = _gold_label("From this speed the full speed blur (eased in between). --sbfull=<km/h>")
 	_slider_row(box, sb_full_label, SB_SPEED_MAX, sb_full, func(v: float) -> void: sb_full = v; _apply_sb(), 0.0, 10.0)
 	sb_near_label = _gold_label("Scenery up to this distance streaks fully, farther less (∝ 1 / distance): larger = the far\nscenery streaks more. --sbnear=<m>")
-	_slider_row(box, sb_near_label, SB_NEAR_MAX, sb_near, func(v: float) -> void: sb_near = v; _apply_sb(), SB_NEAR_MIN, 1.0)
+	_slider_row(adv, sb_near_label, SB_NEAR_MAX, sb_near, func(v: float) -> void: sb_near = v; _apply_sb(), SB_NEAR_MIN, 1.0)
 	sb_far_label = _gold_label("The least blur of the far scenery and the sky, share of the full (1 = no depth falloff, the old\nradial blur). --sbfar=<f>")
-	_slider_row(box, sb_far_label, 1.0, sb_far, func(v: float) -> void: sb_far = v; _apply_sb())
+	_slider_row(adv, sb_far_label, 1.0, sb_far, func(v: float) -> void: sb_far = v; _apply_sb())
 	sb_centre_label = _gold_label("Radius of the sharp ellipse around the view's centre (1 = the picture's edge). --sbcenter=<r>")
-	_slider_row(box, sb_centre_label, SB_CENTRE_MAX, sb_centre, func(v: float) -> void: sb_centre = v; _apply_sb())
+	_slider_row(adv, sb_centre_label, SB_CENTRE_MAX, sb_centre, func(v: float) -> void: sb_centre = v; _apply_sb())
 	sb_soft_label = _gold_label("Width of the fade from the sharp centre to the full blur (1 = the picture's edge). --sbsoft=<r>")
-	_slider_row(box, sb_soft_label, SB_SOFT_MAX, sb_soft, func(v: float) -> void: sb_soft = v; _apply_sb(), SB_SOFT_MIN)
+	_slider_row(adv, sb_soft_label, SB_SOFT_MAX, sb_soft, func(v: float) -> void: sb_soft = v; _apply_sb(), SB_SOFT_MIN)
 	sb_samples_label = _gold_label("Most samples along a streak (short streaks use fewer): more = smoother long streaks, a little\nmore GPU time. --sbsamples=<n>")
-	_slider_row(box, sb_samples_label, SB_SAMPLES_MAX, sb_samples, func(v: float) -> void: sb_samples = int(v); _apply_sb(), SB_SAMPLES_MIN, 1.0)
+	_slider_row(adv, sb_samples_label, SB_SAMPLES_MAX, sb_samples, func(v: float) -> void: sb_samples = int(v); _apply_sb(), SB_SAMPLES_MIN, 1.0)
+	_apply_sb()
+
+## Post FX tab: the sun glare's three rows.
+func add_sun_glare_controls(box: VBoxContainer) -> void:
 	gl_label = _gold_label("Sun glare: a soft glare around the sun when looking towards it (hidden by hills, trees, cars;\noff in tunnels and on the night tracks). 0 = off. --sunglare=<k>, --nosunglare")
 	_slider_row(box, gl_label, GL_K_MAX, gl_k, func(v: float) -> void: gl_k = v; _apply_gl())
 	gl_size_label = _gold_label("Size of the sun glare (core, halo and ghosts). --glaresize=<k>")
 	_slider_row(box, gl_size_label, GL_SIZE_MAX, gl_size, func(v: float) -> void: gl_size = v; _apply_gl(), GL_SIZE_MIN)
 	gl_ghosts_label = _gold_label("Faint lens ghosts on the line from the sun through the picture's centre. 0 = off. --glareghosts=<k>")
 	_slider_row(box, gl_ghosts_label, GL_GHOSTS_MAX, gl_ghosts, func(v: float) -> void: gl_ghosts = v; _apply_gl())
-	apply_ao(); apply_grade(); _apply_sb(); _apply_gl()
+	_apply_gl()
 
-## Section "Lights, glow & post": "Look" Classic / Modern and the Modern look's six sliders (no effect in Classic).
-func add_look_controls(box: VBoxContainer) -> void:
+## Post FX tab: "Look" Classic / Modern and "Vignette" into `box`, the Modern look's five grading sliders (tuning) into
+## `adv` (all six: no effect in Classic).
+func add_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var l := _gold_label("Classic = the old calibration (linear, unchanged); Modern = film curve (AgX), base grade and vignette.\n--look=classic|modern")
 	l.text = "Look"
 	var ob := OptionButton.new(); ob.focus_mode = Control.FOCUS_NONE; ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -746,9 +760,10 @@ func add_look_controls(box: VBoxContainer) -> void:
 		["Vignette: darkening in the picture's corners (3D picture only; 0 = off). --vignette=<k>",
 			0.0, LOOK_VIGNETTE_MAX, vignette_k, func(v: float) -> void: vignette_k = v; apply_look()],
 	]
-	for r in rows:
+	for i in rows.size():
+		var r: Array = rows[i]
 		var lab := _gold_label(r[0]); look_labels.append(lab)
-		_slider_row(box, lab, r[2], r[3], r[4], r[1], 0.01)
+		_slider_row(box if i == 5 else adv, lab, r[2], r[3], r[4], r[1], 0.01)   # the vignette with the look
 	_update_look_labels()
 
 func _update_look_labels() -> void:
@@ -761,7 +776,7 @@ func _update_look_labels() -> void:
 	look_labels[4].text = "Base saturation %.2f%s" % [look_saturation, tag]
 	look_labels[5].text = "Vignette %.2f%s" % [vignette_k, tag]
 
-## Section "Sun, shadows & exposure": "Eye adaptation".
+## Post FX tab: "Eye adaptation".
 func add_exposure_control(box: VBoxContainer) -> void:
 	exp_label = _gold_label("Short glare driving out of a long tunnel, mild dimming driving in; settled, the exposure is 1.\n0 = off. --exposure=<k>, --noexposure")
 	_slider_row(box, exp_label, EXP_K_MAX, exp_k, func(v: float) -> void:

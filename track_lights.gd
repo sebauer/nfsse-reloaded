@@ -495,7 +495,10 @@ func _flicker(cls: Dictionary, li: int) -> float:
 ## (TrackLights.shadow_count 0 ... SHADOW_MAX 16, default 8, --lightshadows=<n>), "Light shadow threshold"
 ## (TrackLights.shadow_min 0 ... SHADOW_MIN_MAX, default SHADOW_MIN_SCORE 0.05, --lightshadowmin=<f>) and "Light shadow
 ## opacity" (TrackLights.shadow_opacity 0 ... 1, default 0.8, --lightshadowopacity=<f>).
-static func add_controls(box: VBoxContainer) -> void:
+## Lighting tab: the switch, strength, distance and car shadows into `box`, the shadow threshold and opacity (tuning)
+## into `adv` (null: `box`).
+static func add_controls(box: VBoxContainer, adv: VBoxContainer = null) -> void:
+	if adv == null: adv = box
 	var args := OS.get_cmdline_user_args()
 	TrackLights.enabled = not "--nolights" in args
 	for a in args:
@@ -507,7 +510,8 @@ static func add_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--lightshadows="): TrackLights.shadow_count = clampi(int(a.substr(15)), 0, TrackLights.SHADOW_MAX)
 		if a.begins_with("--lightshadowopacity="): TrackLights.shadow_opacity = clampf(float(a.substr(21)), 0.0, 1.0)
 		if a.begins_with("--lightshadowmin="): TrackLights.shadow_min = clampf(float(a.substr(17)), 0.0, TrackLights.SHADOW_MIN_MAX)
-	var lights := CheckBox.new(); lights.text = "Track lights (tunnels, street lamps, fires, signs)"
+	var lights := CheckBox.new(); lights.text = "Track lights"
+	lights.tooltip_text = "Light from the tunnel lamps, street lamps, fires and signs. --nolights"
 	lights.focus_mode = Control.FOCUS_NONE; lights.button_pressed = TrackLights.enabled
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
 		lights.add_theme_color_override(k, Color(1, 0.85, 0.3))
@@ -561,7 +565,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	var set_ts := func(v: float) -> void:
 		TrackLights.shadow_min = v; tl.text = "Light shadow threshold %.2f" % v
 	ts.value_changed.connect(set_ts); set_ts.call(ts.value)
-	var trow := HBoxContainer.new(); box.add_child(trow); trow.add_child(tl); trow.add_child(ts)
+	var trow := HBoxContainer.new(); adv.add_child(trow); trow.add_child(tl); trow.add_child(ts)
 	var ol := Label.new(); ol.add_theme_font_size_override("font_size", 13)
 	ol.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	var ops := HSlider.new(); ops.min_value = 0.0; ops.max_value = 1.0; ops.step = 0.05; ops.value = TrackLights.shadow_opacity
@@ -572,4 +576,4 @@ static func add_controls(box: VBoxContainer) -> void:
 	var set_os := func(v: float) -> void:
 		TrackLights.shadow_opacity = v; ol.text = "Light shadow opacity %.2f" % v
 	ops.value_changed.connect(set_os); set_os.call(ops.value)
-	var orow := HBoxContainer.new(); box.add_child(orow); orow.add_child(ol); orow.add_child(ops)
+	var orow := HBoxContainer.new(); adv.add_child(orow); orow.add_child(ol); orow.add_child(ops)

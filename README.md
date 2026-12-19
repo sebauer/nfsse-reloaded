@@ -112,7 +112,8 @@ settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` th
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
-in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
+in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, Reimagined) with collapsible groups; the
+opponent's strength is under Driving → "Opponents", the rubber band's knobs under Driving → "Advanced: rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
 Material map editor (a tool for `materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or

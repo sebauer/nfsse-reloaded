@@ -798,7 +798,7 @@ the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 an
 
 #### Anti-aliasing modes (2026-12-17: TAA and FSR 2 added)
 
-Panel "Anti-aliasing" (section "Scenery & rendering"), `--aa=off|msaa2|msaa4|msaa8|taa|fsr2` (the older `--msaa=0|2|4|8`
+Panel "Anti-aliasing" (Graphics → "Quality & performance"), `--aa=off|msaa2|msaa4|msaa8|taa|fsr2` (the older `--msaa=0|2|4|8`
 and `--nomsaa` still work). Default: FSR 2 (since 2026-12-17; MSAA 4x before: Sebastian found it clearly better in motion).
 
 | Mode | What it smooths | Price |
@@ -1113,8 +1113,8 @@ models and cards share one matte shading already and are never near), the rocks 
 
 ## Modern look (experimental)
 
-Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Modern look (experimental, CL1)"
-(section "Scenery & rendering"; it reloads the track). The question behind it: how far do free photographed materials
+Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Reimagined track (experimental, CL1)"
+(tab Reimagined; it reloads the track). The question behind it: how far do free photographed materials
 and shaders get a track of 1996 towards a current look, without anybody painting textures? Only CL1 has a table so far.
 With the switch off nothing of it touches the scene (`ModernMaterial.apply_to` / `apply_sky` return at once).
 Code: `modern_material.gd`; tables: `modern/sets.json`, `modern/<T>.json`; files: `assets/modern/` (CC0, listed in
@@ -1610,8 +1610,8 @@ What it does:
     stand in); the broad-leaved models' leaves are big seen close up; the trees do not move in the wind;
     the forest is 34 m and more from the road on CL1, a wall right beside a road is untried; the track's far
     stand-in (beyond 3 km) has no forest; the variants T / R get the same day forest.
-- **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain (modern
-  look)", `--nosmooth`; default on). The game's terrain is flat-shaded: every polygon of an embankment is its own
+- **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain" (tab
+  Reimagined), `--nosmooth`; default on). The game's terrain is flat-shaded: every polygon of an embankment is its own
   facet. The terrain meshes get smooth normals: at every corner the mean (by area) of the faces meeting there, over
   all strips and chunks (corners within `WELD` 2 cm are one point), but only of faces within `ANGLE` 38° of the
   corner's own face: cliff breaks, walls, kerbs and the foot of an embankment stay creases. The road (class
@@ -1648,8 +1648,8 @@ What it does:
   - Knobs in `modern_ocean.gd`: `REACH` 3200 m, `MASK_TEXEL` 20 m, `FADE` 1100 ... 2700 m, `DEEP` / `SHALLOW`
     colours, `WAVE` 0.5, `ROUGH` 0.07, `FOAM` 0.7; table: `material`, `shore` [0.47, 0.6]. A look variant sets
     its own colours, fade, glitter path, whitecaps and surf (`KNOBS`, "Look variants" below).
-- **Distant landscape** (2026-12-16, `modern_horizon.gd`, table entry "horizon"; own switch: panel "Distant landscape
-  (modern look)", `--nohorizon`; default on with `--modern`). The game's world ends at the outer edge of the track's
+- **Distant landscape** (2026-12-16, `modern_horizon.gd`, table entry "horizon"; own switch: panel "Distant landscape"
+  (tab Reimagined), `--nohorizon`; default on with `--modern`). The game's world ends at the outer edge of the track's
   terrain strips, 50 ... 250 m beside the road; beyond it stood the horizon picture, which the HDRI sky replaced.
   Now the land goes on, 15 km out, on the land side only.
   - **What the game's horizon shows.** The plan was to take the mountain skyline from the horizon picture, heading by
@@ -1955,7 +1955,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 
 | knob | where | default | effect |
 |---|---|---|---|
-| `--modern`, panel "Modern look (experimental, CL1)" | `ModernMaterial.enabled`, `add_control` | off | the whole look; reloads the track |
+| `--modern`, panel "Reimagined track (experimental, CL1)" | `ModernMaterial.enabled`, `add_control` | off | the whole look; reloads the track |
 | class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
 | track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
 | paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
@@ -1992,7 +1992,7 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/mod
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
 | plant presets | `tools/make_modern_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |
 | sky table | `modern/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
-| "Distant landscape (modern look)", `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
+| "Distant landscape" (tab Reimagined), `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
 | `HAZE_K`, table `haze` | `modern_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
 | `--nohorizoncache` | `ModernHorizon.cache` | cache on | build the landscape on every load |
 | table "trees": `per_km2`, `behind_walls` | `modern/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall that is still drawn (`WALL_TREES` 3 without) |
@@ -2481,7 +2481,7 @@ the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/ca
 
 Reloaded only (the game draws no tyre smoke, dust or spray; it draws crash smoke for the view car only). Rebuilt
 2026-12-13 from an industry recipe after three rounds that did not convince (cotton-ball puffs, random motion, gaps
-between puffs). Panel "Scenery & rendering": "Particle effects"; `--noparticles` starts with them off. Check:
+between puffs). Panel Graphics → "Scenery & effects": "Particle effects"; `--noparticles` starts with them off. Check:
 `verify/particles.gd --check`. Judged by video (below); to check in the game: performance on weaker GPUs, fog,
 tunnels, night, cockpit view, crash smoke, AL3 snow.
 

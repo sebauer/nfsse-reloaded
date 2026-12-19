@@ -79,7 +79,7 @@
 ##   opponent's car outperforms the player's: rb_strong) or for more grip (behind: CarModel.grip_scale up to
 ##   1 + rb_grip_behind, the profile built for that grip: faster corners and later braking; plus a little engine power
 ##   on straights, CarModel.power_scale). Neutral before the start, past the finish line and while the player stands
-##   or crashes. The knobs are the static rb_* variables (defaults RB_* below; main.gd's "Rubber band" panel section
+##   or crashes. The knobs are the static rb_* variables (defaults RB_* below; main.gd's panel, Driving → "Advanced: rubber band"
 ##   changes them live) and `strength` (docs/AI_DRIVER.md "Rubber band").
 ## - Start: revs in N during the countdown (and without one where it pays), then D at full throttle (_launch_cal);
 ##   only the line's own corners (steer_corner), not merging, end the launch or cap the throttle in first gear.

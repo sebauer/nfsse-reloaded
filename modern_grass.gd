@@ -500,7 +500,7 @@ func add_control(box: VBoxContainer, seg: Callable) -> void:
 	var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = DENSITY_MAX; sl.step = 0.1; sl.value = density_k
 	sl.focus_mode = Control.FOCUS_NONE; sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sl.tooltip_text = "Modern look: how densely the grass stands (1 = default, 0 = none).\nLower it on a weaker graphics card."
+	sl.tooltip_text = "Reimagined: how densely the grass stands (1 = default, 0 = none).\nLower it on a weaker graphics card."
 	_label.tooltip_text = sl.tooltip_text; _label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_label.text = "Grass density × %.2f" % density_k
 	sl.value_changed.connect(func(v: float) -> void:

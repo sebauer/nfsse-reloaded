@@ -510,8 +510,8 @@ func static_sprite_emission(track_root: Node, track: String, variant: String) ->
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
 ## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
-## --glowview shows their mask in magenta.
-func add_glow_control(box: VBoxContainer) -> void:
+## --glowview shows their mask in magenta. Then "Far glow" (same box) and the road rows (`road_box`, null: `box`).
+func add_glow_control(box: VBoxContainer, road_box: VBoxContainer = null) -> void:
 	var args := OS.get_cmdline_user_args()
 	glow_view = "--glowview" in args
 	for a in args:
@@ -527,7 +527,7 @@ func add_glow_control(box: VBoxContainer) -> void:
 	gs.value_changed.connect(set_g); set_g.call(gs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
 	add_far_glow_control(box)
-	add_road_controls(box)
+	add_road_controls(road_box if road_box != null else box)
 
 ## Game panel, below "Light glow" (Reloaded only): "Far glow" slider 0 ... FAR_GLOW_MAX, default FAR_GLOW_DEFAULT,
 ## --farglow=<k>: how far the emission of the painted lights and glowing sprites is pulled from the mean towards the
