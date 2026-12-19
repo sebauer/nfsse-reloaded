@@ -47,7 +47,8 @@ const SKY_PARAMS := ["pano", "yaw", "exposure", "knee", "grade", "gamma"]   # th
 ## reflections of cars, lamps and tunnel lights lie on the modern asphalt as on the game's (strength and quality:
 ## the panel's "Road gloss" rows). The sheen of the sun and the pool lights is this shader's own highlight (SPEC_CODE:
 ## the set's roughness map and normal map per pixel) instead of TrackMaterial.ROAD_SPECULAR (one roughness, the flat
-## normal): never both. On a road strip it is × the panel's "Road gloss" (uniform road_gloss, 1 elsewhere). The
+## normal): never both. On a road strip it is × TrackMaterial.road_k(), the panel's "Road gloss" × the track's base
+## (uniform road_gloss, 1 elsewhere), so its glare follows the same tuning as the game's road. The
 ## real roughness reaches light() in the varying m_rough (ROUGHNESS is the tag there).
 ## World-space projection (no tiling seams between the strips, the game's UV only for the lines, the tint and the
 ## mask); every set is sampled at two scales, the coarse one taking over with distance; the normal comes from the
@@ -108,7 +109,7 @@ uniform vec4 line_vu[4];            // per line: v0, v1 across the strip; u0, u1
 uniform vec4 line_col[4] : source_color;   // rgb, a = 1 for a used slot
 uniform vec3 wear = vec3(0.5, 0.2, 0.0);   // dark band of the lane: centre v, half width, strength
 uniform float paint_rough = 0.55;
-uniform float road_gloss = 1.0;     // road strips: the panel's "Road gloss" (TrackMaterial.road_extra)
+uniform float road_gloss = 1.0;     // road strips: TrackMaterial.road_k() = the panel's "Road gloss" × the track's base (road_extra)
 uniform vec2 sh_v = vec2(1.0, 0.45);   // shoulder (table "shoulder"): the texture's v at the asphalt edge, at the grass edge
 uniform vec4 sh_k = vec4(1.0);        // ... grass growing in, tyre tracks, loose stones, dirt at the asphalt edge (0 = none)
 uniform vec3 sh_grass : source_color = vec3(0.45, 0.42, 0.2);   // ... the colour of the grass growing in
@@ -548,7 +549,7 @@ static func sky_grade(sat: float, t: Vector3) -> Basis:
 ## (after TrackMaterial.apply_to; the roadside props prop_<i> are left alone as there). One modern material per
 ## track material, kept on it as meta "modern_mat" (a reload of the cached glb finds it; a texture variant has its
 ## own track materials). Does nothing while the look is off or the track has no table. `tmat`: the modern materials
-## on road strips join its road_extra (the panel's "Road gloss" scales their highlight).
+## on road strips join its road_extra (the panel's "Road gloss" × the track's base scales their highlight).
 func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMaterial = null) -> void:
 	mats.clear(); kept.clear(); up_count = 0; _class_mean = {}
 	var table: Dictionary = load_table(track).get("materials", {}) if enabled else {}
@@ -584,7 +585,7 @@ func apply_to(root: Node, track: String, variant: String = "", tmat: TrackMateri
 				mm.set_shader_parameter("b_mul", class_mul(str(te.get("b", ""))))
 				if mm.has_meta("upscaled"): up_count += 1
 				if mm.has_meta("road") and tmat != null:
-					tmat.road_extra.append(mm); mm.set_shader_parameter("road_gloss", tmat.road_gloss)
+					tmat.road_extra.append(mm); mm.set_shader_parameter("road_gloss", tmat.road_k())
 			area[mm] = int(area.get(mm, 0)) + mi.mesh.surface_get_array_len(s)
 			mi.mesh.surface_set_material(s, mm)
 	_unify(table, area)

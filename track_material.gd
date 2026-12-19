@@ -233,7 +233,7 @@ var glow_view := false                 # --glowview: the emissive mask in magent
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (apply_to)
 var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing sprites (main.gd _collect_prop_anim, static_sprite_emission)
 var road_mats: Array[ShaderMaterial] = []   # the current track's road materials (apply_to)
-var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ModernMaterial): get "road_gloss" = the panel's value
+var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ModernMaterial): get "road_gloss" = road_k()
 var road_gloss := ROAD_GLOSS_DEFAULT  # game panel "Road gloss" (--roadgloss=<k>, 0 ... ROAD_GLOSS_MAX; 0 = matte, the old look)
 var wetness := 0.0                    # 0 = dry ... 1 = wet (no panel row yet: the rain TODO)
 var ssr_steps := SSR_STEPS_DEFAULT    # game panel "Road reflection steps" (--ssrsteps=<n>, --nossr = 0: off)
@@ -553,6 +553,11 @@ func set_far_glow(k: float) -> void:
 	for m in emissive_mats: m.set_shader_parameter("far_glow", k)
 	for t in far_glow_texs: compose_far_glow(t)
 
+## The road's effective gloss: the panel's "Road gloss" × the track's base (road_base), as on the game's road
+## (road_spec, the reflections); ModernMaterial's road strips get it as their "road_gloss".
+func road_k() -> float:
+	return road_gloss * road_base
+
 ## The road's roughness: dry ROAD_ROUGHNESS, towards ROAD_WET_ROUGHNESS with the wetness.
 func road_roughness() -> float:
 	return lerpf(ROAD_ROUGHNESS, ROAD_WET_ROUGHNESS, clampf(wetness, 0.0, 1.0))
@@ -560,11 +565,11 @@ func road_roughness() -> float:
 ## "Road gloss" (and the wetness, the reflection quality) on the road materials and the reflections effect.
 func set_road_gloss(k_panel: float) -> void:
 	road_gloss = k_panel
-	var k := k_panel * road_base         # the track's base × the panel
+	var k := road_k()                    # the track's base × the panel
 	var r := road_roughness()
 	for m in road_mats:
 		m.set_shader_parameter("road_rough", r); m.set_shader_parameter("road_spec", ROAD_SPEC * k)
-	for m in road_extra: m.set_shader_parameter("road_gloss", k_panel)
+	for m in road_extra: m.set_shader_parameter("road_gloss", k)
 	if refl != null:
 		refl.strength = ROAD_REFL * k; refl.roughness = r
 		refl.steps = ssr_steps; refl.reach = ssr_reach
