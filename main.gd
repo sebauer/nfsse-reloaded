@@ -1709,10 +1709,11 @@ func _build_ui() -> void:
 	var vol_row := HBoxContainer.new(); g_vol.add_child(vol_row); vol_row.add_child(vol_label); vol_row.add_child(vol)
 	vol.value = 100
 	var incar := OptionButton.new(); incar.focus_mode = Control.FOCUS_NONE
-	for t in ["Sound by view (cockpit/in-car: cockpit)", "Always cockpit sound (with shift sound)",
-			"Always outside sound"]:
+	for t in ["By view", "Always cockpit", "Always outside"]:
 		incar.add_item(t)
-	incar.tooltip_text = "Always cockpit sound: shift sound and the closed cabin (muffled world) in every view"
+	incar.tooltip_text = ("By view: the cockpit sound in the cockpit and in-car views, the outside sound in the others.\n"
+		+ "Always cockpit: shift sound and the closed cabin (muffled world) in every view.\n"
+		+ "Always outside: the outside sound in every view")
 	incar.select(sound_view)
 	incar.item_selected.connect(func(i: int) -> void: sound_view = i)
 	incar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1927,7 +1928,7 @@ func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxC
 		var row := HBoxContainer.new(); box.add_child(row)
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
-	var reset := Button.new(); reset.text = "Reset mixer (defaults: 100 %, Road Noise 70 %)"; reset.focus_mode = Control.FOCUS_NONE
+	var reset := Button.new(); reset.text = "Reset mixer"; reset.focus_mode = Control.FOCUS_NONE
 	reset.tooltip_text = "Every group slider back to its default: 100 %, Road Noise 70 % (the effects volume, the reverb, the cabin damping and the cabin room stay)"
 	reset.pressed.connect(func() -> void:
 		for k in sliders.size(): sliders[k].value = SoundBuses.GROUPS[k][3])
@@ -2243,13 +2244,22 @@ func _ui_panel_box(layer: CanvasLayer) -> VBoxContainer:
 	scroll.add_child(box)
 	return box
 
-## Smaller labels (PANEL_SCALE) and long texts wrapped instead of cut at the panel's right edge.
+## Smaller labels (PANEL_SCALE) and long texts wrapped instead of cut at the panel's right edge; buttons and drop-downs
+## that fill their width never widen the panel (their text is cut with an ellipsis, a drop-down's width does not follow
+## its longest item).
 func _style_panel(box: Control) -> void:
 	for c in box.find_children("*", "Control", true, false):
 		if c is Label and (c as Label).has_theme_font_size_override("font_size"):
 			c.add_theme_font_size_override("font_size", roundi((c as Label).get_theme_font_size("font_size") * PANEL_SCALE))
 		if c is CheckBox: (c as CheckBox).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if c is OptionButton: (c as OptionButton).clip_text = true
+		# (only where the button fills its width: one sized by its text in a row would shrink to nothing)
+		if c is Button and not c is CheckBox and _fills_width(c as Control):
+			(c as Button).clip_text = true; (c as Button).text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			if c is OptionButton: (c as OptionButton).fit_to_longest_item = false
+
+## A control that takes the width it is given: expand-fill, or alone across a vertical box.
+static func _fills_width(c: Control) -> bool:
+	return c.size_flags_horizontal & Control.SIZE_EXPAND != 0 or not c.get_parent() is HBoxContainer
 
 ## Game settings panel at the right edge; the physics panel on its left, or at the edge while the other is hidden.
 ## Both start below the game HUD's bar, like the debug overlay (GameHud.bar_bottom, per frame from _process).
