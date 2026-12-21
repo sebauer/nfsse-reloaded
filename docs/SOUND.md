@@ -58,8 +58,8 @@ car is heard through it. Not in the bumper camera (mode 1), not in the look-back
 the chase / crash / start views and not in mode 3 as the cockpit's fallback without a dashboard export. main.gd sets
 `CarSound.closed_cabin` per frame; the player's `CarSound.tick` passes it to `SoundBuses.set_cabin`. It is separate
 from `in_car` (the game's cockpit logic: shift sound, wind x 6 / 10, pan), which stays on in the bumper camera. The
-panel's sound view override applies to both: "Always cockpit sound" (`sound_view` 1) = closed cabin in every view,
-"Always outside sound" (2) = never.
+panel's sound view override applies to both: "Always cockpit" (`sound_view` 1) = closed cabin in every view,
+"Always outside" (2) = never.
 
 Basis: a car body's sound insulation rises with frequency roughly by the mass law, about 5-6 dB per octave from a few
 hundred Hz; material figures relative to 125 Hz are about -7 dB at 500 Hz, -15 at 1 kHz, -17 at 2 kHz and -19 at
