@@ -1080,7 +1080,7 @@ static reading, not checked by emulation or in the game.
   load it in the background), whether opponents/traffic drive through.
 
 - [x] DONE 2026-12-16 (track_water.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
-  horizon on CL1 and CL3 (taken over from the modern look of branch `modern-assets`, on its own here): the painted sea
+  horizon on CL1 and CL3 (taken over from Reimagined, branch `modern-assets`, on its own here): the painted sea
   strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
   horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:

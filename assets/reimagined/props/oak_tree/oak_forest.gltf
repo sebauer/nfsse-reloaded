@@ -1,0 +1,364 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "NFSSE Reloaded tools/make_reimagined_props.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "oak_forest"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "oak_forest",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    },
+    {
+     "attributes": {
+      "POSITION": 8,
+      "NORMAL": 9,
+      "TEXCOORD_0": 10
+     },
+     "indices": 11,
+     "material": 2
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "doubleSided": true,
+   "name": "island_tree_01",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0
+   }
+  },
+  {
+   "alphaMode": "MASK",
+   "doubleSided": true,
+   "name": "island_tree_01_leaves",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 1
+    },
+    "metallicFactor": 0
+   },
+   "alphaCutoff": 0.33
+  },
+  {
+   "doubleSided": true,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.4100000262260437
+    },
+    "KHR_materials_ior": {
+     "ior": 1.4500000476837158
+    }
+   },
+   "name": "island_tree_01_branches",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "extensions": {
+      "KHR_texture_transform": {
+       "offset": [
+        0,
+        -2.4000000953674316
+       ],
+       "scale": [
+        15,
+        3.4000000953674316
+       ]
+      }
+     },
+     "index": 2
+    },
+    "metallicFactor": 0
+   }
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "oak_forest.bin",
+   "byteLength": 890276
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9048,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9048,
+   "byteLength": 9048,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 18096,
+   "byteLength": 6032,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24128,
+   "byteLength": 16776,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 40904,
+   "byteLength": 220248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 261152,
+   "byteLength": 220248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 481400,
+   "byteLength": 146832,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 628232,
+   "byteLength": 251712,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 879944,
+   "byteLength": 3312,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 883256,
+   "byteLength": 3312,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 886568,
+   "byteLength": 2208,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 888776,
+   "byteLength": 1500,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 754,
+   "type": "VEC3",
+   "min": [
+    -1.4172074794769287,
+    -0.00892108678817749,
+    -1.7103333473205566
+   ],
+   "max": [
+    1.6999770402908325,
+    3.528280258178711,
+    1.2215657234191895
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 754,
+   "type": "VEC3",
+   "min": [
+    -0.9975044131278992,
+    -0.9981772899627686,
+    -0.9986288547515869
+   ],
+   "max": [
+    0.9982601404190063,
+    0.9994401931762695,
+    0.9990525841712952
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 754,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5125,
+   "count": 4194,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 18354,
+   "type": "VEC3",
+   "min": [
+    -2.4003634452819824,
+    0.8744189143180847,
+    -2.415161371231079
+   ],
+   "max": [
+    2.3031373023986816,
+    5.18585729598999,
+    2.136514663696289
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 18354,
+   "type": "VEC3",
+   "min": [
+    -0.9997251629829407,
+    -0.9997020959854126,
+    -0.9998877048492432
+   ],
+   "max": [
+    0.9996207356452942,
+    1.0,
+    0.9995253682136536
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 18354,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5125,
+   "count": 62928,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 276,
+   "type": "VEC3",
+   "min": [
+    -1.350830316543579,
+    1.6193093061447144,
+    -1.734013319015503
+   ],
+   "max": [
+    2.1419551372528076,
+    3.9077718257904053,
+    1.805077314376831
+   ]
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 276,
+   "type": "VEC3",
+   "min": [
+    -0.9816372990608215,
+    -0.9982355237007141,
+    -0.9897088408470154
+   ],
+   "max": [
+    0.9985414743423462,
+    0.9887952208518982,
+    0.999807596206665
+   ]
+  },
+  {
+   "bufferView": 10,
+   "componentType": 5126,
+   "count": 276,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 11,
+   "componentType": 5125,
+   "count": 375,
+   "type": "SCALAR"
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "mimeType": "image/jpeg",
+   "name": "island_tree_01_diff",
+   "uri": "textures/island_tree_01_diff_1k.jpg"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "island_tree_01_leaves_diff-island_tree_01_leaves_alpha",
+   "uri": "textures/island_tree_01_leaves_diff_1k.png"
+  },
+  {
+   "mimeType": "image/jpeg",
+   "name": "island_tree_01_branches_diff",
+   "uri": "textures/island_tree_01_branches_diff_1k.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular",
+  "KHR_materials_ior",
+  "KHR_texture_transform"
+ ]
+}

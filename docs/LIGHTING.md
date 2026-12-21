@@ -330,7 +330,7 @@ paint reflects more than a real coat would, with two knobs: "Coat reflection" (`
 F0 0.046 (1 = physical 0.04; at 2 the face-on panels mirror the probe twice as strongly, at 3 it starts to look like
 plastic). "Sky in coat" (`SKY_BOOST`) 0 ... 3, default 0.225: on top of Godot's reflection the coat adds
 the track's horizon picture as emission, mapped like the sky (main.gd `HORIZON_SHADER`; above it the zenith fill
-colour; the test ground: a gradient `SKY_GRADIENT`; with the modern look the HDRI sky as `modern_material.gd`
+colour; the test ground: a gradient `SKY_GRADIENT`; with Reimagined the HDRI sky as `reimagined_material.gd`
 `SKY_SHADER` draws it, without its sun disc, since 2026-12-18, docs/GRAPHICS.md "Car materials"), only for reflection directions above the horizon (faded in over
 `SKY_EDGE`, sin of the elevation -0.01 ... 0.04: a crisp horizon line). Shaped for readability: contrast around the
 skyline colour `SKY_CONTRAST` 1.5 (clouds and skyline stand out), saturation `SKY_SATURATION` 0.4 (reads as light on
@@ -392,13 +392,13 @@ light, so the probe returns much more light than AL1's deep blue sky, dark aspha
 y' = y up to the knee k, above it k + (y − k) / (1 + (y − k) / k) (slope 1 at k, at most 2 k), y = the linear
 luminance of the environment in the reflection direction. Godot's path reflects the probe, which a spatial shader
 cannot read, so y is estimated from the sky as the probe sees it (`env_est`: the horizon picture mapped like
-`coat_sky`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with the modern look's HDRI sky
+`coat_sky`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with Reimagined's HDRI sky
 its horizon × `SKY_GROUND_EST` 0.4, car_mesh.gd). The coat's F0 on Godot's path
 and the "Sky in coat" term are × y' / y; the coat's reflectance that darkens the base colour and the sky cap stay.
 Faded in by the daylight (the estimate is the sky, so nothing changes deep in tunnels) and off in "dark" scenes; the
 factor is ≤ 1, so nothing gets brighter. The sun glint, the flakes and the lamp term (`LIGHT_GLSL`) are not limited.
 At grazing angles the limit is weaker than y' / y (Godot derives f90 = min(50 f0, 1) from the scaled F0). Panel "Coat
-limit", `--coatknee=<k>`, 0 ... 1, default 0.12, 0 = off; in units of the horizon picture: with the modern look's
+limit", `--coatknee=<k>`, 0 ... 1, default 0.12, 0 = off; in units of the horizon picture: with Reimagined's
 HDRI sky the knee is × `COAT_KNEE_HDRI` 2.5 (0.3 at the default; at 0.12 the brighter HDRI clamped the clouds out of
 bonnet and roof, review in `workspaces/paint-review/review.md`). From 9aaece7 until the coat fix (2026-12-18) the
 default was 0.3 for both looks, and the classic roof / boot mirrored the picture's clouds near full strength. Measured (boot lid and roof, the paint pixels of a 120 ×
@@ -1392,7 +1392,7 @@ Panel "Eye adaptation" (Post FX → "Look & exposure") 0 ... 2 (`--exposure=<k>`
 `{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
 colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
 to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
-from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (the modern look's postcard grade,
+from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (Reimagined's postcard grade,
 GRAPHICS.md "Look variants"): `"green_sat"` = × the saturation of the yellows and greens (hue 50 ... 150°, soft
 edges) and `"green_hue"` = a hue shift of the greens in degrees (negative = towards gold; in full from 75 to 140°,
 none below 50 and above 165°; value and saturation kept). With either set the curve and both go into one 3D lookup
@@ -1417,7 +1417,7 @@ it (a sharp patch around the own car); it does not suit a racing game with other
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
-With the modern track look (`--modern`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
+With Reimagined (`--reimagined`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
 (`SceneLight.look_scene`, read by `light_scene()`), replace the track's grade and set the film curve (`PostFx.tone`:
 tonemapper, white, AgX contrast, × the exposure). All of it is listed in one place: GRAPHICS.md "Look variants".
 
@@ -1496,7 +1496,7 @@ road itself 35°). Result on the 16 tracks checked (all but AL22): strips 4 and 
 places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoulders, verges, walls and terrain never.
 `TrackMaterial.apply_to` gives those meshes the road variant of `TRACK_SHADER` (placeholders 2, 4 and the slot of
 `TRACK_LIGHT`, the shared `light()`; its own material per glb material, meta `track_mat_<V>_road`); the skid marks
-take `TRACK_LIGHT` with the slot empty (matte). The modern look (`--modern`, GRAPHICS.md "Modern look") keeps the
+take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") keeps the
 tag and the reflections on its asphalt and puts its own highlight into the slot instead of `ROAD_SPECULAR`, scaled
 by "Road gloss" (`TrackMaterial.road_extra`).
 
@@ -1754,9 +1754,9 @@ Values per track: section 3.3.
 | "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0`, `coat_gain()` | 1.15 = F0 0.046 (art-directed, "+15 %" of d7b2906's 2; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 4.6 % head-on at 1.14, mirror at grazing; 3 looks like plastic | capped at `COAT_LAMP_GAIN` 0.175 by the tunnel amount and in "dark" scenes (the probe's lamps, 1.4); the part above 1 fades with daylight ^ `COAT_BOOST_FADE_POW`; × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
 | Coat boost fade | `COAT_BOOST_FADE_POW` | 8 | ≥ 1 | how fast the part of "Coat reflection" above 1 goes at tunnel portals | lower: the boost reaches further into a portal, where the probe sees the tunnel lamps (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
 | Coat lamp cap | `COAT_LAMP_GAIN` | 0.175 (= the old coat, f0 0.007, f90 0.35) | ≤ "Coat reflection" | coat gain in tunnels and dark scenes | raising it makes the probe-mirrored lamps brighter (owner's limit, 1.4) | constant | CY2 tunnel numbers (1.4) |
-| "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 0.225 ("+15 %" of d7b2906's 1.5) | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it; modern look: the HDRI sky, `hdri_sky()`) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`), modern look: the HDRI sky's material, `ModernMaterial.sky_zenith_color()`, `haze_auto_color` | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
+| "Sky in coat" | `CarMesh.sky_boost` (`SKY_BOOST`), `coat_sky()` in `BODY_LIT_SHADER`, `sky_level()` | 0.225 ("+15 %" of d7b2906's 1.5) | 0 ... 3 (0 = off) | the horizon picture (zenith fill above it; Reimagined: the HDRI sky, `hdri_sky()`) as extra sky in the coat, above the horizon line only | 0 in "dark" scenes, × daylight in tunnels; at most 1 − the coat's reflectance; × "Coat", "Reflections × k"; F0 from "Coat reflection"; colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`), Reimagined: the HDRI sky's material, `ReimaginedMaterial.sky_zenith_color()`, `haze_auto_color` | panel, `--skyboost=<k>` | `vergleichB2_*.jpg` |
 | Coat sky shape | `SKY_EDGE`, `SKY_FRESNEL_POW`, `SKY_CONTRAST`, `SKY_SATURATION`, `SKY_LEVEL`, `SKY_LEVEL_RANGE`, `SKY_GRADIENT` | (-0.01, 0.04), 3, 1.5, 0.4, 0.15, (0.25, 2), 0.5 | - | horizon line softness (sin of elevation); Fresnel exponent (5 = physical, lower = wider bright edge); contrast around the skyline colour; saturation; target zenith luminance and its clamp (same strength under deep blue and pale skies); gradient top (test ground only) | `SKY_LEVEL` × "Sky in coat" is the overall strength | constant | screenshot |
-| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.12 (modern HDRI sky: × 2.5 = 0.3) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (modern look: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path and "Sky in coat" | × daylight (no effect deep in tunnels), off in "dark" scenes; never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
+| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.12 (Reimagined HDRI sky: × 2.5 = 0.3) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (Reimagined: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path and "Sky in coat" | × daylight (no effect deep in tunnels), off in "dark" scenes; never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
 | "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE`, `COAT_SUN_HALO`, `COAT_SUN_FRESNEL_MAX`, `COAT_SUN_ENERGY_MAX`, `COAT_SUN_GLINT_KNEE`, `COAT_SUN_KNEE` | 1; 160, core 0.022 rad, halo 0.15 rad at 1.5 %, 0.25, 1.5, glint knee (11, 30), knee (1.5, 4) (part E, 2026-12-16 ... 18: 25, one lobe of 0.06 rad, knee (1.5, 4); part D: 100, no cap / knee; before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: 160 × min(Schlick F, 0.25) × (core + halo) × min(sun brightness, 1.5), soft knee from 11 towards 30 (part E's knee × the lobes' area ratio: the day sun's core, 5 ... 8, is below it), × the slider after the knee; also every other sun highlight on the car (glass, trim, chrome, lenses, tyres, and the paint's smooth layer once "Paint roughness" is above the floor `SUN_SPEC_MIN_ALPHA`: `SUN_SPEC_GLSL`, GGX of the class with the art-directed values of `MAT_LOOK` / the rim, the same cap, knee from 1.5 towards 4; Godot's own light specular is off on the car, `specular_disabled`) | × sun colour, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; not shadowed; off in tunnels | panel, `--sunglint=<k>` | `vergleichE_CL3T_Glanz.jpg`, `vergleichE_TR5_Glanz.jpg` (part E's lobe) |
 | "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_GAIN` / `_SIZE` / `_CELL` / `_TILT` / `_SPARK` | 0.3; 0.6, 0.35 rad, 4 mm, 0.2, 0.25 (sparkle in the paint's hue at full value, 2026-12-18) | 0 ... 1 (0 = off, no cost) | wide sun lobe in the paint colour; sparkles up close | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
 | "Horizon in coat" | `CarMesh.horizon_gain`, `HORIZON_GAIN`, `HORIZON_POW`, `HORIZON_UP`, `GROUND_ALBEDO`, `ground_colour()` | 0.9; 4; 0.3 / 0.65; 0.03 (until the dark paint fix 2026-12-18: 0.6; 2; 0.12, a flat grey on black paints) | 0 ... 2 (0 = off) | towards grazing angles (1 − N·V) ^ 4: the shaped sky above the horizon line, a dark hint of the road (ground colour; the probe shows the road) below, the line crisp (`SKY_EDGE`); side faces only (faded out by the normal's world y 0.3 ... 0.65: roof, boot, bonnet keep "Sky in coat" alone) | added to "Sky in coat", capped at 1 − the coat's reflectance; × "Coat", "Reflections × k", `boost_w`; sky × `sky_level` and the coat limit; no lamps | panel, `--horizon=<k>` | `paintround_*` shots |
@@ -1781,7 +1781,7 @@ Values per track: section 3.3.
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| Haze with the modern look's distant landscape | `SceneLight.haze_far` = `ModernHorizon.HAZE_K` (table `modern/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Modern look", distant landscape) | - | const / table | - |
+| Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
 | Fog zones | `LIGHT_SCENE.fog_zones` | none (TR3 and TR3 T / R; CL3, CL3 T; AL2, AL22 (`AL2_FOG_ZONES`) and their T (`AL2_T_FOG_ZONES`); CL1 (`CL1_FOG_ZONES`, R inherits) and CL1 T (`CL1_T_FOG_ZONES`)) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |

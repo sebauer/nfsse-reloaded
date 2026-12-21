@@ -46,7 +46,7 @@ const ALPHA_EDGE := 0.0        # Godot's ALPHA_ANTIALIASING_EDGE
 const FSR_SHARPNESS := 1.5
 const FSR_SHARPNESS_MAX := 2.0
 ## The plants' far cards (impostors, forest, far woods) read their picture this many mip levels coarser while FSR 2
-## is on (global shader uniform `card_bias`, ModernProps.CARD_TEXEL; 0 in the other modes): FSR 2 at native size
+## is on (global shader uniform `card_bias`, ReimaginedProps.CARD_TEXEL; 0 in the other modes): FSR 2 at native size
 ## does not settle on cut-out detail smaller than a pixel, it flickers in a still picture. 1 halves the cards'
 ## flicker and keeps the leafy outline; 2 and more are calmer still but turn the crowns into blobs.
 const CARD_BIAS := 1.0
@@ -92,7 +92,7 @@ const EXP_K_MAX := 2.0
 ## brightness, contrast, saturation (Godot's adjustments, after the tonemapper) and a per-channel curve
 ## out = lift + in × (gain - lift) (a GradientTexture1D as the colour correction): gain tints the highlights, lift the
 ## shadows. The whole frame including the painted sky. × the panel's "Colour grade" (0 = neutral, 1 = as listed).
-## "green_sat", "green_hue" (2026-12-18, the modern look's postcard grade): the saturation (x) of the yellows and
+## "green_sat", "green_hue" (2026-12-18, Reimagined's postcard grade): the saturation (x) of the yellows and
 ## greens (hue 50 ... 150 degrees, soft edges) and a hue shift of the greens (degrees, negative = towards gold; full
 ## from 75 to 140 degrees, none below 50 and above 165). With either set the curve and both go into one 3D lookup
 ## table instead of the 1D curve.
@@ -180,7 +180,7 @@ var look_saturation := LOOK_SATURATION # panel "Base saturation" (--basesat=<x>)
 var vignette_k := LOOK_VIGNETTE        # panel "Vignette" (--vignette=<k>)
 var vignette := Vignette.new()         # the vignette effect (vignette.gd); strength set in apply_look
 var look_labels: Array[Label] = []
-## The film curve of the modern look's look variant (ModernMaterial.begin_track; {} = the panel's values), Look
+## The film curve of Reimagined's look variant (ReimaginedMaterial.begin_track; {} = the panel's values), Look
 ## "Modern" only: "mapper" (TONE_MAPPERS, default agx), "white" and "agx_contrast" (instead of the panel's "Film curve
 ## white" / "Film curve contrast"; white is also the other mappers' white point), "exposure" (x "Look exposure").
 var tone := {}

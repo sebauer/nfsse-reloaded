@@ -462,7 +462,7 @@ var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... 
 var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
-var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with the modern look's distant landscape (ModernHorizon.HAZE_K: the land is seen 15 km out), else 1
+var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with Reimagined's distant landscape (ReimaginedHorizon.HAZE_K: the land is seen 15 km out), else 1
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
@@ -719,8 +719,8 @@ func car_sun() -> void:
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
-## With the modern look's look variant (look_scene; standard textures only) its fields lie over the track's.
-static var look_scene := {}            # {track: LIGHT_SCENE fields}: ModernMaterial.begin_track ({} without the modern look)
+## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's.
+static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
 static func light_scene(track: String, v: String = "") -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
 	if v == "" and look_scene.has(track): out.merge(look_scene[track], true)

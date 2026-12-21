@@ -74,10 +74,10 @@ void fragment() {
 }
 %s
 """
-## The light() of the track surfaces (see TRACK_SHADER; appended to it and to ModernMaterial.SHADER, so both light
+## The light() of the track surfaces (see TRACK_SHADER; appended to it and to ReimaginedMaterial.SHADER, so both light
 ## their surfaces the same way). Placeholder: code put behind the diffuse term of the sun and the pool lights
 ## (h, cndl, cndv, cldh, fdv, fdl and schlick5 are in scope): "" on most surfaces and on the skid marks,
-## ROAD_SPECULAR (the road's gloss) on the road strips, ModernMaterial's own specular highlight there. The diffuse
+## ROAD_SPECULAR (the road's gloss) on the road strips, ReimaginedMaterial's own specular highlight there. The diffuse
 ## term takes roughness 1, not ROUGHNESS: on a road strip that is only the tag for RoadReflections.
 const TRACK_LIGHT := """
 float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
@@ -129,7 +129,7 @@ void light() {
 ## level ground and burnt out white. In light() the sun's diffuse factor (Burley × N·L / π) is held at about
 ## SUN_FACE_CAP × sin(elevation) / π (what a level face gets, × the cap), a soft knee from SUN_FACE_KNEE of that
 ## (identical below it). The Burley factor is at most 1.74, so every sun above asin(1.74 / (CAP × KNEE)) ≈ 20° is
-## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and modern look, the distant landscape) and skid marks only.
+## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and Reimagined, the distant landscape) and skid marks only.
 const SUN_FACE_CAP := 10.0
 const SUN_FACE_KNEE := 0.5
 static func sun_light_consts() -> String:
@@ -233,7 +233,7 @@ var glow_view := false                 # --glowview: the emissive mask in magent
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (apply_to)
 var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing sprites (main.gd _collect_prop_anim, static_sprite_emission)
 var road_mats: Array[ShaderMaterial] = []   # the current track's road materials (apply_to)
-var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ModernMaterial): get "road_gloss" = road_k()
+var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ReimaginedMaterial): get "road_gloss" = road_k()
 var road_gloss := ROAD_GLOSS_DEFAULT  # game panel "Road gloss" (--roadgloss=<k>, 0 ... ROAD_GLOSS_MAX; 0 = matte, the old look)
 var wetness := 0.0                    # 0 = dry ... 1 = wet (no panel row yet: the rain TODO)
 var ssr_steps := SSR_STEPS_DEFAULT    # game panel "Road reflection steps" (--ssrsteps=<n>, --nossr = 0: off)
@@ -554,7 +554,7 @@ func set_far_glow(k: float) -> void:
 	for t in far_glow_texs: compose_far_glow(t)
 
 ## The road's effective gloss: the panel's "Road gloss" × the track's base (road_base), as on the game's road
-## (road_spec, the reflections); ModernMaterial's road strips get it as their "road_gloss".
+## (road_spec, the reflections); ReimaginedMaterial's road strips get it as their "road_gloss".
 func road_k() -> float:
 	return road_gloss * road_base
 

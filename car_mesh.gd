@@ -350,24 +350,24 @@ const SKY_SATURATION := 0.4
 ## colour and the sky cap stays). Faded in by the daylight (the estimate is the sky: no effect deep in tunnels) and off
 ## in "dark" scenes: there the coat and the lamp limit (COAT_LAMP_GAIN) are exactly as before; the factor is ≤ 1, so
 ## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). The knob is in units of
-## the game's horizon picture (classic look); with the modern look's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
+## the game's horizon picture (classic look); with Reimagined's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
 ## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
 ## zenith 0.2 linear against 0.06 ... 0.09, so the same knob gives the same perceived coat on both). Per sky source,
 ## not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones; a per-track
 ## normalisation to the sky's own brightness would undo exactly that. Default 0.12 (the owner's classic tuning: at the
 ## default coat the boot / roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36
-## (37.5), CL1 seg 300 15 (16)); modern 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
+## (37.5), CL1 seg 300 15 (16)); Reimagined 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
 ## HDRI 0.12 clamped the clouds out of bonnet and roof; 0.3 brings them back, 0.5 is about the same as off on CL1).
 ## 2026-12-18 (9aaece7 ... this fix) the default was 0.3 for both looks: the classic look's roof and boot mirrored
 ## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
 const COAT_KNEE := 0.12
 const COAT_KNEE_HDRI := 2.5
-## Modern look (HDRI sky, modern_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
+## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
 ## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
 ## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
 ## disc, the sun glint is the coat's sun), the same sky Godot's reflection path shows (the probe's sky and the
-## radiance cubemap), so the paint no longer mixes in the game's horizon picture, which the modern look does not
-## draw. sky_top is then the HDRI's zenith blue (ModernMaterial.sky_zenith_color, for sky_level), sky_horizon its
+## radiance cubemap), so the paint no longer mixes in the game's horizon picture, which Reimagined does not
+## draw. sky_top is then the HDRI's zenith blue (ReimaginedMaterial.sky_zenith_color, for sky_level), sky_horizon its
 ## horizon (haze_auto_color). Below the horizon the knee's estimate is the HDRI's horizon × SKY_GROUND_EST (the probe
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
@@ -419,7 +419,7 @@ const FLAKE_SPARK := 0.25
 ## Car fill light (Reloaded 2026-12-18, panel "Car fill light", car_fill, --carfill=<k>, 0 ... 2, default CAR_FILL): the
 ## game's car textures carry the artist's own shading (doors, sills and lower bumpers painted 2 ... 4 × darker than the
 ## roof, for the unlit game), so lit by the scene's flat ambient alone the faces turned from the sun fell to near black
-## under the modern look (dark paints became silhouettes). The fill adds the ambient once more on side and
+## under Reimagined (dark paints became silhouettes). The fill adds the ambient once more on side and
 ## down-facing faces, as emission: albedo (after the coat) × the scene's ambient colour × energy (SceneLight
 ## ambient_track, CarMesh.sky.amb) × car_fill × FILL_SHAPE (smoothstep from FILL_SHAPE.x (normal's world y, none above)
 ## down to FILL_SHAPE.y (full)) × (1 - smoothstep(0, FILL_SUN, N·L)) (faces lit by the sun keep their light). A sky / ground
@@ -500,7 +500,7 @@ static var sky_boost := SKY_BOOST           # "Sky in coat" (--skyboost=<k>): th
 static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection (horizon picture units; HDRI × COAT_KNEE_HDRI), 0 = off
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
-static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the modern HDRI sky, null = gradient
+static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the Reimagined HDRI sky, null = gradient
 static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × the sun highlights after their knee (COAT_SUN_GLINT_KNEE, COAT_SUN_KNEE), 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
@@ -714,7 +714,7 @@ uniform float sky_sat = 1.0;        // SKY_SATURATION
 uniform vec2 coat_knee = vec2(0.0, 0.0);   // COAT_KNEE level (0 = off), weight (daylight, 0 in dark scenes)
 uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);   // the sky's horizon fog: amount, fall (degrees), unused
 uniform vec3 sky_fog_col : source_color = vec3(0.7);
-// modern look: the HDRI sky (modern_material.gd SKY_SHADER) instead of the horizon picture
+// Reimagined: the HDRI sky (reimagined_material.gd SKY_SHADER) instead of the horizon picture
 uniform bool sky_hdri = false;
 uniform sampler2D sky_pano : filter_linear, repeat_enable;
 uniform vec4 sky_hd = vec4(0.0, 1.0, 0.7, 1.0);   // yaw, exposure, knee, gamma
@@ -740,7 +740,7 @@ vec3 hdri_sky(vec3 e) {
 	if (m > sky_hd.z) c *= (sky_hd.z + (1.0 - sky_hd.z) * (1.0 - exp(-(m - sky_hd.z) / (1.0 - sky_hd.z)))) / m;
 	return c;
 }
-// the coat's sky in direction r: the HDRI sky (modern look; below the horizon its horizon row), the horizon picture
+// the coat's sky in direction r: the HDRI sky (Reimagined; below the horizon its horizon row), the horizon picture
 // mapped as main.gd HORIZON_SHADER (above it the top colour), else a gradient horizon colour -> top colour
 vec3 coat_sky(vec3 r) {
 	if (sky_hdri) return hdri_sky(normalize(vec3(r.x, max(r.y, 0.0), r.z)));
@@ -758,7 +758,7 @@ vec3 coat_sky(vec3 r) {
 	return mix(sky_top, c.rgb, c.a);
 }
 // the environment's radiance in direction r as the probe sees its sky: coat_sky plus the sky's horizon fog
-// (main.gd HORIZON_SHADER, modern_material.gd SKY_SHADER); below the horizon the picture's bottom rows, with the
+// (main.gd HORIZON_SHADER, reimagined_material.gd SKY_SHADER); below the horizon the picture's bottom rows, with the
 // HDRI its horizon × SKY_GROUND_EST (an estimate of the scenery)
 vec3 env_est(vec3 r) {
 	vec3 col = coat_sky(r);
@@ -1696,7 +1696,7 @@ func apply_sky() -> void:
 		m.set_shader_parameter("sky_contrast", SKY_CONTRAST)
 		m.set_shader_parameter("sky_sat", SKY_SATURATION)
 		var sm := sky_material
-		var hd := sm != null and sm.get_shader_parameter("pano") != null     # modern look: the HDRI sky
+		var hd := sm != null and sm.get_shader_parameter("pano") != null     # Reimagined: the HDRI sky
 		m.set_shader_parameter("sky_hdri", hd)
 		m.set_shader_parameter("sky_has_pic", sm != null and not hd)
 		m.set_shader_parameter("sky_fog", Vector3.ZERO)
@@ -1751,7 +1751,7 @@ func boost_weight() -> float:
 	return 0.0 if bool(sky.get("dark", false)) else pow(daylight, COAT_BOOST_FADE_POW)
 
 ## The knee level of the "Coat limit" for the sky the coat mirrors: coat_knee is in units of the horizon picture;
-## with the modern look's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
+## with Reimagined's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
 static func coat_knee_level() -> float:
 	var sm := sky_material
 	var hd := sm != null and sm.get_shader_parameter("pano") != null
@@ -1895,7 +1895,7 @@ func _set_probe(on: bool) -> void:
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE; probe_wait = 0.0
 	probe.max_distance = PROBE_MAX_DISTANCE
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~ModernMaterial.DETAIL_LAYER   # no per-view glare / fog cones
+	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~ReimaginedMaterial.DETAIL_LAYER   # no per-view glare / fog cones
 	probe.reflection_mask = CAR_LAYER
 	probe.blend_distance = 0.0
 	add_child(probe)

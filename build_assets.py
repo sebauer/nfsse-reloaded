@@ -288,7 +288,7 @@ def run_glb(c, t, tri_p, fam, st):
     tool(c, 'track_glb.py', 'overlaps', tri_p, fam, os.path.join(d, t + '_overlaps.json'))
 
 
-# ---------------------------------------------------------------- upscale (optional, for the modern look)
+# ---------------------------------------------------------------- upscale (optional, for Reimagined)
 
 UPSCALE = 4                 # the factor of the models used
 UPSCALE_PAD = 16            # texels of context added on every side before upscaling, cut off again afterwards
@@ -325,10 +325,10 @@ def glb_textures(path):
 
 
 def upscale_names(t):
-    """the glb materials of track t the step upscales: those modern/<T>.json maps, without the emissive painted
-    lights of lights/emissive_<T>.json (they keep the game's texture in the modern look anyway)"""
+    """the glb materials of track t the step upscales: those reimagined/<T>.json maps, without the emissive painted
+    lights of lights/emissive_<T>.json (they keep the game's texture in Reimagined anyway)"""
     try:
-        with open(os.path.join(ROOT, 'modern', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(ROOT, 'reimagined', t + '.json'), encoding='utf-8') as f:
             want = list(json.load(f).get('materials', {}))
     except (OSError, ValueError):
         return []
@@ -404,7 +404,7 @@ def upscale_textures(exe, model, textures, d, work):
 
 def sign_board_box(a):
     """uv box [u0, v0, u1, v1] of a sign sprite's board (RGBA array): everything above its post, the post being the
-    rows whose opaque run is narrow, above an optional wider foot (as modern_props.gd sign_parts); None without such a post"""
+    rows whose opaque run is narrow, above an optional wider foot (as reimagined_props.gd sign_parts); None without such a post"""
     import numpy as np
     op = a[:, :, 3] > 127
     h, w = op.shape
@@ -427,9 +427,9 @@ def sign_board_box(a):
 
 def upscale_art_names(t):
     """{glb material: uv box or None (a sign: found in the picture)} of the prop sprites of track t whose artwork the
-    modern look puts on 3D objects (modern/<T>.json "props": signs, the street lamps' banners)"""
+    Reimagined puts on 3D objects (reimagined/<T>.json "props": signs, the street lamps' banners)"""
     try:
-        with open(os.path.join(ROOT, 'modern', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(ROOT, 'reimagined', t + '.json'), encoding='utf-8') as f:
             props = json.load(f).get('props', {})
     except (OSError, ValueError):
         return {}
@@ -511,7 +511,7 @@ def units_upscale(c):
         glb = os.path.join(c.out, 'tracks', t, t + '.glb')
         want = upscale_names(t)
         if not want:
-            continue            # no modern/<T>.json: nothing uses upscaled textures of this track
+            continue            # no reimagined/<T>.json: nothing uses upscaled textures of this track
         ok = exe and os.path.exists(glb)
 
         def go(st, t=t, glb=glb, want=want):
@@ -584,8 +584,8 @@ STEPS = [
     ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
      'analysis/<T>_anomalies.txt', 'reading (phantom collision, TODO.md)'),
     ('upscale', False, 'optional', units_upscale, 'realesrgan-ncnn-vulkan (not part of the repo)',
-     'tracks/<T>/<T>.glb (the textures modern/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
-     'modern_material.gd (the modern look, --modern)'),
+     'tracks/<T>/<T>.glb (the textures reimagined/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
+     'reimagined_material.gd (Reimagined, --reimagined)'),
 ]
 STEP = {s[0]: s for s in STEPS}
 

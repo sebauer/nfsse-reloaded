@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Packs the views tools/bake_impostors.gd rendered of a plant model into its view atlas (the modern look's
-octahedral impostors: modern_props.gd OCTA_SHADER, docs/GRAPHICS.md "Octahedral impostors"). Called by the bake;
+"""Packs the views tools/bake_impostors.gd rendered of a plant model into its view atlas (Reimagined's
+octahedral impostors: reimagined_props.gd OCTA_SHADER, docs/GRAPHICS.md "Octahedral impostors"). Called by the bake;
 Python 3.9+ with numpy and Pillow.
 
     python3 tools/pack_impostors.py <bake folder>

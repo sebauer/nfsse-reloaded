@@ -15,10 +15,10 @@
 ## colour for a point (the shader works in world space). A track whose sea strips lie on both sides of the road
 ## (CL3 at the lighthouse) gets one mask and one plane per side (strip number of the terrain chunk).
 ##
-## The classic look's water. Born in the modern look, whose own sea is ModernOcean (modern_ocean.gd, driven from
-## ModernMaterial: --modern, the table entry "ocean" of modern/<T>.json, the HDRI sky, the look variants, the far
-## plane under the distant landscape); a track drawn in the modern look gets that one and none of this (apply()'s
-## `modern`). Here on its own: the switch `enabled`, the table SEA below,
+## The classic look's water. Born in Reimagined, whose own sea is ReimaginedOcean (reimagined_ocean.gd, driven from
+## ReimaginedMaterial: --reimagined, the table entry "ocean" of reimagined/<T>.json, the HDRI sky, the look variants, the far
+## plane under the distant landscape); a track drawn in Reimagined gets that one and none of this (apply()'s
+## `reimagined`). Here on its own: the switch `enabled`, the table SEA below,
 ## its own noise texture, the painted horizon as the sky, the sun's glitter capped like the car's sun highlights
 ## (CarMesh.SUN_SPEC_GLSL) and the haze computed in the shader, towards the sky picture's colour.
 ##
@@ -64,8 +64,8 @@ const GLITTER := 0.5
 ## name(s) of the sea strip, "shore" = the v range of its texture where the water ends and the painted rocks and sand
 ## begin (v 0 = the strip's outer edge), optional "deep" / "shallow" (sRGB) for a track or variant whose painted
 ## sea has other colours, optional "reflect" (× the sky's mirror picture, default 1: under CL3's golden sky the full
-## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (The modern look's sea has
-## its own entry, modern/<T>.json "ocean".) "kind": "lake" = an enclosed lake (see
+## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (Reimagined's sea has
+## its own entry, reimagined/<T>.json "ocean".) "kind": "lake" = an enclosed lake (see
 ## the header), optional "wave" / "foam" / "glitter" for calmer water (defaults WAVE, FOAM, GLITTER), "far_mirror" =
 ## the share of the mirrored horizon picture in a lake's far colour (default 0).
 
@@ -267,11 +267,11 @@ static func entry(track: String, variant: String = "") -> Dictionary:
 	return e
 
 ## Puts the water on the strips named by SEA (see there) and adds the planes under `parent`. Nothing while the sea
-## is off, the track has no entry, or the track is drawn in the modern look (`modern`: its materials and its own sea,
-## ModernOcean, are on the strips).
-func apply(model: Node3D, track: String, variant: String, parent: Node3D, modern := false) -> void:
+## is off, the track has no entry, or the track is drawn in Reimagined (`reimagined`: its materials and its own sea,
+## ReimaginedOcean, are on the strips).
+func apply(model: Node3D, track: String, variant: String, parent: Node3D, reimagined := false) -> void:
 	mats.clear(); planes.clear(); active = false; _fog = Vector4(-1.0, 0.0, 0.0, 0.0)
-	var e := entry(track, variant) if enabled and not modern else {}
+	var e := entry(track, variant) if enabled and not reimagined else {}
 	if e.is_empty(): return
 	var want: Array = e.get("material", [])
 	var strips: Array[MeshInstance3D] = []
@@ -345,7 +345,7 @@ func _material(e: Dictionary, defs: String) -> ShaderMaterial:
 	m.set_shader_parameter("sun_min_a", CarMesh.SUN_SPEC_MIN_ALPHA)
 	return m
 
-## Tiling value noise for the waves and the shore's edge (made here, no asset; the same as ModernMaterial.noise).
+## Tiling value noise for the waves and the shore's edge (made here, no asset; the same as ReimaginedMaterial.noise).
 static func noise() -> ImageTexture:
 	if _noise == null:
 		var fn := FastNoiseLite.new(); fn.seed = 7; fn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
