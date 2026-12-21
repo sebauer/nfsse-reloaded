@@ -672,10 +672,13 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
 
 ### Sea
 
-Reloaded only, on by default (2026-12-16, `modern_ocean.gd`, class `ModernOcean`; panel "Sea" in "Scenery &
-rendering", reloads the track; `--nosea` / `--sea`). Knobs: [LIGHTING.md](LIGHTING.md) 2.9. Not part of the modern
-look: it was born there (branch `modern-assets`, b129eb8, driven by `--modern`, `modern/<T>.json` "ocean" and the
-HDRI sky) and was taken over on its own, same file and class, so a merge meets it in one place.
+Reloaded only, on by default (2026-12-16, `track_water.gd`, class `TrackWater`; panel "Sea" in "Scenery &
+rendering", reloads the track; `--nosea` / `--sea`). Knobs: [LIGHTING.md](LIGHTING.md) 2.9. The classic look's
+water, not part of the modern look: it was born there and taken over on its own. The modern look keeps its own sea
+(`modern_ocean.gd`, class `ModernOcean`, "Modern look" below: driven by `--modern`, `modern/<T>.json` "ocean", the
+HDRI sky and the look variants, with a far plane under the distant landscape); a track drawn in the modern look
+(CL1 with `--modern`) gets that one and none of this (`TrackWater.apply`'s `modern`), every other track and CL1
+without `--modern` this one.
 
 - The game paints the sea into the coast's outermost terrain strip and the world ends at its edge. CL1: strip 9
   (right) along the whole road, texture 8/C000 (blue water with painted waves, then dark shore rocks, sand towards
@@ -783,15 +786,1226 @@ HDRI sky) and was taken over on its own, same file and class, so a merge meets i
 - Known limits: no breaking waves and no depth (a level plane, the strip's foam is a fringe); the water does not show
   the scenery mirrored (only the sky picture); the mirror and the car's probe draw it like the main view.
 
-### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur
+### Anti-aliasing, ambient occlusion, eye adaptation, colour grade
 
 Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
 an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
 the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason), a
-per-track colour grade and a speed blur (the racing games' view blur: the near road and roadside streak along their
-motion from the point the car drives towards, growing with the speed; speed_blur.gd, a CompositorEffect on the main
-camera; a per-pixel motion blur was tried and removed again on 2026-12-17, history in git). Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
+per-track colour grade (a per-pixel motion blur was tried and removed again on 2026-12-17, a depth-aware speed blur
+on 2026-12-21: it smeared the opponents beside the car; history in git). Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
 the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
+
+#### Anti-aliasing modes (2026-12-17: TAA and FSR 2 added)
+
+Panel "Anti-aliasing" (Graphics → "Quality & performance"), `--aa=off|msaa2|msaa4|msaa8|taa|fsr2` (the older `--msaa=0|2|4|8`
+and `--nomsaa` still work). Default: FSR 2 (since 2026-12-17; MSAA 4x before: Sebastian found it clearly better in motion).
+
+| Mode | What it smooths | Price |
+|---|---|---|
+| MSAA 2x / 4x / 8x | polygon edges; alpha-cut edges (sprites, leaves, fences) only through alpha to coverage, coarsely; nothing once a leaf is smaller than a pixel | sharpest picture, no ghosting; the most GPU time of the three |
+| TAA (Godot's) | everything, over time: leaves, far crowns, thin wires, shader aliasing (specular, road texture) | clearly softer picture (also the road texture and HUD-less 3D lettering); ghosting behind fast motion |
+| FSR 2 (2.2, at the render scale: 1 = native) | the same as TAA | much sharper than TAA (own sharpening pass, `FSR_SHARPNESS` / "FSR 2 sharpening" / `--fsrsharp=<x>`, Godot's scale: 0 = sharpest ... 2 = none, default 1.5); ghosting risk as TAA; with "Render scale" below 1 it also does the upscaling |
+
+How the temporal modes are wired (post_fx.gd `apply_aa`, `temporal()`):
+
+- No MSAA and no SMAA with them (MSAA off: alpha to coverage does nothing, the leaves are the plain cut, which the
+  jitter resolves over time). The main window gets TAA or FSR 2 (`Viewport.scaling_3d_mode`, owned by PostFx; the
+  panel's "Render scale" only sets the scale); the rear-view mirror's SubViewport gets TAA in both.
+- Motion vectors: Godot writes them for everything opaque and alpha-cut, also for what the vertex shader moves by
+  `TIME` or by the camera's place (the grass' wind and growth, the cards turning to the camera): checked with
+  `--mvview` (Godot's motion vector debug draw: the standing camera shows vectors on the waving grass only).
+  Nothing in the project moves vertices by a per-frame uniform, so nothing needed a hand-written previous position.
+  No motion vectors: blended surfaces (smoke, dust, glass, skid marks, lamp glow), which may smear or ghost.
+- The plants' dissolve (model <-> card, forest, scatter's far end) is a screen pattern. In the temporal modes
+  it moves every frame (global shader uniform `temporal_dither`, project.godot `[shader_globals]`, set in
+  `PostFx._pre_draw`; `DITHER_STEP` px per frame over 64 frames) and so adds up to an even cross-fade; in the
+  other modes the uniform is 0 and the pattern stands as before.
+- The CompositorEffects (road reflections, sun glare, vignette) run after the transparent
+  pass, which in Godot is BEFORE the temporal resolve: they work on the jittered frame and are resolved with it (no
+  change needed). SSAO and bloom are Godot's own and unchanged. The car's
+  reflection probe and the cockpit's light probe render on their own, without any of this.
+- A camera cut (view change, reset) has no history reset in Godot: the first frames after it blend with the old view.
+
+Cost, CL1 with `--modern`, 5120 x 1440, driving 150 km/h (`--perf=base`, GPU time of the main viewport, ms):
+
+| | MSAA 4x | TAA | FSR 2 |
+|---|---|---|---|
+| seg 12 | 9.3 | 7.0 | 7.8 |
+| seg 330 | 5.9 ... 6.9 (three runs) | 4.8 | 5.7 |
+
+Stills (seg 1180, standing): FSR 2 gives the cleanest leaves and far crowns and stays sharp; TAA is as smooth but
+visibly soft everywhere; MSAA 4x keeps stair steps on leaf edges. Stills cannot show ghosting at speed, so MSAA 4x
+stays the default until the temporal modes are judged in motion.
+
+#### Flicker of a still picture (2026-12-17)
+
+With FSR 2 the picture shimmers while the camera stands still (CL1, `--modern`). Measured with the flicker probe
+(verify/flicker_probe.gd + verify/flicker.py, main.gd `--flicker`, verify/README.md): the car is held at `--seg`,
+the HUD hidden; per state 90 frames to settle, then 32 consecutive frames are grabbed and each pixel's change from
+frame to frame is measured (grey levels 0 ... 255): the mean, and the share of changes above 24 levels (hard
+flicker: a pixel toggling between leaf and sky). One suspect is changed at a time, each right after a base
+(bases repeat within ±3 %); heat maps show where it flickers.
+
+    Godot --path . -- --track=CL1 --modern --seg=8 --stand --nopanel --nodebug --nodebugmap --flicker --flickersize=2560x1440
+
+2560 x 1440, standing, mean change / % of changes above 24 (FSR 2 rows: that suspect changed, the rest as the base):
+
+| state | seg 8 (start) | seg 1180 (bushes) |
+|---|---|---|
+| FSR 2 (base) | 0.82 / 0.376 | 1.07 / 0.55 |
+| TAA instead | 0.25 / 0.010 | 0.33 / 0.031 |
+| MSAA 4x instead (what changes: the grass blades waving; with the wind off 0.02 / 0.000) | 0.22 / 0.109 | 0.31 / 0.23 |
+| without `--modern`, FSR 2 / MSAA 4x | 0.15 / 0.008, 0.01 / 0 | 0.19 / 0.014, 0.01 / 0 |
+| plants off (scatter, forest, plant props) | 0.47 / 0.055 | 0.62 / 0.12 |
+| scatter off | 0.63 / 0.183 | 0.77 / 0.25 |
+| every plant as its card (no models) | 0.63 / 0.150 | 0.81 / 0.25 |
+| props off / forest off | 0.77 / 0.32, 0.78 / 0.41 | 1.04 / 0.52, 0.97 / 0.47 |
+| grass off / its wind off | 0.69 / 0.33, 0.75 / 0.35 | 0.84 / 0.43, 0.92 / 0.46 |
+| FSR 2 sharpening off (`--fsrsharp=2`) | 0.68 / 0.297 | 0.91 / 0.46 |
+| mip bias +1 / +0.5 (Viewport.texture_mipmap_bias) | 0.72 / 0.344, 0.77 / 0.358 | 0.92 / 0.48, 1.01 / 0.53 |
+| dissolve pattern standing (`temporal_dither` 0) | 0.82 / 0.379 | 1.07 / 0.54 |
+| all modern objects off | 0.29 / 0.002 | 0.34 / 0.002 |
+
+No measurable share (within the bases' spread): the dissolve pattern's movement, ocean, rails and fences, sun
+glare, SSAO, bloom, volumetric fog, sun shadows, the blur (the motion blur then; the probe's suspect is the speed
+blur now, not measured again), particles, the car and its reflection probe, the
+horizon's trees; road reflections only a little on the road (mean -0.01 ... -0.05). Under TAA the same suspects
+are small: plants off 0.26 -> 0.22 (seg 8), grass off -> 0.21. At 5120 x 1440 (seg 8) the wide picture shows more
+grass at the sides: FSR 2 1.31 / 0.73, grass off 0.75 / 0.33, plants off 1.01 / 0.51, TAA 0.47 / 0.10.
+
+What it means: the flicker shows in the plants (85 % of the hard flicker at 2560 x 1440) and the grass, but its
+cause is FSR 2's resolve at native size: with the same assets Godot's TAA is 18 ... 37 times calmer, MSAA is still.
+FSR 2 does not settle on alpha-cut detail smaller than a pixel (each frame's jittered coverage passes its history
+clamp) and its sharpening adds to it. Even the plants' plain cards shimmer at their cut edges, so other plant
+assets alone would not remove it. Levers: the AA mode (TAA: calm stills, a softer picture; ghosting in motion not
+judged), less FSR 2 sharpening, cards from a shorter distance, a softer leaf alpha or a positive mip bias for the
+leaves only, fewer and wider far grass blades.
+
+#### Flicker: what was done about it (2026-12-17, second round)
+
+FSR 2 stays the default. Every lever of the list above was measured with the probe (CL1 `--modern`, standing, 2560 x
+1440 unless noted; numbers: % of changes above 24 levels, the hard flicker; bases repeat within ±3 %, with the grass
+waving in gusts at 5120 x 1440 only within ±15 %).
+
+What the flicker is made of (a correction of the first round's reading):
+
+- The plant MODELS, not their textures. The leaves of the scanned plants are geometry (each leaf its own few
+  triangles with the leaf's outline, 2 ... 4 px wide at 30 m), so nothing on the texture side reaches them: a mip
+  bias of +2 / +4 on the leaf maps, a lower leaf threshold, no specular, no normal map, full crown normals, no back
+  light: all within the bases' spread. Half of the hard flicker at seg 8 are the scatter's bushes (`searsia_small`,
+  thin twigs and narrow leaves before bright grass), also the ones 20 ... 60 m away.
+- The CARDS flicker at their cut and inside (leaf against the dark gap in the picture): every plant as its card is
+  0.156 (seg 8) against 0.376.
+- The grass does not flicker, it waves: with the wind off the grass costs 0.03 at seg 1180 and 0.01 at 5120 x 1440
+  seg 8; "grass off" removes the wind's motion from the measurement (0.77 -> 0.33 at 5120 x 1440), which the probe
+  counts as change. MSAA 4x measures the same waving (0.10 at seg 8).
+
+Adopted (all three together: the table's "before" -> "after"):
+
+- **Cards read one mip level coarser under FSR 2** (`PostFx.CARD_BIAS` 1, `--cardbias=<x>`, global shader uniform
+  `card_bias`; `ModernProps.CARD_TEXEL`, used by the impostor, forest and far-woods card shaders; 0 in every other
+  mode and in orthogonal passes: sun shadows, the impostor bake). Colour and alpha come from the coarser level and
+  the threshold's mip level counts it in, so twigs and gaps below about two pixels merge into the crown instead
+  of toggling. All plants as cards: 0.156 -> 0.104 (bias 1), 0.089 (2), 0.083 (3); the forest's ninth of the
+  picture 0.55 -> 0.31 -> 0.23 -> 0.14 mean. From 2 on the crowns' outlines turn into round blobs (the cartoon
+  look TAA was rejected for); 1 keeps the leafy outline.
+- **FSR 2 sharpening 1.5** (`PostFx.FSR_SHARPNESS`, was 1; panel 0.5). Flicker and sharpness go together, there is
+  no free value: 1.25 / 1.5 / 1.75 / 2 (none) give -4 / -8 / -11 / -22 % hard flicker for 90 / 91 / 84 / 75 % of
+  the road texture's fine contrast (mean absolute Laplacian of a road crop; 1 = 100 %). 1.5 is as sharp as 1.25
+  and calmer.
+- **Grass**: a blade is never narrower than `ModernGrass.MIN_PX` 1.5 px at its root (the far blades were 1 ...
+  1.8 px wide and thinner towards the tip) and its own colour and sheen give way to the ground's over
+  `BLEND` 30 ... 90 m (before: only where the blades sink, 87 ... 125 m). The standing grass' own flicker at seg
+  1180: 0.034 -> 0.013. Fewer far blades (`KEEP`) added nothing measurable and was left.
+
+| hard flicker, % > 24 (mean change) | before | after | after, wind off (before) |
+|---|---|---|---|
+| 2560 x 1440, seg 8 | 0.375 (0.82) | 0.300 (0.72) | 0.273 (0.347) |
+| 2560 x 1440, seg 1180 | 0.51 ... 0.55 (1.04) | 0.46 ... 0.50 (0.96) | 0.397 (0.460) |
+| 5120 x 1440, seg 8 | 0.75 ... 0.81 (1.34) | 0.58 ... 0.76 (1.20) | 0.273 (0.341) |
+| 5120 x 1440, seg 1180 | 1.0 ... 1.4 (1.7) | 0.76 ... 1.25 (1.5) | 0.416 (0.474) |
+
+("before" = the same run with the three knobs at their old values, `--flicker=card_bias=0&sharp=1&g.min_px=0&g.blend=87.5/125`,
+which reproduces the first round's numbers.) So about -20 % at seg 8 and -10 ... -14 % at seg 1180; what is left are the
+plant models. Cost: none measurable (5120 x 1440, seg 12, `--perf=base`: 7.91 -> 7.85 ms GPU).
+
+Measured and NOT adopted:
+
+- **Cards from a shorter distance** ("Plant detail distance", `ModernProps.lod_k`; with the three changes above):
+  4.25 (default) 0.300 / 0.465 (seg 8 / 1180), 2: 0.279 / 0.440, 1: 0.216 / 0.394, every plant a card: 0.08 /
+  0.16 ... 0.20. Even at 1 (bushes cards from 55 m, trees from 80 m) only -28 % / -15 %: the models within 50 m
+  carry most of it. Left at 4.25: the gain is not large, and a model and its card differ visibly at 50 ... 100 m
+  (the card is brighter and fuller, every bush the same picture).
+- **The cut's texture lookup without the camera jitter** (the lookup moved back by this frame's jitter, taken from
+  the projection matrix, so the cut stands still on the screen): cards 0.153 -> 0.126, but worse than the mip bias
+  alone when combined (0.106 against 0.089), and no anti-aliasing of the cut. On the models it reads beside the
+  leaf's own triangle (bluish, thinned leaves).
+- **The plant models' vertices without the jitter** (`POSITION` from a projection without it): the models' share
+  falls by two thirds at seg 8, but the plants then have no anti-aliasing at all, their motion vectors are wrong
+  by the jitter's step, half the jitter gains nothing (0.357), and on the waving grass it adds flicker (its corner
+  of the picture at seg 1180: 1.4 -> 2.5 mean change).
+- **An invisible depth shell around each scattered bush** (so FSR 2's depth test sees one closed body): at most a
+  quarter of the bushes' share; not worth what it does to everything drawn after it.
+- A lower scene exposure before FSR 2 (camera exposure × 1/4, tonemap × 4): no clear effect.
+
+What is left and what would help: the remaining flicker is the plant models near and at mid distance, above all the
+twiggy scatter bush. It is geometry smaller than FSR 2 at native size can hold still, so the levers are assets and
+levels of detail, not shaders: a bush with fewer and broader leaves and no free-standing twigs; for every plant a
+middle level whose leaves are a few big alpha-cut clusters instead of single leaves (the mip bias then works on
+them as on the cards); or leaf islands that grow and thin out with the distance in the vertex shader (the grass'
+`keep` / `WIDEN`; needs each leaf's centre in the mesh). Or the mode: TAA is 15 ... 30 times calmer, MSAA does not
+flicker at all.
+
+#### Leaf textures with mipmaps (2026-12-18, third flicker round)
+
+All glTF textures of the plant models were imported without mipmaps (found in the second round: that is why no mip
+bias on the leaf maps had any effect there). A leaf map without mip levels is read at random texels once it is
+minified; under FSR 2 that toggles from frame to frame. Mipmaps are on now (`mipmaps/generate=true` in the
+`.import` files under `assets/modern/props/*/textures/`). Turning them on alone had three side effects, each
+with its cause and fix (`tools/make_modern_props.py mips`, `ModernProps.ALPHA_MIP`):
+
+| side effect | cause | fix |
+|---|---|---|
+| bright specks on bushes | the scans' roughness maps are 0 (a mirror) outside the leaves; a mip level that reaches over a leaf's edge reads it | the normal and AO / roughness maps are filled in outside the leaves from the leaves around (push-pull over the mip pyramid), only where no opaque material shows the texel |
+| dark leaf edges | the colour under the transparent texels was filled only 24 texels deep (beyond: dark), and the rim of a leaf holds the photo's black background | the colour under every texel that is not fully opaque (alpha below 230) is filled the same way |
+| thin crowns, at 200 m half a tree gone | the mip levels average the alpha down; the fixed cutoff (0.33) then cuts more and more away. And beyond level 5 a texel is bigger than a leaf cluster: it holds the map's mean alpha, all leaves pass or all fail | the alpha threshold per mip level that keeps the coverage (`props/leaf_alpha.json`: per model file and material, levels 0 ... 7), and no level beyond `LEAF_MIP_MAX` 5 is read (`leaf_texel`: `textureLod` with the level worked out in the shader) |
+
+How the thresholds are measured: the mesh's triangles are drawn into the texture's uv square (the texels the mesh
+really shows: 4 % of the searsia map, 50 % of the jacaranda's); per mip level (box filtered, as the import makes
+them, then read bilinearly at 4 x 4 points per texel, as the shader reads between texels) the threshold is the
+alpha value at which as much of those texels is left as level 0 shows. A threshold taken at the texels alone lost
+thin leaves (interpolation flattens their peaks). No threshold goes below `FAR_MIN` 0.4 x the cutoff (a leaf may
+grow by the blur of its level, a card never opens up as a plate).
+
+`"far_fill"` (modern/sets.json, per model; the roadside jacaranda: 0.5): the share of the gaps between the leaves
+that closes from mip level 1 to 4. Without mip levels the minified map was cut at random texels and FSR 2 added
+that up to a veil of the leaves' mean opacity: two leaf cards behind each other looked closed. The filtered cut is
+full or nothing per pixel: the same mean coverage, but holes, and the jacaranda's flat crown looked thinner than
+before. 0.5 gives its far crown back. The bushes are left at 0: with it their far leaf cards showed as plates.
+
+Measured: the slope bushes' pixels on the test stills have the same mean colour with and without mip levels
+(102 / 99 / 17 against 102 / 99 / 17 of 255) and the same share of dark pixels (0.42 / 0.43); what changes is the
+grain (the leaves read smoother). `--noleafmips` shows the state before (no mip levels read, the old threshold).
+
+#### Octahedral impostors (2026-12-18, third flicker round)
+
+A plant's card flickers about half as much as its model under FSR 2, but switching earlier was turned down in the
+second round: model and card differed in plain sight (the card one front picture with its light baked in: brighter
+and flatter than the model, the same picture for every plant and from every side). The cards of the four roadside
+and slope plants (palm, jacaranda tree, the two searsia bushes: 523 props and the scatter's bushes) are now
+octahedral impostors: many views of the model, not lit, and the light worked out on the card as on the model.
+
+**Technique.** After Ryan Brucks' "Octahedral Impostors" (Epic Games, 2018); our own baker and shader. Looked at
+first: wojtekpil's "Godot Octahedral Impostors" (MIT, an editor plugin for Godot 3.2; its users bake in Godot 3 and
+port the shader by hand), hdrsniped's "Octahedral Impostor LOD" (Godot 4.0, a custom licence that asks for
+credit), zhangjt93's "godot-imposter" (MIT, Godot 4, another kind of impostor). None fits what the cards here must
+do besides (the dissolve to the model per pixel, the sun's shadow pass, MultiMesh instances, the FSR 2 mip bias,
+the model's own crown normals), so nothing was taken over.
+
+**The atlas** (`tools/bake_impostors.gd` + `tools/pack_impostors.py`; `modern/sets.json` "octa": `grid`, `frame`,
+`super`). 8 x 8 views of 256 px in a 2048 px picture, from the upper half of the directions around the model (a
+hemi-octahedral map: the atlas' border is the horizon, 28 views about 13° apart, its centre the view from above),
+each a parallel view of the model's bounding sphere x `IMPOSTOR_K` 1.05. Three pictures per model, drawn with the
+model's own material (`PLANT_SHADER`) so that everything it does is in them:
+
+| file | holds | import |
+|---|---|---|
+| `<model>_octa_a.webp` | the albedo (maps x tint) and the cut-out's coverage as alpha | BC7, mipmaps (read as sRGB) |
+| `<model>_octa_n.webp` | the normal the model lights with (crown normals at their far blend, normal maps; model space) and the depth (towards the camera, from the plane through the sphere's centre) | BC7, mipmaps |
+| `<model>_octa_m.webp` | leaf or wood (red: the leaves' light from behind and their sheen), roughness (green); 1024 px | BC1, mipmaps |
+| `<model>_octa.json` | the sphere (`centre`, `radius`), `coverage`, the alpha threshold per mip level | read by `ModernProps.octa` |
+
+- Not anti-aliased: a texel is one leaf or one gap, with that leaf's colour and normal, as a pixel of the model is.
+  The first bake drew every view twice as big with MSAA 8x and shrank it: a soft alpha that the cut turned into
+  closed patches with one even colour and normal each. The crowns lost their holes and their leaves' play of
+  light: blobs. Only the palm is drawn bigger and shrunk (`"super": 2`): its fronds are narrower than a texel and
+  single texels made dotted lines of them.
+- Where a view shows nothing, colour, normal and depth are filled in from what is around (push-pull, per view):
+  no mip level and no filter mixes black into a crown's edge. A view is a power of two wide and lies on the
+  atlas' grid, so the mip levels never mix two views.
+- Why 8 x 8 x 256: a view covers 25.6 m (tree), 18.3 m (palm), 4.2 m and 2.6 m (bushes), that is 10 ... 100 texels
+  per m. At 1440 rows (the camera's 65° upright) a pixel is 1 m / 14 at 80 m: the tree's views are 1 : 1 at about
+  115 m, the palm's at 80 m, the bushes' at 18 m and 11 m. Nearer than that a card is magnified and goes soft (the
+  tree at 80 m: 1.4 x, still good in the stills). 12 x 12 views of the same size would be 3072 px (2.25 x the
+  files and the memory); with the depth correction below 8 x 8 blends without ghosts.
+- Size: 8.8 MB in the repository (lossy WebP, quality 92, alpha exact; as PNG they were 34.7 MB, most of it the
+  normals' grain; the card's brightness and coverage against the model's are the same with both), 12 MB of video
+  memory per model (two BC7 pictures of 2048 px and one BC1 of 1024 px with their mip levels).
+
+**The card** (`ModernProps.OCTA_SHADER`). A square through the sphere's centre, square to the direction from the
+centre to the camera's place, in the model's own frame (the card's node or MultiMesh instance has the model's
+transform): the direction, seen from the model, picks the three views around it and their weights, so every plant
+shows the side its turn puts towards the camera, and circling one changes the views smoothly. Per view the pixel's
+line of sight is cut with that view's picture plane and, with the view's depth there, once more with the plane
+through the surface: the three pictures lie on each other where the crown is (no ghosts in the blend; `parallax`,
+`--octaparallax=<0..1>`). A camera below the centre's height reads the horizon's views and the card stands upright
+(its foot does not dip into the ground).
+
+**Lighting parity.** The card hands the engine's own light code what the model hands it: the albedo, the baked
+normal (so the crown's lit and shaded side, any sun), roughness, and by the leaf / wood picture the leaves' light
+from behind and sheen (the values are read from the model's materials). `LIGHT_VERTEX` is the surface's own place
+(from the depth), so the card takes shadows as the model does: both are shaded by the same shadow card, the half of
+the crown behind it dark on both. In the sun's shadow pass the card stands upright, turned to the light, and shows
+the plant as the light sees it: the shadow on the ground is the plant's own outline from the sun (it was the front
+picture's). The crown normals' far blend is in the atlas; the model reaches it at the latest where the dissolve
+starts (`crown_dist`), so the two have the same look where they hand over. Checked by `verify/impostor_parity.gd`
+(model and card alone, same camera, the sun from four sides; needs a window): the card's mean brightness is within
+-5 ... +8 % of the model's for all four plants, its coverage within -5 ... +2 % (the palm: -12 %). In the game
+(seg 1170, a bush of 30 pixels at 114 m): mean colour 60 / 68 / 32 as card, 56 / 67 / 32 as model.
+
+**The cut.** Alpha test, with the threshold per mip level that leaves the crown's true coverage (the mean alpha of
+the atlas; measured by the packer on each level as the shader reads it, bilinear between the texels):
+`alpha_mip` in `<model>_octa.json`. Under FSR 2 every map is read `card_bias` (1) mip level coarser, as the other
+cards. Tried and dropped: a soft cut by the moving dissolve pattern (to get the palm's feathery fronds as partial
+coverage): FSR 2 does not add it up, it eats holes into trunks and adds 6 ... 44 % hard flicker.
+
+**What still differs** (stills `switch_<tree|bush|palm>_<model|impostor>.png`, at "Plant detail distance" 1):
+
+- Tree at 88 ... 105 m, bush at 54 m: same outline, same lit and shaded sides, same colour; the card is a little
+  smoother inside (it reads one mip level coarser) and lacks single twigs and the smallest holes.
+- Palm: its model's fronds are a feathery veil of leaflets thinner than a pixel; a card can only cut them out as
+  solid shapes of the same coverage. At 240 m the crown is darker and knobbier than the model's. So the palm
+  never becomes a card nearer than `"near_min"` 240 m, whatever the plant detail distance.
+- Far away (a bush of 30 pixels) the card is the same shape with the same light and shadow halves but smooth:
+  no speckle. That is the part that does not flicker.
+- A card magnified (the tree nearer than about 80 m) goes soft and flat: below "Plant detail distance" 1.
+
+**Flicker and the plant detail distance** (CL1 `--modern`, FSR 2, standing, 2560 x 1440, the grass' wind off; %
+of pixel changes above 24 levels, seg 8 / seg 1180; "before" = the state before this round, 0.273 / 0.398):
+
+| "Plant detail distance" (`--lod`) | model within: tree / palm / bush / slope bush | hard flicker | against before | model ↔ card |
+|---|---|---|---|---|
+| 4.25 (default) | 340 / 510 / 212 / 234 m | 0.183 / 0.274 | -33 % / -31 % (the mipmaps) | not seen (as before: far away) |
+| 3 | 240 / 360 / 150 / 165 m | 0.176 / 0.257 | -36 % / -35 % | not seen |
+| 2 | 160 / 240 / 100 / 110 m | 0.166 / 0.228 | -39 % / -43 % | not seen in the stills |
+| 1.5 | 120 / 240 / 75 / 83 m | 0.157 / 0.234 | -43 % / -41 % | as 1 |
+| 1 | 80 / 240 / 50 / 55 m | 0.134 / 0.200 | -51 % / -50 % | tree and bush: only side by side (smoother, no single twigs); palm: knobbier crown at 240 m |
+| 0.75 | 60 / 240 / 38 / 41 m | 0.120 / 0.176 | -56 % / -56 % | the tree's card is magnified 1.9 x: soft |
+| 0.5 | 40 / 240 / 25 / 28 m | 0.099 / 0.149 | -64 % / -63 % | trees flat and soft; bushes still close |
+| 0.3 | 24 / 240 / 15 / 17 m | 0.107 / 0.213 | worse again | magnified cards flicker at their cut |
+
+With the old front-picture cards (`--noocta`) the numbers are the same within the bases' spread (1: 0.129 /
+0.203; 0.5: 0.085): the gain of this round is not less flicker per card but a card that can stand nearer. Without
+the FSR 2 mip bias the new cards are clearly worse (`--cardbias=0` at 1: 0.174 / 0.234): it stays 1.
+
+The four agreed measurements, before -> after at the default 4.25 -> at 1 (wind off; with the wind in brackets):
+
+| hard flicker, % > 24 | before | after, 4.25 | after, 1 |
+|---|---|---|---|
+| 2560 x 1440, seg 8 | 0.273 (0.31) | 0.183 (0.21) | 0.134 (0.16) |
+| 2560 x 1440, seg 1180 | 0.398 (0.48 ... 0.50) | 0.274 (0.35 ... 0.36) | 0.200 (0.27 ... 0.28) |
+| 5120 x 1440, seg 8 | 0.273 (0.61 ... 0.68) | 0.169 (0.51 ... 0.59) | 0.132 (0.46) |
+| 5120 x 1440, seg 1180 | 0.434 (0.87 ... 1.22) | 0.331 (0.75 ... 1.05) | 0.258 (0.66 ... 0.98) |
+
+The default stays 4.25 until the change at 1 has been judged in the game (panel "Plant detail distance", `--lod=1`).
+
+**Cost** (5120 x 1440, seg 12, 150 km/h, `--perf=base`, GPU ms of the main viewport, two runs each): before 7.58 /
+7.62; after 7.00 / 7.02 (the mip levels: the minified maps are read from small levels); with `--noocta` 6.87 (the
+atlas cards cost about 0.15 ms: three maps and three views per pixel, plus the depth step); at "Plant detail
+distance" 1: 6.31 (3.5 instead of 5.6 million triangles).
+
+**Knobs:** `modern/sets.json` "models": `octa` (`grid`, `frame`, `super`), `near_min`, `far_fill`;
+`tools/bake_impostors.gd` (`--only=<model>,...`, `--octa`, `--front`; run it after changing a model, its textures,
+its tint or `--crown`), `tools/make_modern_props.py mips` (`FAR_MIN`); `ModernProps`: `LEAF_MIP_MAX`, `--noleafmips`,
+`--noocta`, `--octaparallax=<0..1>`; `PostFx.CARD_BIAS`. Not done: the forest's and the far woods' cards (their
+models and cards share one matte shading already and are never near), the rocks (not plants), wind.
+
+## Modern look (experimental)
+
+Reloaded only, a prototype (2026-12-15), default off: `--modern` or the game panel's "Reimagined track (experimental, CL1)"
+(tab Reimagined; it reloads the track). The question behind it: how far do free photographed materials
+and shaders get a track of 1996 towards a current look, without anybody painting textures? Only CL1 has a table so far.
+With the switch off nothing of it touches the scene (`ModernMaterial.apply_to` / `apply_sky` return at once).
+Code: `modern_material.gd`; tables: `modern/sets.json`, `modern/<T>.json`; files: `assets/modern/` (CC0, listed in
+[ASSETS.md](../ASSETS.md) "Third-party CC0 assets").
+
+Not to be mixed up with the panel's "Look: Classic / Modern" (`--look`, the film curve and base grade of
+post_fx.gd, LIGHTING.md 1.11.7): that one is the picture's tone and applies with and without this switch.
+
+With the post effects (merged 2026-12-16; LIGHTING.md 1.11): the modern look is drawn through the same post chain
+as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare). What was fitted:
+
+- **Road gloss.** The reflections of cars, lamps and tunnel lights on the road are postfx's screen-space road
+  reflections also on the modern asphalt: the modern material of a road strip (`TrackSurfaces.road_strips`, the
+  track material's meta "road") writes the same roughness tag (`RoadReflections.ROAD_TAG`) into the normal-roughness
+  buffer; the reflection there follows the asphalt's normal map (slightly broken up). The sheen of the sun and the
+  pool lights is the modern shader's own highlight (`SPEC_CODE`, per pixel from the set's roughness and normal map),
+  not `TrackMaterial.ROAD_SPECULAR` (one roughness, the strip's flat normal): never both, so no double highlight. On
+  road strips the panel's "Road gloss" scales it (`road_gloss`; 1 = `SUN_SPEC` as before, 0 = matte), without the
+  track's base factor (`SUN_SPEC` is the calibration here). The shoulders and the terrain are not road strips: their
+  highlight is always × 1 and they get no reflections, as with the game's textures.
+- **Alpha to coverage** on every cut-out of the look, as on the game's sprites (`PostFx.A2C_RENDER_MODE`,
+  `ALPHA_EDGE` 0): the leaf and frond materials of the plant models, the impostor cards, banners and notice boards
+  (`ModernProps._a2c`, `IMPOSTOR_SHADER`), the chain-link mesh (`LINK_SHADER`, its `discard` became an alpha scissor
+  with the same threshold). Under MSAA the cut's edge is smoothed; with MSAA off the cut is the same as before
+  (the thresholds did not change). The grass blades, rails, signs, lamps and rocks are geometry: MSAA alone.
+- **Unchanged on purpose:** the impostor cards' threshold falling with the mip level, and the fence's far dither
+  (tried: coverage from the mip alpha under MSAA, an even veil without the dots, but of another strength than the
+  dither and without depth; not calibrated, left out). The plants' near / far switch and the grass thinning were
+  rebuilt in the stabilisation round (below).
+- **Diffuse light:** `TRACK_LIGHT` takes roughness 1 in its Burley term since the road gloss (ROUGHNESS is the tag
+  on a road strip), so the modern surfaces' diffuse light is now exactly the game textures'; the set's roughness
+  reaches the highlight through the varying `m_rough`.
+- **Ambient occlusion:** the sets' AO maps (`AO`, `AO_LIGHT_AFFECT` 0.35) and the SSAO combine (Godot takes the
+  darker of the two).
+- Measured with all of it (1600 x 900, RX 9070 XT, 840 frames from segment 240 / 985 at 150 km/h, `--print-fps`,
+  default post settings): 257 / 382 FPS without `--modern`, 220 / 312 with it (with `--nomsaa`: 207 / 314).
+- Open: the HDRI's own sun only shares the scene sun's heading (the hero sky draws a sun at the scene sun's
+  direction, where the sun glare stands too); the HDRI is graded by the Look like the horizon picture (its roll-off
+  below 1 was tuned for the linear tonemapper). The car's clear coat mirrors the HDRI since 2026-12-18 (before: its
+  "Sky in coat" and "Coat limit" still read the horizon picture; see "Car materials", "What the paint reflects in the
+  modern look").
+
+What it does:
+
+- **Materials.** `modern/<T>.json` "materials" maps a glb material (= one game texture) to a material class of
+  `modern/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven or ambientCG set of albedo, normal and
+  AO / roughness maps, 1K; which ones: "Ground sets for the Pacific coast" below). After `TrackMaterial.apply_to` the mapped surfaces get `ModernMaterial.SHADER` instead.
+  It projects the set in world space (from above, or from three sides for walls and slopes), so there are no seams
+  between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
+  the mask. A side of the three-sided projection that would count less than 3 % is not read at all (`TRI_MIN`; level ground reads one projection instead of three: 5 texture reads
+  per set instead of 15, with the screen derivatives handed to `textureGrad`). Against visible tiling every set is sampled at two scales (the coarse one, turned, takes over with
+  distance) and a noise varies the brightness over some 10 m.
+- **Original ↔ photo** (panel slider, `--modernmix=<0..1>`, default 0.2 since 2026-12-18 (Sebastian, in game); reworked 2026-12-16). The first version
+  (= 1) showed the set's own picture, tinted to the game texture's colour: clean, but the road lost what the game's
+  artists had painted into it (patches, cracks, tar seams, worn edges, the shoulders' broken ground) and looked
+  uniform. So the roles are the other way round now, the classic detail-texture approach. At 0 the visible surface is
+  the game's own texel, bilinear with a mild unsharp mask where it is magnified (`SHARPEN`), and the set only adds
+  what a 128 px texture cannot hold: its fine brightness detail around 1 (`DETAIL_K`; luminance only, so no colour of
+  the photo and no pattern of its own), the normal map, roughness / AO and the specular response. The game texture's
+  brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed.
+- **Ground sets for the Pacific coast** (2026-12-18; `modern/sets.json` "classes"). The first sets were picked for
+  the tinted photo side; at "Original ↔ photo" 0.2 the picture was mostly the upscaled game texture, and that is
+  what read as painted: the shoulder's brush-stroked dark gravel, streaky asphalt, slopes of one colour. Now:
+  asphalt = ambientCG Asphalt031 (grey, visible aggregate, as a chip-sealed coast road; CL1's road colour 0.43
+  instead of 0.33), shoulder = Poly Haven dry_ground_rocks (dry dirt with small stones; sandy_gravel, a light decomposed granite, until the shoulder round below), grass = ambientCG Ground037
+  (grass with bare patches), rock = Poly Haven marble_cliff_03 (a bedded, jointed cliff), sand = ambientCG
+  Ground093C (light beach sand). Three new fields per class:
+  - `photo`: the class' own share of the photo side. With the slider at `PHOTO_FULL` (0.2, the default) or more
+    a surface shows at least this much of the set's picture; the slider still goes higher, and below 0.2 the
+    share falls to 0 with it (0 = the game's texture everywhere, as before). Asphalt 0.55, shoulder 0.8 (the
+    photo dominates: the game's shoulder texture is the painterly one), grass 0.35, rock 0.5, sand 0.6, concrete
+    none. A track's material entry can name its own `photo`. On a texture of two grounds each layer has its own.
+  - `tint`: x how far the set's colour is pulled to the game texture's colour (shoulder 0.35, rock and sand 0.6:
+    more of the photo's own colour; the others 1).
+  - `macro` (`dry`, `lush`): x the colour in patches of some 80 m, broken up at 25 m (`MACRO_M` 420 m per repeat
+    of the noise; `ModernMaterial.MACRO_CODE`): the grass golden-dry here and green there, so a hillside is not
+    one colour. The grass blades take the same factor (`ModernGrass._set_ground`), so blades and ground agree.
+  The road's lines, the lane's dark band and the layout (road, shoulder, grass, rock, sand where the game has
+  them) are unchanged; the game's texture still sets where the shoulder ends and the grass begins (the mask).
+  Open: the cliff's beds run
+  level everywhere (three-sided projection), not with the rock's dip.
+- **Hillsides of one ground** (2026-12-18, owner's feedback at CL1 segment 1138). The upper slopes turned into a
+  pale beige surface with a hard line against the gold-green grass below. Cause: not the distant landscape but the
+  track's own strips. The game paints its hillsides with several textures (green grass, olive, and the golden-dry
+  crackle of the hilltops, `7/C000`, 12 ... 74 m above the sea), and the table had mapped the crackle to `sand`:
+  60 % beach-sand photo, × `pch`'s pale sand tint. And each strip had its own texture's colour, so wherever two
+  strips met the colour jumped. Now:
+  - `7/C000` is `grass` (it lies nowhere near the sea). Sand is for beaches only; `verify/modern_surfaces.gd` checks
+    that every `sand` material of the table reaches down to within 3 m of the sea level.
+  - `unify` (sets.json, per class; grass 1): every material of the class has its game texture's mean colour taken
+    to the class' mean on the track (by area; `ModernMaterial._unify`, uniforms `unify` / `unify_m`, layer A only):
+    a texel becomes the class colour at its own relative brightness, plus `UNIFY_HUE` 0.5 of how far its hue differs
+    from its texture's mean (`unify_apply`). So the texture's pattern stays but the colour is one; the hillside's
+    variation is the world-space macro patches (golden-dry / green), which run across the strips. The grass blades
+    on those strips get the same map (`ModernGrass`). A table entry with a fixed `color` is left out. 0 = each
+    texture its own colour, as before. Tried first: a factor per channel (the promenade's bright green texture went
+    × 2.4 / 1.2 / 3.8 to gold, its yellow flowers turned orange) and a brightness factor plus a hue offset (dark
+    texels got the whole shift: orange-red blades). The promenade's lawns (`6/A000`, `9/A000`, bright green in the
+    game) are golden now as well.
+  - The distant landscape's grass is the same class mean (`ModernMaterial.class_mean`) and the same macro patches
+    and factors (it had its own dry patches, pulled to a pale straw), so the land beyond the track's edge goes on in
+    the track's colours.
+- **Rock without repeats** (2026-12-18, owner's feedback: "looks like a 2000s video game maker" on the big cliff
+  faces, segments 1348, 1372, 1450). The cliff set (`marble_cliff_03`, 8 m per repeat, a coarse turned copy taking
+  over with distance) showed the same joints and slabs every 8 m along a 100 m face. Two sets.json fields of the
+  rock class, layer A only:
+  - `stochastic` (`#define STOCH_A`, `proj()`): a slow noise over the set's uv (`STOCH_F` 0.15 per repeat) runs through
+    `STOCH_N` 5 offsets of the picture; each area reads its own offset, and where two areas meet both are read and
+    blended over a narrow band (`STOCH_W` 0.08) whose edge follows the darker picture (`STOCH_H` 0.5: the seam runs
+    along joints and cracks, the picture stays sharp). Offsets only, no turning: the bedding stays level. Tried
+    first: the wide blend of Quilez's variant (0.2 ... 0.8, 8 offsets, `STOCH_F` 0.3), which averaged most pixels of
+    two pictures: blurred, a patchwork of small blocks.
+  - `streaks` (0.8): weathering bands down a face: noise stretched along the fall line (19 / 13 m across, 55 ... 70 m
+    down, plus a slow patch of some 150 m), read along the face as x + z and x - z, so a face of any heading varies;
+    the darker bands slightly warmer (× 0.78 / 0.74 / 0.70 at full), the lighter × 1.12 / 1.1 / 1.08. Differences of
+    two noise reads, so they are centred whatever the noise's mean (one read minus 0.5 made almost the whole face
+    lighter).
+  - The second rock set (Poly Haven / ambientCG) was not needed: the repeat is gone with the one set.
+  - Cost: 11 texture reads per projection instead of 5 on rock only. `--perf=base` at 5120 x 1440 (another Godot
+    running beside): segment 12 7.41 ms both; standing at segment 1450 (the cliff fills 40 % of the picture) GPU
+    4.73 / 4.76 -> 4.87 / 4.90 ms (+0.14 ms).
+- **Road shoulder** (2026-12-18, the hi-fi round; table entry `"shoulder"`, `#define SHOULDER`). The review found the
+  shoulder a wide, flat, bright beige band (sandy_gravel, as bright as the sky) that competed with the road and gave no
+  speed sensation (the classic's dark cobble shoulder did). Now:
+  - Set: `dry_ground_rocks` (dirt with small stones, more structure), pulled further to the game's dark gravel
+    (`tint` 0.55, was 0.35) and darkened / cooled by `pch`'s `tints.gravel` (0.62, 0.66, 0.78): a mid brown-grey
+    dirt darker than the verge, lighter than the asphalt.
+  - The game's shoulder textures run across the strip in v (CL1: 1 at the asphalt, 0.45 where the grass starts;
+    `"v"`), so the shader knows how far a pixel is from the asphalt (`sv`, 0 ... 1):
+    - grass growing in from the verge, ragged by two noise scales, and single tufts further in (`"grass"`; the grass
+      set in `"grass_color"` sRGB, not the game's texel, which is the gravel's there). The band reads narrower.
+    - tyre tracks: two darker, smoother bands along it at 0.13 and 0.48 of the width, in stretches (`"tracks"`).
+    - dirt and rubber right at the asphalt edge (`"edge"`) and loose grey stones within the first 30 % (`"stones"`).
+    Each factor 0 ... 1 (default 1). The 3D grass blades do not follow the grass growing in (they keep the game
+    texture's mask).
+  - CL1: `1/B000` and `14/B000` (the shoulder beside the guard rail at the beach, mapped as rock until now: the
+    smeared rock strip under the rail).
+  - Beach sand: `8/B000` and `17/B000` show the sand set's picture (`photo` 1) in a fixed light sand colour instead
+    of the game's orange crackle. The wet sand between the beach and the water is the sea strip's own picture
+    (`8/C000`, `ModernOcean`): its knob `sand` (pch 0.58, 0.52, 0.42) draws it as wet sand, the picture's light and
+    dark kept (the shore rocks), darker towards the water; it read as rust before.
+- **Not pale** (2026-12-16). The second version (mix 0.15, `SKY_REFLECT` 0.3, `SUN_SPEC` 1) looked washed out next to
+  the game: 15 % of the photo side's even grey lay over the dark asphalt, and under the bright HDRI the sky mirrored
+  by the ground and the sun's highlight added a grey veil on top. Now the mix defaults to 0 (the game's colours
+  exactly, the set only modulates their brightness around 1), `SKY_REFLECT` is 0.08 (a hint of sheen at flat angles,
+  no veil) and `SUN_SPEC` 0.5. Measured on the two test screenshots (CL1 segments 4 and 1372, a road patch beside the
+  car, sRGB mean of 255): game 73 / 72, second version 87 / 82, now 79 / 76; the grass verge's saturation 0.43 in
+  the game, 0.33 then, 0.40 now. The rest of the difference is the sheen and the brighter haze of the HDRI's horizon.
+- **Upscaled game textures** (optional, 2026-12-16). With the game's texel as the visible surface its size shows
+  again: 2 ... 9 cm per texel on the road, 15 cm on the terrain. `build_assets.py --only upscale` (ASSETS.md "Upscaled
+  track textures") makes x4 copies of the textures a track's table maps with realesrgan-ncnn-vulkan, into
+  `tracks/<T>/upscale/`; the modern look shows them instead where they exist (standard textures only, not the
+  variants T / R; panel "Upscaled textures (if built)", `--noupscale`). The game's own PNGs are not replaced, so
+  the look without `--modern`, the variants and `TrackSurfaces` never see them. The shader knows per material
+  whether it got an upscaled texture: no unsharp mask then (`SHARPEN_UP` 0: the edges are sharp already, more would
+  ring), less of the set's detail (`DETAIL_K_UP` 1.2 instead of 2: the texture has fine structure of its own), and the
+  tint reads two mip levels deeper (the same blur in metres). Model: `realesrgan-x4plus`. Compared with
+  `realesrgan-x4plus-anime` on the same textures (`shots/upscale_compare.png` of the review): the anime model
+  turns the dithered 8-bit textures into flat, outlined shards (a cel look); x4plus keeps grain and soft
+  transitions and reads the dithering as texture. It is still a guess of a network: rock and the cracked
+  shoulder come out plausible, the asphalt's streaks get a slightly painted, brushed look up close, which the set's
+  grain on top partly hides.
+- **Photo side (slider towards 1).** The set's colour is pulled to the game texture's own colour at that spot (a
+  blurred mip of it, `tint`), the asphalt to a fixed colour ("color") with a generated dark lane band ("wear"). A
+  texture that holds two things (rock with grass at its foot, the shoulder's gravel running into grass) names a second
+  class "b"; it is blended in where the game's texel is saturated (`"sat"`) or green (`"green"`), the edge broken up
+  by the noise and the set's own detail. The mask also picks whose detail, normal and roughness apply at 0.
+- **Road lines.** The game's road textures hold the lines at 128 x 256 px per 12 m of lane. The table lists them per
+  texture instead ("lines": across-strip range, optional dash range along the 12 m tile, colour; read off the
+  texture), and the shader paints them: box-filtered over the pixel (sharp near, fading instead of flickering far
+  away), a little worn by the asphalt's grain, smoother than the asphalt. They stay on at every slider value and lie
+  exactly over the game's own lines (same ranges, the dashes' faded ends included): the painted originals are the one
+  part of the road texture that only loses from being magnified (9 cm per texel along the road, smeared by the mips
+  further away), and where the generated paint is worn the game's line shows through, not bare asphalt. Towards 0
+  the game's red reflectors in the centre line are visible again (they are part of its texture).
+- **Sky.** `modern/<T>.json` "sky" names an HDRI of `modern/sets.json` "skies"; it replaces the horizon picture
+  (`SKY_SHADER`), turned so that its sun stands at the scene sun's heading (it follows the panel's sun sliders; the
+  elevation is the picture's own: 48° against CL1's 50°). The scene keeps its linear tonemapper, fixed ambient and
+  sun energy, so the HDRI is rolled off below 1 (`SKY_KNEE`) and stays out of the bloom like the horizon picture.
+  The haze takes the HDRI's colour at its horizon; the fog zones' horizon fog works on it (same uniforms).
+  Which HDRI, its exposure and grading, and the light that goes with it: "Look variants" below.
+- **Light.** The shader shares its `light()` with the game textures' shader (`TrackMaterial.TRACK_LIGHT`: the
+  headlight term, Burley diffuse for the sun and the pool lights) and fills its slot with a GGX highlight for the sun
+  and the pool lights (on road strips × the panel's "Road gloss", see above). The normal is the vertex normal turned to the
+  viewer, as there (right in the car's scenery probe too), bent by the normal maps without tangents. `SPECULAR` is
+  a little above 0 here (`SKY_REFLECT`), so the ground mirrors a hint of the sky at flat angles.
+
+- **Roadside props** (2026-12-16, `modern_props.gd`, table "props" of `modern/<T>.json`: sprite material ->
+  replacement). CL1 has 827 props, all flat sprites; by count: bush 230, palm 195, umbrella tree 159, parasol 54,
+  pole 53, street lamp 42, road signs 55 (seven pictures), a few boards, the boat, 29 buildings. Replaced: the three
+  plants (584 props), the lamps, poles and parasols (149) and the signs; the boards, the boat and the buildings
+  stay (unique pictures).
+  - Plants are 3D models (`modern/sets.json` "models"), scaled to the sprite's height with the foot on the sprite's
+    foot, each turned by a fixed angle per prop. Tree = Poly Haven jacaranda_tree, bush = searsia_burchellii (its
+    medium plant), both cut down by `tools/make_modern_props.py reduce` (the originals have 3.86 million and
+    210 000 triangles: a fraction of the leaf clusters and twigs is kept and scaled up, trunk and thick branches
+    merged on a grid; now 173 000 and 72 000) and a little recoloured (`tint`). The game's tree has a flat, closed
+    umbrella crown; no free library had such a tree (umbrella pine, acacia) with a clear licence, so the
+    jacaranda's tall open crown is reshaped by the tool (preset `crown`: everything above 7 m pressed to half its
+    height and pulled in, more and bigger leaf clusters kept). The palm's bark is darkened (`tint` trunk). The palm is generated by the same
+    tool (`palm`: bent trunk with Poly Haven's palm bark, fronds of real leaflets, 7 500 triangles): none of the
+    searched libraries had a realistic palm with a clear licence.
+  - Leaf cut-outs (2026-12-16, the cause of the "pixelated", almost black plants of the first rounds): Poly Haven's
+    glTF download names only the leaves' colour map, a JPG with the leaves on black; the cut-out is a separate
+    alpha map the glTF leaves out. Without it every leaf card was drawn as an opaque rectangle, black around the
+    leaf: black bushes, crumbly speckled crowns. `reduce` now merges the alpha map into the colour map (RGBA PNG,
+    leaf colour spread under the transparent texels so the mip levels do not mix black in) and the leaves are
+    alpha-tested (cutoff 0.33), with alpha to coverage on the cut under MSAA. Alpha test, not alpha hash: without
+    temporal anti-aliasing a hash shows as standing noise; not blending: the leaves must write depth and cast shadows.
+  - Crown normals (2026-12-17, `PLANT_SHADER`; roadside trees, palms, bushes and the scatter's slope bushes): a scan
+    has a normal per leaf, so a crown was lit leaf by leaf: a bright / dark speckle (with the sky's sheen on single
+    leaves) that turns to noise at a few pixels per leaf. The leaves' light normal is now blended towards the
+    crown's (from the crown's centre, `CROWN_CENTRE` up the leaves' box, to the leaf): by `crown_near` (0.5) up to
+    10 m, by `crown_far` (0.85) from 50 m (`CROWN_DIST`; at the latest where the dissolve to the card starts, so
+    with a short "Plant detail distance" the model has its far look before it hands over), and by `crown_far` in
+    the impostor bake, so the card is the model's far look. The leaves' specular fades with the blend (a whole crown mirroring the sun or sky
+    looked chalky), the back light stays. Bark, rocks and the forest's models (`"crown": 0` in sets.json; the forest
+    has its own one-normal shading and its cards are unchanged) are not touched. The cards of palm, jacaranda and
+    the two searsia bushes were re-baked (mean brightness within 1 / 255 of the old pictures).
+  - Far leaves (2026-12-17; measured thresholds since 2026-12-18): the leaf maps have mipmaps, and the smaller
+    levels average a leaf's alpha down: with one fixed threshold the far leaves thin out and a crown falls apart.
+    The models' threshold follows the leaf map's mip level, per level the value that keeps the cut-out's coverage
+    (`ALPHA_MIP`, `props/leaf_alpha.json`; "Leaf textures with mipmaps" above). Before the maps had mip levels the
+    threshold simply fell to 0.4 x the cutoff over levels 1 ... 4 (`--noleafmips` shows that state).
+    What is left of the frayed look under MSAA is the cut itself: only a temporal mode resolves that
+    ("Anti-aliasing modes" above).
+  - Far plants must not be geometry (built without anti-aliasing; MSAA 4x does not change it): thousands of leaf
+    triangles smaller than a pixel flicker and dissolve, and cost far more than they show. Within "near" (tree 80 m,
+    palm 120 m, bush 50 m; × the panel's "Plant detail distance") the model is drawn; beyond it
+    a card with pictures of the model itself, which the texture filter smooths. Since 2026-12-18 the roadside and
+    slope plants' cards are octahedral impostors (`OCTA_SHADER`: 64 views per plant with colour, normal and depth,
+    lit like the model; "Octahedral impostors" above). The rocks, the forest and the far woods keep the first
+    kind (`IMPOSTOR_SHADER`; one front picture, 512 px, baked with its light by `tools/bake_impostors.gd`): that
+    card turns about the prop's own upright axis towards the camera's place (in the shadow pass against the sun,
+    so its shadow is right too) and is cut out by alpha test whose threshold drops with the mip level (0.5 near
+    ... `ALPHA_FAR` 0.2). Under FSR 2 every card reads its
+    picture `PostFx.CARD_BIAS` (1) mip level coarser ("Flicker: what was done about it"). The game's sprite is no longer
+    shown for plants. The tree and the bush have a coarser model for the middle distance (from 30 / 20 m to
+    "near": a quarter of the leaf clusters at twice the size, `tools/make_modern_props.py` presets `*_lod1`).
+    How the levels hand over: "Stable levels of detail" below.
+  - Street lamps, poles and parasols are built in `modern_props.gd` from the sprite's own measures (`build_lamp`,
+    `build_pole`, `build_parasol`; the table gives uv positions in the picture): the parts stand exactly where the
+    picture has them. The lamp (rebuilt 2026-12-16, the first one was a few straight tubes and a box): a base
+    plate with bolts and a conical shoe, one conical mast of 20 sides swept in a smooth quarter circle into the
+    arm (`_sweep`: one skin, smooth normals, the cross-section carried along the bend), collars, a cobra head (a
+    flattened shell) and a glass bowl under it. The lamp's head and lens sit at the lens uv of `lights/street_<T>.json`, which is where
+    `track_lights.gd` has its light, so nothing of the lighting moves; the lens glows (emission) when the street
+    lamps burn (a dark scene, e.g. variant T). The lamp's banners are cloth: one panel on each side of the pole,
+    hung between two bracket arms and bellied a little, carrying the game's banner artwork (upscaled, see below).
+    The pole's notice board stays the game's picture as a flat cut-out; the pole carries its own picture column
+    as bark.
+  - Signs are real signs (`build_sign`): a 6 mm plate with the outline of the picture's board (a diamond or a
+    rectangle, the table says which; corners rounded), a bare galvanised back with two bracket rails, a round post
+    behind it with a clamp at each rail and a cap. The game's own sign graphic is on the front. A sign faces the
+    traffic it is for: the plate is turned against the road's direction at its node. The sprite was a two-sided
+    picture, so drivers on its far side saw it mirrored, and the game's placement counts on that (the chevrons and
+    curve arrows of a left-hand bend are the right-hand pictures seen from behind): a sign turned round gets the
+    mirrored graphic. The sprite that shows a sign's back (11/0000) becomes a sign facing the other way.
+  - Artwork that stays the game's (sign faces, banners) is upscaled: `build_assets.py --only upscale` also cuts
+    the board / banner box out of these cut-out sprites, fills the transparent texels with the neighbouring
+    colours (the 3D outline cuts the picture, so no alpha has to survive the upscaler), and upscales x4 with the
+    model `realesrgan-x4plus-anime`, which is the right one here: flat colours and clean lines ("art" in the
+    step's `map.json`). Without that step the sprite's own texture is used (as pixelated as before).
+  - Only the drawing changes: the new parts are children of the prop's own node, so a knocked-over prop lies down
+    with its model (main.gd turns the node), collisions come from the road data as before, and the mirror and the
+    car's scenery probe see the models like any mesh. Built objects cast real sun and headlight shadows (no
+    lamp-facing sprite copy for them, `car_lights.gd`); signs keep the sprite's sun-facing shadow copy. A plant's
+    sun shadow is cast by its card at every distance (2 triangles facing the sun; panel "Plant shadows from the
+    models", `--plantshadows=full`: by the model within "near"), its headlight shadow by the model (a shadow-only
+    copy the sun ignores).
+  - Far level of detail: built objects and signs are drawn within their "range" (default 300 m), the game's
+    sprite and its shadow copy beyond it, fading into each other over 15 m (Godot's visibility range fade); plants
+    as above. Godot's own mesh LODs from the import never came into play on the plants (the same triangle count
+    with every `lod_bias`: the simplifier finds no cheaper version of a cloud of leaf cards within its error).
+    No MultiMesh: every prop must be able to fall on its own, and Godot's renderer already
+    draws repeated meshes with the same material as instances.
+  - Not in the gravel (2026-12-18; table `"plant_ground"`: `off` classes, `clear` m, `max` m; `ModernProps._off_hard`). The
+    game stands some trees and bushes in the road's shoulder; a flat picture got away with that, a 3D trunk in the
+    gravel reads as a mistake (CL1: the umbrella tree on the right at the start). A plant model whose foot lies on
+    ground the look draws as one of the `off` classes (CL1: asphalt, gravel), or within `clear` (0.8 m) of it, is
+    drawn moved straight away from the road to the first level place clear of them, at most `max` (10 m; none
+    found: it stays), standing on the terrain there. "Draws as": on a texture of two grounds (the shoulder's
+    gravel running into grass) the rule reads the same mask from the game's texture as the surface shader, so a
+    plant on the texture's grass part stays. CL1: 13 of 523 plants move, by 0.3 ... 7.3 m (`verify/modern_surfaces.gd`
+    lists them). Only the drawing moves: the game's prop point (`TrackRoad.prop_pos`) is where it was, so a car
+    off the lanes still knocks such a plant over by driving through its old place in the gravel, and the plant
+    falls about that point. Signs, lamps, poles and parasols are not moved.
+  - Density (`"thin"` per sprite in the table): the share of a sprite's plants that is left out, always the same
+    ones, and only plants beyond the road's invisible walls (what a car can hit stays where the game put it). CL1:
+    the umbrella tree 0.35 (the start's hillside stood too full of them next to the woods); 0 = as the game placed
+    them.
+  - Measured (1600 x 900, RX 9070 XT, 840 frames driving from segment 240 / 985, `--print-fps`): 295 / 408 FPS
+    without `--modern`, 228 / 312 with it (materials, sky, sea, props, rails, grass and the slopes' bushes
+    together; before the grass went up the slopes and the bushes came: 319 / 389). Loading CL1: 1.0 s without,
+    3.6 s with: the props 0.64 s, the rails 0.47 s, the smooth terrain 0.7 s (from its cache), materials and sea
+    0.18 s each, grass and scatter the rest; 2.9 s with `--nosmooth`.
+
+- **Guard rails and fences** (2026-12-16, `modern_rails.gd`, table "rails": material -> kind). The game draws
+  CL1's guard rail (18/A000, two runs on the sea side) and chain-link fence (6/B000, behind the promenade) as upright
+  polygons with a picture. Those polygons are not drawn any more (render layers 0; the nodes stay) and a real
+  object stands on the same line.
+  - The line is the polygons' lower edge, smoothed by a Catmull-Rom curve through their corner points (2 m steps):
+    it passes every original corner, so it cannot drift off the game's line or into the road, it only loses the
+    kinks of the 6 m polygons; heights are the polygons' own.
+  - Guard rail: the W-beam's real profile (312 x 83 mm) swept along the line with smooth normals, its centre 0.6 m
+    up, on square timber posts (15 x 20 cm) with a timber block behind the beam and a bolt through, one every 4 m
+    (as on US coast roads), and at both ends of a run the rail turned down into the ground over 3 m. The beam is
+    weathered galvanised steel, dark and matte (`mat_steel_matte`: the first version was a bright mirror of the
+    sky); the timber is Poly Haven's weathered_brown_planks with the grain upright.
+  - Fence: round steel posts with caps every 3 m, a top rail, chain-link mesh between: a photographed mesh
+    (ambientCG Fence003; its wire widened from 3 to about 7 texels by the tool, and laid 8 meshes per 1.1 m, bigger
+    than a real fence's, as the game's own picture is, so it reads from the road), metallic, with its normal map
+    for the wire's roundness (`LINK_SHADER`). Near it is cut out by alpha test. A wire thinner than a pixel cannot
+    be cut out (the small mip levels hold the mesh's mean coverage everywhere: a threshold then gives nothing or a
+    solid wall), so from mip level 1.2 ... 2.6 on the threshold turns into a fixed 4 x 4 dither of the screen: the
+    fence lets through exactly as much as it covers, a steady veil, still solid geometry (depth, shadows). The
+    first version (a generated texture, alpha-blended) was an even grey without structure.
+  - Collisions come from the road data (`TrackRoad` fences and barriers), untouched. Tracks whose far legs
+    overlap (`track_overlaps.gd`) would need the built rails listed there too; CL1 has no overlaps.
+  - Knobs in `modern_rails.gd`: `SUBDIV` 3, `RAIL_HEIGHT` 0.6 m, `RAIL_POST_EVERY` 2 steps, `RAIL_STANDOFF`,
+    `RAIL_END` 3 m, `W_PROFILE`, `FENCE_POST_EVERY` 3 m, `FENCE_TILE` 1.1 m, `STEEL`, `LINK_SHADER` `lod_dither` 1.2 ... 2.6.
+- **Delineator posts** (2026-12-18, the hi-fi round; `modern_posts.gd`, table "posts"). The review found the near
+  field empty (long bare shoulders) where current racing games frame the road with posts, signs and rocks every few
+  metres, which is also what gives the speed sensation. Now white plastic delineator posts with a reflector stand along
+  both edges, as on the real Highway 1. Visual only: no collision, not in the game's data (a car on the shoulder
+  drives through them), nothing with the look off.
+  - Placement per side, walking the road's nodes: a post every `spacing` m (24), closer in bends (the bend's radius
+    × `curve_k` 0.1, at least `min_spacing` 12 m), `offset` m (2.6) beyond the road's edge (`TrackRoad.verge_l` /
+    `verge_r`) but `wall_clear` (0.3 m) inside the road's invisible wall, on the terrain there
+    (`ModernProps.terrain_at`: the drawn strip's height and material class). Only on level ground (normal y 0.85)
+    of the classes `on` (CL1: the gravel shoulder and grass: none on the promenade's concrete, the beach or a
+    cliff's foot), within 1.5 m of the road's height, at least `clear` m (2) from a roadside prop
+    (`TrackRoad.prop_pos`) and `rail_clear` m (4) from a built guard rail or fence (`ModernRails.feet`). Where a
+    candidate is rejected the next node is tried. CL1: 586 posts (none along the guard rails, the promenade, the
+    cliffs' feet and where plants stand).
+  - The post (`post_mesh`): 1.15 m, 10 x 6 cm, slightly tapered with a slanted top, white plastic (roughness
+    0.55); a silver retro-reflector (metallic) on the face towards the traffic of its own side and a smaller one on
+    the back. Each post a little turned and tilted at random (by its place).
+  - Drawn as MultiMeshes per 40 road nodes (`BLOCK`, some 240 m) within `RANGE` 450 m, casting sun and headlight
+    shadows. Cost: some 12 triangles per post, one draw per block; not measured (negligible against the plants).
+  - Open: no night retro-reflection (the reflectors are a metallic material, not lit by the headlights as a real
+    one is); no km / mile markers, culvert markers or other near-field clutter yet.
+- **Materials of the props** (2026-12-16). Everything built or loaded has real material maps now:
+  - steel (lamp masts, sign backs, posts, clamps, fence posts, the rail): ambientCG Metal009 (colour, normal,
+    roughness), projected from three sides, the parts' vertex colours on top (`ModernProps.setup_materials`:
+    `mat_steel`, and `mat_steel_matte` for the rail);
+  - timber (rail posts): Poly Haven weathered_brown_planks (colour, normal, AO / roughness);
+  - plants: the models' own colour, normal and AO / roughness maps (the glTF import sets them); leaves, fronds and
+    twigs get Godot's backlight (light through the leaf, one cheap term per light) and a soft sheen, bark none;
+    the far cards (`IMPOSTOR_SHADER`) the same backlight;
+  - sign faces and banners: the game's artwork (upscaled), paint-like roughness; lamp glass and parasol cloth keep
+    plain values (smooth glass, matte cloth).
+- **Grass** (`modern_grass.gd`; a dense meadow since the stabilisation round of 2026-12-16. Before: 57 blades per
+  m², 3.5 cm wide, "single stubs, not grass"; the first version was tufts of crossed picture cards: lit by their own
+  normals they never had the ground's brightness, and scattered thinly they stood on the slopes like polka dots).
+  - Techniques looked at for a closed, lush meadow at a racing game's low camera: **instanced blades with a level
+    of detail** (Ghost of Tsushima's grass; in Godot: **GodotGrass**, Ethan Truong / 2Retr0, MIT, the most
+    complete blade shader, used here; **OpenGrass**, asset library, MIT; **godot-procedural-grass**, chaoticbyte,
+    MIT: simpler, nothing GodotGrass lacks; hexaquo's "Grass rendering series" on full-geometry grass and its
+    levels of detail, text only); **shell texturing with fins** (layers of the ground itself with a noise cut-out,
+    e.g. the "Fur/Grass with Shell Texturing" shader on godotshaders.com after Acerola's: closed from above and
+    cheap in triangles, but seen flat along the ground, as from a car, the layers show as stripes, it has no
+    blades against the sky or the road, and every layer is full-screen overdraw under MSAA at 5120 pixels);
+    **placement by compute shader** (GodotGrass names it as its next step: needed where the camera roams a
+    height map; here the patches of a track chunk are worked out in 36 ms for 17 000 patches, in a worker thread);
+    **Grass-Shader-Example** (Malidos: no licence file in the repository, not used); the godotshaders.com
+    card and billboard grasses (the look we left). Chosen: blades, because only they give the ragged edge against
+    the road and the horizon that reads as grass at a glancing angle; made dense where it counts instead of
+    everywhere. None of the projects places grass on an arbitrary track mesh by a material mask: placement and
+    level of detail are ours.
+  - Dense where it counts. How closed a meadow looks goes by blades × width × height per m² seen at the view's
+    angle: right before the camera (looking down) it takes some 300 thin blades per m², at 30 m a tenth of that,
+    wider. A patch (one MultiMesh instance) is 224 blade roots on a disc of 0.8 m, in random order; 1.5 patches
+    per m² = 336 blades per m², 2 cm wide. `keep(distance)` = (9 m / distance)^1.25, at least 0.035, is the share
+    of a patch's blades that stands at a distance: a blade stands while keep is above its rank in the patch and
+    grows out of the ground over the last bit, the others get wider as blades go (up to × 4.5). No blade ever
+    appears or vanishes at full size, so nothing pops (the old thinning switched blades on and off at full
+    height, and still ran every blade's vertices at every distance).
+  - The patch mesh exists in four versions: all blades with 5 triangles, the first 40 % with 3, the first 15 % and
+    5 % as one triangle. Patches are sorted into 12 m squares of ground; each square has one MultiMesh per version
+    (the same patches), drawn in its own range of distances: the smallest version that still holds every blade
+    standing anywhere in the square. The change of version only drops blades that are already in the ground: it
+    cannot be seen. The ranges are visibility ranges on boxes with one centre (exactly one version is drawn,
+    nothing is done per frame). Tried first and thrown out: one MultiMesh per square whose mesh was swapped;
+    `MultiMesh.mesh =` stalls the renderer (11 ms per frame with four swaps a frame while driving).
+  - Taken from GodotGrass (`SHADER`, licence in `modern/LICENSE-GodotGrass.txt`): the blade shaping (per-blade
+    hashes, clump noise for height, turn and bend), the wind (two scrolling noise fields for direction and strength:
+    gusts travel across the field as waves, the turbulence runs up the blade) and the view-space thickening of
+    blades seen edge-on.
+  - Lighting and colour: a blade is lit with the TERRAIN's normal, not its own, and takes the game texel's colour
+    at its patch (the colour the modern terrain shows there), fresh in some patches of ground and dry in others
+    (noise over some 10 m, each blade a little on its own), dark at the foot where the blades stand dense, a
+    little light through the tip. So grass and ground share brightness and colour; over `BLEND` (30 ... 90 m from
+    the camera) the blade's own colour and sheen give way to the ground's, and towards `RANGE` the blades sink into
+    the ground: no edge. A blade is at least `MIN_PX` (1.5) pixels wide at its root at any distance and window
+    size: thinner far blades flicker under FSR 2 ("Flicker: what was done about it").
+  - Placement: a patch lies on a random point of a grass triangle with its y axis along the terrain's normal.
+    Same mask as before: class "grass" and the grass part of two-layer materials, never inside the road's verges
+    (+ `ROAD_CLEAR` + the patch radius), not steeper than `MIN_UP`, on all such ground up to `REACH` 95 m from the
+    centre line (from 25 to 70 m off it thinning to half: those slopes are only seen from afar). Patches are
+    planted per track chunk around the camera (`AROUND` 6 chunks = 144 m each way): at load all at once, while
+    driving in a worker thread, the finished chunk's squares made 3 per frame. The triangles of every chunk are
+    read once at load: reading a mesh back while frames are drawn waits for the graphics card (10 ms per chunk,
+    the hitch every 24 m of the first version; `ModernScatter` had the same and does the same now).
+  - Knobs: panel "Grass density" 0 ... 2 (`--grass=<k>`, default 1, 0 = none; for weaker graphics cards) ×
+    `DENSITY` 1.5 patches / m² × `BLADES` 224; `PATCH_R` 0.8 m, `LODS` (share of the blades, segments per blade),
+    `KEEP` (9 m, 1.25, 0.035), `CELL` 12 m, `REACH` 95 m, `SPARSE` (25 m, 70 m, 0.5), `ROAD_CLEAR` 0.5 m, `MIN_UP`
+    0.55, `AROUND` 6 chunks, `RANGE` 125 m (the blades are gone there; from 0.7 × on they sink), `BLADE_W` 2 cm,
+    `WIDEN` (0.55, 4.5), `MIN_PX` 1.5, `BLEND` (30 m, 90 m), `BLADE_H` 0.2 ... 0.62 m, `WIND` 1, `JOBS` 2, `PER_FRAME` 3. About 5 million blades planted
+    around the camera on CL1's start straight, 2 million triangles of them drawn; cost below.
+- **Bushes and rocks on the slopes** (2026-12-16, `modern_scatter.gd`, table "scatter"). So that a slope is not a
+  flat picture: single bushes (the bush asset's small plant, cut down to 10 000 triangles: `searsia_small`) and
+  rocks (three of Poly Haven's rock_moss_set_01, 3 000 ... 4 500 triangles) stand on the terrain. Per kind the
+  table gives the models, the density per m², the size range, the ground classes ("grass": grass, or another
+  ground with a grass layer; "rock": rock with a grass layer; bare cliffs and the beach's bare sand stay bare) and
+  how level the ground must be. They stand only BEYOND the road's invisible walls (`TrackRoad.barrier_l` /
+  `barrier_r` + `CLEAR` 1.5 m), where no car can get: they have no collision and need none. The same every load
+  (a random generator seeded per chunk and kind). Drawn as MultiMeshes of the model per 16 m square of ground and,
+  per track chunk, of far cards with the model's baked picture, up to `FAR` 700 m (dissolving from `FAR_FADE`
+  580 m); every bush and rock is a model within its "near" (bush 55 m, rock 60 m) and a card beyond, changing
+  over at its own distance ("Stable levels of detail" below). The models cast no sun shadow, the cards do;
+  scattered around the camera like the grass (`AROUND` 30 chunks = 720 m each way, `AT_LOAD` 8 of them at once,
+  then two per frame). On CL1 bush 0.009 / m² (1.5 ... 3.4 m high; 0.014 and 1.1 ... 3 m until 2026-12-18), rock 0.008 / m² (0.5 ... 2.4 m wide).
+- **Forest** (2026-12-17, `modern_forest.gd`, table "forest"; needs the distant landscape; `--noforest`: off).
+  Some tracks end at the side in a painted tree wall: an upright outermost strip with the picture of a thicket
+  (CL1: 116 chunks = 2.8 km on the left, 34 ... 106 m from the road, up to 23 m high). The look kept it as it
+  was, with the landscape's woods behind its top edge: it read as a green wall with trees standing on it. Now
+  the surface itself is a forest:
+  - **The wall** is not drawn (render layers 0, the node stays, as the guard rails' polygons). The road's own
+    walls (`TrackRoad`) are where they were: nothing changes for the car.
+  - **Ground:** the distant landscape starts at the wall's foot there (`ModernHorizon._track_edges`,
+    `forest_mats`: the wall strip's inner edge, whatever its slope), so the skirt is the forest's floor, in the
+    landscape's dark wood colour. `ModernHorizon` hands over the skirt's vertices and the stretches of wall
+    (`skirt_vertices`, `forest_quads`, `forest_rise` = the wall's height per vertex; kept in its cache): every
+    plant stands exactly on that mesh. The trees the landscape put right behind a wall's top (`behind_walls`) are
+    left out there.
+  - **Rows** along the foot line, the same every load (a generator seeded per stretch of wall): two rows of
+    undergrowth 1 and 3.4 m from the foot, one plant every 2.6 m (low trees at 2.2 ... 4.2 m: nobody sees in
+    under the crowns), then rows of trees from 3 m on, every 6 m, a tree every 7 m, each row shifted against the
+    one before and every plant up to 0.32 of the spacing out of its place. Along a row the count follows the
+    row's real length (rays spread in an outer bend), so the spacing is the same in bends.
+  - **Height:** the canopy is 1.15 x the height the game's wall had at that spot, within 9 ... 24 m, each tree
+    0.7 ... 1.12 of it and the first row 0.8 of that (a forest's edge rises). Where the game's wall tapers off at
+    its ends, the forest gets low too.
+  - **Depth:** full density for 45 m from the foot, then thinning to 0.2 of it at 170 m (or the skirt's end,
+    30 ... 190 m), where the landscape's far woods go on.
+  - **Species:** six trees of Poly Haven (CC0; ASSETS.md), cut down for this by `tools/make_modern_props.py`
+    (presets `*_forest`): `jacaranda_forest` (the jacaranda with its crown left tall; the roadside tree's is
+    pressed flat; 6 300 triangles), `oak_forest` (island_tree_01: a round dense crown on a thick trunk, 22 500),
+    `lean_forest` (tree_small_02: a leaning trunk, 23 700), `island_forest` (island_tree_02: low, a pale trunk,
+    22 400; also the undergrowth), `fir_a_forest` and `fir_b_forest` (two of fir_tree_01's firs, 19 and 14 m,
+    6 500 each). The three with broad leaves keep more, smaller leaf cards: a few big ones read as a pot plant.
+    The table gives the mix per layer (a model's name, or `{"model", "n": parts, "k": x height}`).
+  - **Not repetitive** (the first version was one tree turned and scaled, and read as that): the species are
+    not shuffled evenly. Which one stands where follows a noise over the ground along the table's list (`MIX_M`
+    55 m; `MIX_LOOSE` 0.4 of the choice is chance per plant), so there are stands of firs, of oaks, and mixed
+    edges between them. Every plant has its own height, turn, brightness (up to `SHADE` 0.3 darker; `SHADE_DEEP`
+    0.22 more from 4 to 30 m into the forest) and hue (`HUE` 0.85: towards a warmer, yellower or a cooler green,
+    in patches of 70 m plus chance), all in the instance's INSTANCE_CUSTOM (r, b; g = `near_k` below).
+  - **One shading at every distance** (`MODEL_SHADER`, `CARD_SHADER`). The forest stands beyond the road's walls,
+    35 m and more away; with the roadside plants' materials (normal maps, a sheen, light through the leaves on
+    the model, none of it in the card's picture) a whole hillside changed its light as one drove up to it. So
+    the forest's plants, model or card, are matte (roughness 1, no specular, no backlight, colour maps only),
+    lit by ONE normal for the whole plant, the same on both (up 0.8, towards the camera's place 0.6), and
+    receive no shadows (a card turned to the camera lies half in its own sun-facing shadow, a model does not).
+    The model only darkens the inside and the underside of its crown by the vertex's place in the model's box
+    (what the card's picture has baked in). Nothing in it is tuned to a sun direction. The landscape's far woods
+    (`ModernHorizon.TREE_SHADER`) are matte the same way, with the same `tint` (table "horizon": "trees"), x
+    `BRIGHT` 1.15 here (table `brightness`).
+  - **Never the full model:** the forest's models ARE the coarse ones, and the cards are pictures of exactly
+    those (`tools/bake_impostors.gd`). The trees of the first 7 m (the first row) and the undergrowth are models
+    within `near` (26 m x "Plant detail distance" = 110 m), MultiMeshes per 24 m square, dissolving per pixel
+    into their cards (the same screen pattern as the roadside plants'); the undergrowth already at 0.3 of that
+    (33 m: `near_k`). Everything further in is a card only, per 240 m square. The edge's cards cast the
+    shadows; the models are not drawn into the car's scenery probe (`DETAIL_LAYER`), the cards further in are.
+  - On CL1: 410 model trees, 2 203 undergrowth plants, 8 548 card trees, in 984 nodes.
+  - Cost (render cost probe, driving at 150 km/h, runs with and without `--noforest` back to back; GPU ms of the
+    main viewport): 5120 x 1440 start (segment 12) 9.18 -> 9.35, segment 70 7.01 -> 7.32; 2560 x 1440 5.80 ->
+    5.73 and 4.40 -> 4.44 (noise). The first version, with the roadside plants' materials and two model levels,
+    cost 1.9 ms at segment 70: leaf cards with four maps each over each other, hundreds of bush models.
+  - Checked by `verify/modern_surfaces.gd` (walls drawn and no forest with the look off; none drawn, the forest
+    there, no plant inside the road's walls, no land above half a wall's height behind it with the look on) and
+    `verify/modern_lod.gd` (boxes and ranges; model and card of a species share dissolve distance, tint and the
+    matte lines of the shaders).
+  - Knobs: table "forest": `walls`, `density` (x plants per m²: THE knob), `brightness`, `depth`, `thin`,
+    `model_depth`, `trees` (`models`, `first`, `rows`, `spacing`, `canopy`, `height`), `back` (`models`), `bushes`
+    (`models`, `rows`, `spacing`, `size`, `near`); `modern_forest.gd`: the same as constants (`SPACING`, `ROWS`,
+    `FIRST`, `HEIGHT`, `CANOPY`, `MODEL_DEPTH`, `DEPTH`, `THIN`, `THIN_END`, `BUSH_ROWS`, `BUSH_SPACING`,
+    `BUSH_SIZE`, `BUSH_NEAR`, `BRIGHT`), `EDGE_LOW`, `EDGE_RISE`, `JITTER`, `SHADE`, `SHADE_DEEP`, `HUE`, `MIX_M`,
+    `MIX_LOOSE`, `GAIN` (x the models' colour against their cards'), `CELL`, `BLOCK`; `modern/sets.json` "models":
+    `near` and `tint` of the six trees.
+  - Open: no cypress, live oak or eucalyptus (Poly Haven has none; the firs and the three broad-leaved trees
+    stand in); the broad-leaved models' leaves are big seen close up; the trees do not move in the wind;
+    the forest is 34 m and more from the road on CL1, a wall right beside a road is untried; the track's far
+    stand-in (beyond 3 km) has no forest; the variants T / R get the same day forest.
+- **Smooth terrain** (2026-12-16, `modern_smooth.gd`; with `--modern`, own switch: panel "Smooth terrain" (tab
+  Reimagined), `--nosmooth`; default on). The game's terrain is flat-shaded: every polygon of an embankment is its own
+  facet. The terrain meshes get smooth normals: at every corner the mean (by area) of the faces meeting there, over
+  all strips and chunks (corners within `WELD` 2 cm are one point), but only of faces within `ANGLE` 38° of the
+  corner's own face: cliff breaks, walls, kerbs and the foot of an embankment stay creases. The road (class
+  "asphalt") is left out: flat as before, its edge sharp. The grass takes its ground normal from the same meshes, so
+  blades and ground stay equally bright.
+  - Normals only, no vertex moves, no subdivision (`verify/modern_surfaces.gd` compares every terrain mesh's
+    positions with the look off). What goes by positions is untouched: the physics has no part in the drawn model at
+    all (road, verges and walls come from the road data), `TrackSurfaces` reads the glb file (skid marks, dust), and
+    props, grass and rocks stand where they stood. The glb's cached meshes are not changed: each terrain node gets a
+    copy with the new normals.
+  - Cost: working them out takes about 1.5 s on CL1, so they are kept in `user://modern_cache/` (per track, glb
+    file and angle); from the cache the copies still cost about 0.7 s of loading.
+  - Judged on CL1: the embankments' facets get softer, not gone: where neighbouring polygons differ much in slope
+    the shading still shows the polygon, now as a gradient instead of a step, and the silhouette stays angular (the
+    mesh is as coarse as it was). No harm seen on cliffs or walls.
+- **Sea** (2026-12-16, `modern_ocean.gd`, table entry "ocean"). The game paints CL1's sea into the outermost terrain
+  strip on the right (8/C000: sand, dark shore rocks, then blue water) and the world ends at its edge, 56 m out.
+  - That strip gets `WATER_SHADER`: its sand and rocks stay the game's picture (the table's `shore` = where in the
+    texture the water ends), the water part becomes water: three layers of moving wave normals, the sky mirrored
+    with Fresnel and the sun's glitter (Godot's own specular on a smooth surface: dark and clear looking down, a
+    mirror at flat angles), turquoise shallows and a foam fringe along the rocks.
+  - One level plane with the same shader lies at the strip's height and reaches 3.2 km beyond the track on every
+    side, past the camera's far plane (3 km; with the distant landscape a second plane goes on to its end). From 1.1 to 2.7 km the water turns into the sky's own colour just
+    above the horizon in that direction (the HDRI, sampled as the sky shader does), on top of the scene's haze: sea
+    and sky meet without a line.
+  - No edge, no fighting: plane and strip are at the same height and the shader works in world space, so where
+    they overlap both give the same pixel. The plane is cut by a mask bitmap of the surroundings (20 m per texel):
+    sea = what a flood fill reaches from a point off the strip's outer edge, stopped by the strip's centre line
+    and by its straight continuation beyond both ends of the track. So the plane ends inside the strip's water
+    part and never shows inland, under the road or through the open edges of the world, however the coast winds
+    (CL1's sea lies inside the bend of the track).
+  - The far coast: the dark band in 8/C000 is the shore's rocks at the water's edge, not a far coast, and stays.
+    What shows across the bay is the track's own far terrain and buildings, now with water in front.
+  - Knobs in `modern_ocean.gd`: `REACH` 3200 m, `MASK_TEXEL` 20 m, `FADE` 1100 ... 2700 m, `DEEP` / `SHALLOW`
+    colours, `WAVE` 0.5, `ROUGH` 0.07, `FOAM` 0.7; table: `material`, `shore` [0.47, 0.6]. A look variant sets
+    its own colours, fade, glitter path, whitecaps and surf (`KNOBS`, "Look variants" below).
+- **Distant landscape** (2026-12-16, `modern_horizon.gd`, table entry "horizon"; own switch: panel "Distant landscape"
+  (tab Reimagined), `--nohorizon`; default on with `--modern`). The game's world ends at the outer edge of the track's
+  terrain strips, 50 ... 250 m beside the road; beyond it stood the horizon picture, which the HDRI sky replaced.
+  Now the land goes on, 15 km out, on the land side only.
+  - **What the game's horizon shows.** The plan was to take the mountain skyline from the horizon picture, heading by
+    heading, so that mountains stand where the game painted them. `ModernHorizon.silhouette` does that (the picture
+    mapped as `HORIZON_SHADER` maps it: heading = picture x, elevation = rows above the horizon row / `rows_per_tan`
+    at the game's 96° view): sky = every colour of the picture's top rows, every clear blue and every bright grey;
+    going up a column from the horizon row the land ends at the first two sky pixels, smoothed over 5 columns. But
+    **CL1's picture is sea and sky all round** (so are CL2's and CL3's): no hills, no town. The mountains and towers
+    remembered from the game are AL1's and CY1's pictures. The reading finds exactly that on CL1 (0 % land, water
+    under the whole horizon), so CL1's skyline is invented: the table's "profile" ([heading, elevation] pairs,
+    2 ... 4.6°). Tried on the other pictures (no track but CL1 has a table yet): TR1's buttes and CY1's hills and
+    towers come out, AL1's blue-grey mountains too low (8 ... 25 rows of some 25 ... 37: they share the clouds'
+    colours), and the yellow evening skies of CL2 / CL3 are taken for land. A reading by colour, good enough to
+    start a table from, not to trust blindly ("silhouette": false turns it off).
+  - **Three layers**, one shader in world space (where they overlap they cannot differ in colour):
+    the *skirt* starts at the very vertices of the track's outermost strips (no gap) and reaches `SKIRT` 190 m out
+    along rays, round the open ends of the road too (their cross-sections, a fan of rays at each corner). A ray
+    stops where another part of the track's edge is nearer than its own start (the centre of the circle through
+    both, tangent to the edge), so in an inner bend the rays of both sides meet instead of crossing, and none
+    crosses the road. Where the outermost strip is a wall (rising more than 1 m with less than 0.2 m across per m up,
+    0.35 where it continues a wall: CL1's promenade fence; walked inwards over up to 3 strips) the skirt and the
+    edge's height start at its foot, not its top: from its top the ground filled the see-through fence up to its
+    height and hid the hotels' lower floors. Steep slopes (CL1's cliffs, 0.25 and more) keep their top, and so do
+    painted tree walls ("woods_behind") that are still drawn; those the forest replaces (table "forest", below)
+    are not drawn, and the land starts at their foot however they lean. The *near grid* (`NEAR_CELL` 64 m, 2.3 km around the track) is cut away within `GRID_CLEAR`
+    25 m of the track's terrain and lies `SINK` 3 m lower where the skirt covers it; the *far grid* (`FAR_CELL`
+    192 m, out to the reach) is cut away under the near grid and lies 8 m lower along its rim. Nothing is
+    coplanar; seen from the road every overlap is hidden (the lower layer continues under the upper one).
+  - **Height** (`_field`): at the track the edge's own height (the lower envelope of the edge vertices, further out
+    its mean over a longer and longer stretch of road, so there is no step where the nearest piece of road
+    changes), fading to a base level over 1.8 km; rolling hills (`hills` 110 m, noise); the skyline's mountains:
+    ridged noise, at most the skyline's elevation seen from the nearest part of the road, the ridge standing
+    `ridge` 7 km out.
+  - **The sea.** Land only where `ModernOcean`'s mask has none, and none beside the track where its outermost strip
+    is the sea. Towards the coast (the sea strip's centre line and its straight continuation beyond both ends of
+    the road) the land comes down to a beach and dips under the water; beyond the road's end the coast first goes
+    on as steep as it was there (CL1 ends on a cliff). The camera now sees 24 km, so the sea got a second plane
+    around the first (`ModernOcean.extend`, mask 128 m per texel; the beach reaches 40 m into the fine mask and
+    200 m into the coarse one, so the mask's edge is under the sand). Open sea stays open to the horizon; the far
+    shore of CL1's bay is the track's own last leg and the land behind it.
+  - **Colour:** grass, dry grass in patches, rock on steep faces, sand at sea level (1.2 ... 4.5 m above it, never on
+    the hills), dark woods; the grass colour is the one the track's grass strips are drawn in (`class_mean`, "Hillsides
+    of one ground" above), its golden-dry and green patches the track's own (`MACRO_CODE`, sets.json "macro"), the
+    rock colour the mean of the track's rock textures (so the join does not show), the Poly Haven
+    sets give the grain near the camera. Relief the mesh is too coarse for comes from three scales of noise as a
+    normal. Light: `TrackMaterial.TRACK_LIGHT`, as the track's terrain. No shadows are cast (the sun's shadow range
+    ends long before).
+  - **Trees:** the plant models' baked pictures on cards (`TREE_SHADER`, as the roadside props' far cards), one
+    MultiMesh per model: 15 800 on CL1 (25 000 until the stabilisation round), in the woods (the same noise mask
+    as the ground's dark wood colour) up to 2.6 km from the track, thinning out; further away the ground's colour
+    alone. Behind the track's painted tree walls (table "woods_behind": the strips' materials) woods stand and,
+    where the wall is still drawn (no "forest", `--noforest`), trees rise over its top edge. Density: table "trees" `per_km2` (1100; was 1700) and `behind_walls`,
+    the trees per 6 m right behind a painted wall (1; was a fixed 3: with the 3D umbrella trees in front the
+    start's hillside was a wall of trees). The cards face the camera's place, as the roadside plants' cards.
+    Since the forest (2026-12-17) the far woods mix in four of its species (CL1: six models) and are matte as
+    the forest's trees (roughness 1, no specular; 0.8 / 0.1 before): one shading for all woods.
+  - **Aerial perspective** (`AERIAL`, shared by land, trees and blocks; they are `fog_disabled` and do it
+    themselves): haze by distance with the scene's own density near the camera, handing over to a thin far
+    density (`AERIAL_FAR`), in the scene's haze colour near and the colour of the sky just above the horizon far
+    out (five taps of the HDRI, so no cloud shows through a ridge), a little bluer in between; the land's outer rim
+    goes to the sky altogether. The scene's haze (0.0006 / m: 83 % at 3 km) was made for a world of 3 km before a
+    painted horizon: with the landscape the track's own haze is × `HAZE_K` 0.3 (`SceneLight.haze_far`; the fog
+    zones' mist keeps its density). Without that the far coast was a pale shape.
+  - **The track beyond 3 km:** the cameras' far plane is the landscape's end, but the track's own meshes
+    (thousands) are still drawn only within `TRACK_FAR` 3000 m (a visibility range, as the game's far plane had
+    it); beyond it a stand-in of the track's terrain is drawn (a coarse strip from edge to edge, 120 pieces).
+    Without it driving along the bay cost 29 % of the frame rate (214 -> 152 FPS at segment 240).
+  - **Towns** (table "city"): boxes on a street grid, the tall ones in the middle, windows drawn by the shader
+    (floors of 3.3 m, glass darker and smoother, averaged where a window is smaller than a pixel), one MultiMesh.
+    The game's horizon shows none on CL1; its promenade has hotel sprites, so one town stands behind the promenade
+    and a smaller one on the far coast beyond the road's end (invented, 136 blocks; delete the entries to have
+    none).
+  - Cost: working it out takes 0.7 s (60 000 heights, each with a nearest-point search on the road and the
+    coast), so the result is kept in `user://modern_cache/` (per track, glb, table entry and script version;
+    `--nohorizoncache` builds every time); from the cache 40 ms. Frame rate (1600 x 900, RX 9070 XT, 840 frames
+    from segment 240 / 985 at 150 km/h, another Godot running beside): 190 / 200 FPS with it, 189 / 217 with
+    `--nohorizon`.
+  - Knobs in `modern_horizon.gd`: `REACH`, `RIDGE`, `HILLS` (table: `reach`, `ridge`, `hills`), `SKIRT`,
+    `SKIRT_ROWS`, `SKIRT_MIN`, `GRID_CLEAR`, `SINK`, `SINK_FAR`, `NEAR_CELL`, `NEAR_REACH`, `FAR_CELL`, `BASE_FADE`,
+    `BEACH`, `BEACH_OUT`, `BEACH_OUT_FAR`, `SEA_KEEP`, `HAZE_K` (table `haze`), `AERIAL_FAR` (table `aerial`),
+    `AERIAL_HAND` 8 km, `AERIAL_BLUE`, `TRACK_FAR`, `PROXY_NODES`, `TREE_REACH`, `FLOOR_H`; table: `profile`,
+    `silhouette`, `base`, `relief`, `colors` (grass, rock, wood, sand), `woods_behind`, `trees` (`models`,
+    `per_km2`, `size`, `reach`, `tint`), `city` (`node`, `ahead`, `left`, `radius`, `blocks`, `height`, `street`,
+    `seed`).
+  - Open: the hills are noise, not a designed landscape; the far skyline is smooth (192 m cells); the towns'
+    blocks have no roofs, streets or lower houses; the track's stand-in beyond 3 km has no road, props or
+    buildings (the promenade's hotels disappear at 3 km as before); the mirror and the car's scenery probe see the
+    landscape with their own far planes (the mirror: the same); the variants T / R get the same day landscape.
+
+### Look variants (2026-12-17)
+
+The first modern look did not read as a sunny day at the sea: a whitish sky (a highveld sky with veil clouds), flat
+light (ambient 0.4 against a sun of 0.8: shadows at 40 % of the lit ground), a warm grade made for the painted
+horizon, and a matte grey-blue sea that took the pale horizon's colour from 1.1 km on. A look variant is one coherent
+set of sky, light, colour and sea for a track: `modern/<T>.json` "look" = `{"default": name, "variants": {name:
+entry}}`. Picked by `--lookvar=<name>` or the panel's "Look variant" (below "Original ↔ photo"; reloads the track),
+else the table's default. Only with `--modern` and the standard textures (T / R keep their own light); with the look
+off nothing of it runs. Code: `ModernMaterial.begin_track` (main.gd calls it before `SceneLight.start_track`).
+
+CL1's variants (the aim: Highway 1 on a clear day; all put the sun over the sea side, heading 180°, where the
+game's stands inland):
+
+| variant | sky | light | film curve | what it is |
+|---|---|---|---|---|
+| `pch` (default) | `kloofendal_48d_partly_cloudy_puresky` (cumulus), × 1.0, saturation 1.1, gamma 1.25; hero sky (below) | sun 34°, warm, 1.40; ambient 0.28, bluish; haze 0.00045 | AgX, white 4, contrast 1.3, exposure × 1.1 | the postcard: deep blue sky with cumulus, golden hills, long shadows, the sun's glitter path on the sea (below) |
+| `noon` | `qwantani_noon_puresky`, clear, × 2.8, saturation 1.35, gamma 1.25 | sun 50° (the game's elevation), near white, 1.04; ambient 0.24 | ACES, white 6, exposure × 0.95 | clear midday: harder, cooler, the sea dark blue without a glitter path (the sun stands too high for one) |
+| `clouds` | the first sky (`kloofendal_48d_partly_cloudy_puresky`), × 0.85, saturation 1.4, gamma 1.15 | sun 48°, warm, 0.96; ambient 0.30 | AgX, white 4, exposure × 1.1 | the cumulus sky kept, graded to blue |
+| `current` | - | - | - | empty entry: the look before the variants, for comparison |
+
+An entry's parts (all optional; what is left out stays as without a variant):
+
+| part | fields | goes to |
+|---|---|---|
+| `sky` | `hdri`, `exposure`, `knee`; `sat` (saturation around the luminance), `tint` [r, g, b], `gamma` (> 1: the blue deeper, the bright horizon stays); hero sky: `zenith` [r, g, b], `zenith_el` [deg, deg], `sun_cap` [cap, deg, deg], `sun_disk` [strength, radius deg, halo] (below) | laid over the track's "sky"; `ModernMaterial.apply_sky`, `sky_grade`. The sea's far fade and the distant landscape's haze read the same graded picture (`SKY_PARAMS`), the haze colour is the graded horizon |
+| `light` | any field of `SceneLight.LIGHT_SCENE` (LIGHTING.md 1.7): `ambient`, `sun` (× 0.4 / 0.8), `contrast`, `haze`, `glare`, `horizon_fog` ...; colours as [r, g, b] (`sun_color`, `ambient_color`, `haze_color`); `sun_elev`, `sun_heading` in degrees; `fog_zone_k` (× the density of the track's fog zones) | laid over the track's entry: `SceneLight.look_scene`, read by `light_scene()`. Set the sun's elevation to the HDRI's (`sets.json` "skies" `sun_elev`): the sky is only turned, not tilted |
+| `grade` | `saturation`, `contrast`, `brightness`, `gain`, `lift`, `green_sat`, `green_hue` (LIGHTING.md 1.11.4) | replaces the track's grade (CL1's warm gain greyed the blue sky) |
+| `crown` | `near`, `dist` [m, m], `shade` [strength, from, to], `clump`, `rim` | the plant models' leaves and their view atlas cards (`ModernProps._set_fades`, `CROWN_CODE`) |
+| `plants` | `tone` {model: [r, g, b]}, `vary` [hue, value, saturation, dry share], `dry`, `red` (sRGB) | the leaves of the roadside and slope plants, model and view atlas card alike (`ModernProps` `CROWN_CODE` `plant_colour`; "Vegetation colour" below) |
+| `grass` | `fresh`, `dry` [r, g, b] (× the ground's colour), `back` [r, g, b] (light through the tip) | the grass blades (`ModernGrass.SHADER` `fresh_k`, `dry_k`, `blade_back`; defaults 0.8 / 1.1 / 0.66, 1.2 / 1.1 / 0.72, 0.16 / 0.2 / 0.06) |
+| `tone` | `mapper` (`agx`, `aces`, `filmic`, `reinhard`, `linear`), `white`, `agx_contrast`, `exposure` (× "Look exposure") | `PostFx.tone`, Look "Modern" only; `white` and `agx_contrast` stand in for the panel's "Film curve white" / "Film curve contrast" |
+| `ocean` | `ModernOcean.KNOBS`, table below | the water materials |
+| `tints` | `{class: [r, g, b]}` | × the colour of a material class: the terrain (`a_mul` / `b_mul`), the grass blades and the distant land for `grass`. CL1 `pch`: grass golden, the beach sand paler |
+
+The sea's knobs (`ModernOcean.KNOBS`; defaults = the sea without a variant, CL1 `pch` in brackets):
+
+| knob | default | effect |
+|---|---|---|
+| `deep`, `shallow` | 0.03 / 0.15 / 0.24, 0.10 / 0.40 / 0.42 (0.05 / 0.17 / 0.29, 0.16 / 0.50 / 0.52; until 2026-12-18 0.02 / 0.16 / 0.33, 0.08 / 0.55 / 0.58) | water colour looking down, near the shore (sRGB) |
+| `wave`, `rough`, `foam` | 0.5, 0.07, 0.7 (foam 0.9, rough 0.06) | as `WAVE`, `ROUGH`, `FOAM` |
+| `fade`, `fade_max` | 1100 ... 2700 m, 1 (2500 ... 14000 m, 0.75) | where the water goes over to the horizon's sky colour, and how far: below 1 the sea keeps a horizon line |
+| `swell` | 0 (0.16; 0.22 until 2026-12-18) | far water leans towards the viewer by this slope, as the wave faces of a rough sea do: it mirrors higher, bluer sky and less of it. 0 = a level mirror, which shows the pale sky just above the horizon |
+| `shallow_k` | 0 (0.8) | the shallow colour also on the open water along the coast, some 150 m out (the sea mask's blurred mip levels) |
+| `glitter`, `glitter_s2` | 0, 0.03 (0.4, 0.04) | the sun's glitter path: the share of wave facets that mirror the sun to the eye (Cox and Munk's slope distribution of variance `glitter_s2`: wider path), × the Fresnel term, as sparkles near the camera and a sheen far out. Above 0 the engine's own sun highlight on the water is off (`specular_disabled`). Shows when looking towards a sun below some 40° |
+| `caps` | 0 (0.3) | whitecaps on the open water |
+| `surf` | 0 (0.8) | lines of surf running up to the shore (the sea strip) |
+| `sand` | black = the game's picture (0.58 / 0.52 / 0.42) | the sea strip's shore part as wet sand of this colour, the picture's brightness kept |
+
+#### Postcard grade (2026-12-18, `pch`)
+
+The art-direction review of 2026-12-18 chose a stylised hi-fi remaster ("1996 as you remember it": saturated
+postcard daylight as in current racing games) over photographic grading. The two photographic variants `pch_photo`
+and `photo` of the same day went the other way (muted sky, greens and shadows, lifted blacks, more haze) and were
+removed with what only they used: the grade's `shadow_sat`, the variants' screen-space indirect light (`post`:
++0.8 ms at 5120 x 1440, and it softens the contrast the postcard wants) and the light thrown back by the ground
+(`bounce`: a warm fill that greys the blue shadows). Kept and adopted by `pch`: the crowns' inner shadow (`crown`,
+cheap, in the shader of model and card alike, so the near crowns are no smooth green lumps).
+
+`pch` now:
+- **Sky:** the hero sky (below): ultramarine with cumulus, pale only just above the horizon.
+- **Colour:** `grade.saturation` 1.1, `contrast` 1.06, warm highlights (`gain` 1.0 / 0.99 / 0.96), no lift (black
+  stays black), no shadow desaturation (shadows stay blue). The greens: `green_sat` 0.92 and `green_hue` -10° (the
+  yellow-greens turned towards gold, not candy green; LIGHTING.md 1.11.4), and the grass class tinted to gold
+  (`tints.grass` 0.97 / 0.96 / 0.78).
+- **Film curve:** AgX, white 4, contrast 1.3 (crisper mid-tones). ACES (white 6) was tried: punchier, but it turned
+  the sky around the sun violet and blew the shoulder out; AgX keeps the highlights clean, the grade's saturation
+  puts the colour back into them.
+- **Haze:** 0.00045 per m (the track's 0.0006 before; × 0.3 with the distant landscape): clear blue distance.
+- **Crowns:** `crown` shade 0.35 (from 0.3 to 0.95 of the crown's box), clump 0.2, rim 0.4; the crown-normal blend
+  near the camera and its distances stay the defaults (no new flicker risk).
+- Cost: nothing measurable added (the grade's 3D lookup table replaces the 1D curve; the crown terms were in the
+  shaders already).
+
+#### Sea saturation (2026-12-18, `pch`)
+
+The owner found the sea a little too saturated after the postcard grade (deep royal blue, candy turquoise in the
+shallows). `pch`'s `ocean`: `deep` and `shallow` moved some 25 % towards their grey (0.05 / 0.17 / 0.29, 0.16 / 0.50 /
+0.52), `swell` 0.22 -> 0.16 (the far water mirrors a little less of the deep zenith blue). Measured (sRGB, HSV
+saturation, the screenshots at segments 1138, 1450, 70): open water 0.70 ... 0.83 -> 0.57 ... 0.66 (hue 219° kept),
+the shallows at the beach 0.61 -> 0.50. The horizon blend (`fade`, `fade_max`), the glitter path and the wet sand are
+unchanged.
+
+#### Vegetation colour (2026-12-18, `pch`)
+
+The review and the owner found the vegetation one uniform green, the grass blades too saturated yellow-green, and the
+3D trees, the 1996-style palms and the slope bushes (dots) reading like different games. `pch` now sets one
+Californian coastal palette, golden-dry with olive and deep greens, consistent with the postcard grade:
+
+- **Per species** (`plants.tone`, × the leaves' colour at run time, so no atlas is re-baked): the umbrella tree
+  (`jacaranda_tree`) a deeper olive (0.92, 0.96, 0.88), the palms' fronds warmer, towards olive-gold (1.1, 1.05,
+  0.84), the roadside bushes (`searsia_burchellii`) a darker cool sage (0.86, 0.92, 0.96), the slope bushes
+  (`searsia_small`) a lighter sage (0.9, 0.94, 1.0). The forest keeps its own per-tree hue and shade
+  (`modern_forest.gd` `HUE`, `SHADE`).
+- **Within a species** (`plants.vary` [0.45, 0.22, 0.25, 0.1]): per plant (a hash of its place: model and card get
+  the same) and in patches of some 60 m, a hue towards olive-gold or blue-green (brightness kept), lighter or
+  darker plants (darker clusters), more or less saturated ones, and a share of dry plants (10 %, more in the
+  patches' dry half): 3 of 4 of them yellowed (`dry`), 1 of 4 reddish brown (`red`), mixed in 40 ... 65 % so a
+  dry plant still has some green. The leaves only; bark, trunks and the forest are untouched.
+- **Grass blades** (`grass`): fresh blades × (0.88, 1.0, 0.78) of the ground's colour (was 0.8, 1.1, 0.66: the
+  candy yellow-green), dry ones × (1.12, 1.0, 0.68), the light through the tip less green (0.14, 0.14, 0.06). With
+  `tints.grass` gold (postcard grade) blades and ground stay one colour.
+- **Slope bushes** larger and fewer (table "scatter" `bush`: 0.009 per m², 1.5 ... 3.4 m; was 0.014, 1.1 ... 3.0):
+  they read as dots from the road before.
+- Checked: `verify/impostor_parity.gd -- --lookvar=pch` PASS (cards within 6.6 % of the models' brightness).
+- Open: the palms' fronds are still a generated model next to scanned trees (the shape, not the colour, differs);
+  the forest's species have no dry members.
+
+#### Hero sky (2026-12-18, `pch`)
+
+The art-direction review (CL1, 2026-12-18) found the cloudless pale-cyan sky (hue 209°) the biggest gap to both the
+classic look (ultramarine 228° with cumulus) and current racing games. `pch` now uses the cumulus HDRI
+`kloofendal_48d_partly_cloudy_puresky` (Poly Haven, CC0; it was the `clouds` variant's), graded in the sky shader
+(`ModernMaterial.SKY_SHADER`; all of it neutral by default, so other variants are unchanged):
+
+- `zenith` [r, g, b] (`pch` 0.9, 0.62, 1.0): × the blue sky from `zenith_el.x` to `.y` degrees up (3 ... 35°). Only
+  the blue: a pixel counts by its blueness ((b - r) / b, from 0.2 to 0.55), so the clouds stay white (a global tint
+  turned them lavender). Lowering green is the hue shift: the bluest sky pixels at CL1's start measure 222° (sat
+  0.81, value 0.63) against 209° (0.62, 0.89) before and 229° (0.67, 0.71) in the classic look. Nothing of it reaches
+  below `zenith_el.x`, so the sea's and the landscape's horizon taps (`SKY_PARAMS`, same picture) still match.
+- `sun_cap` [cap, full within deg, none from deg] (`pch` 0.9, 8, 35): the HDRI's own sun and aureole are capped (a
+  brightness above `cap` keeps 15 % of the excess). The HDRI's sun stands at the picture's elevation (48°), not the
+  scene's (34°), and its aureole whitened half the sky when driving towards it.
+- `sun_disk` [strength, radius, halo] (`pch` 6, 0.55°, 0.25): a sun drawn at the scene sun's own direction
+  (`sun_world`, set by `update_sun`), with a small halo; so the visible sun, the shadows and the sea's glitter agree.
+
+Looking into the sun (segments 1450, 1750, look-back at 70) the sky is now blue with clouds around a small bright
+sun. The haze colour is still the HDRI's horizon ([0.38, 0.42, 0.50] linear, graded).
+
+Open: the sun's heading is one per track, so parts of the road are always backlit; the game's
+textures set the hue of grass and sand (the tints only shift them); cars and props are lit by the fixed ambient
+colour, not by the sky.
+
+### Stable levels of detail (stabilisation round, 2026-12-16)
+
+Played at 5120 x 1440 the look popped all the time and near objects vanished for a moment at the picture's edges.
+A picture of 1440 rows shows everything 1.6 times as big as the 900 rows the look was built and judged on, so
+every change of level that was "far enough" there happened in plain sight here. The causes found, and what was
+done (`verify/modern_lod.gd` checks that the rules still fit together):
+
+| what was seen | cause | now |
+|---|---|---|
+| bushes and rocks on the slopes gone for a moment, or a flat card right beside the road | a track chunk's bushes (24 m of road, up to 250 m wide) changed over all at once by the distance of the chunk's MultiMesh box, model and card at the same distance without overlap, and the two MultiMeshes' boxes had different centres: for some metres of driving neither was drawn. And a bush 20 m from the camera was a card while its chunk's centre was far | every instance changes over at its own distance, in the shader, by the pixel's distance from the camera; the nodes' ranges only skip what cannot show |
+| trees, palms and bushes jumped from picture to model (a 16 m palm at 170 m is 220 pixels tall at 1440 rows) | a hard switch (visibility ranges with hysteresis) | a dissolve: over the last 15 % of the distance (at least 8 m) the model is thinned out by a fixed screen pattern (interleaved gradient noise) and the card shows in exactly the pixels the model leaves out (`PLANT_SHADER` / `IMPOSTOR_SHADER` `fade`, `fade_in`); the same between the model and its coarser model |
+| every card swung round when the camera turned; cards thin at the edge of the wide picture | cards faced the camera's view direction | they face the camera's place (also the 15 800 far trees) |
+| grass blades flickered on and off while driving | the old thinning removed and restored whole blades at full height as the distance changed | blades grow out of the ground as their turn comes ("Grass") |
+| a hitch every 24 m (frame times 26 ms at a median of 14.6) | planting a new chunk read its meshes back from the graphics card while frames were drawn | read once at load; grass planted in a worker thread |
+| lamps, poles, parasols and signs jumped from sprite to object at 200 ... 300 m | a hard switch | Godot's visibility range fade over 15 m |
+
+Plant materials: the models' imported StandardMaterial3D became `PLANT_SHADER` (the same maps and values) because
+the dissolve must not run in the sun's shadow pass (a StandardMaterial3D's own distance fade does, with the
+light's distance) and a generated shader cannot be changed. One trap on the way: anisotropic filtering on its four
+maps cost three times the whole material at 5120 x 1440; it filters like the import (trilinear).
+
+Still open: the track's own meshes end at 3 km (`TRACK_FAR`) without a fade (the promenade's hotels across the
+bay); the kept sprites do not change at all, so they do not pop either.
+
+Found on the way (2026-12-17): a model no roadside prop uses (the slopes' bush and rocks) was
+read after `ModernProps.apply` had set the dissolve distances, so on the first load of a session it had none and
+ended at once where its node's range ends; `ModernProps.refresh_fades` sets them again after the forest.
+
+### Cost (stabilisation round, 2026-12-16)
+
+Measured with the render cost probe (`perf_probe.gd`): `--perf` switches one part of the picture off after the
+other, each right after a measurement with everything on (the machine's state drifts: only neighbours compare),
+and prints medians of the frame time, the main viewport's GPU and CPU render time, draw calls and primitives.
+`--stand` measures at `--seg`; without it the car is moved along the road at `--speed` in fixed steps, the same
+stretch for every state.
+
+    Godot --path . -- --track=CL1 --modern --seg=12 --speed=150 --nopanel --nodebug --nodebugmap --perf --perfsize=5120x1440
+
+RX 9070 XT, Ryzen 9850X3D, default post settings of the time (MSAA 4x, SSAO, road reflections, sun glare, bloom, speed blur; the speed blur was removed on 2026-12-21),
+start straight (segment 12) and promenade (segment 330). Another Godot (a play test) ran on the same graphics
+card during the "before" runs; the runs without the look came out the same in both rounds (3.3 ... 4.2 ms), so
+the comparison holds. Frame times come in steps (the window's presentation); the GPU column is the finer measure.
+
+| frame ms (FPS) / GPU ms | start, standing | start, 150 km/h | promenade, standing | promenade, 150 km/h |
+|---|---|---|---|---|
+| 5120 x 1440 without `--modern` | 3.3 ... 3.7 (270 ... 300) / 3.0 | 3.7 ... 4.2 (240 ... 270) / 3.3 | 3.7 (270) / 3.0 | 3.7 (270) / 3.2 |
+| 5120 x 1440 before | 9.5 (105) / 8.2 | 14.6 (69) / 11.6, worst frame 26.6 | 7.8 (128) / 6.6 | 7.4 (135) / 6.3 |
+| 5120 x 1440 after | 6.4 (156) / 6.1 | 8.3 (120) / 7.5, worst frame 9.5 | 5.9 (170) / 5.4 | 6.1 (165) / 5.7 |
+| 2560 x 1440 without `--modern` | 3.3 ... 3.7 (270 ... 300) / 2.3 | 3.0 ... 3.3 (300 ... 330) / 2.4 | 3.0 ... 3.3 (300 ... 330) / 2.3 | 3.3 (300) / 2.4 |
+| 2560 x 1440 before | 7.6 (132) / 6.2 | 9.7 (103) / 7.6, worst frame 18.1 | 4.2 (240) / 3.6 | 4.2 (240) / 3.7 |
+| 2560 x 1440 after | 3.8 (264) / 3.5 | 4.8 (210) / 4.2 | 3.5 (285) / 3.2 | 3.7 (270) / 3.3 |
+
+What each part costs (GPU ms of the main viewport at 5120 x 1440; "car probe": whole frame ms, it is drawn outside
+the viewport; parts overlap, they do not add up):
+
+| part | start 150 km/h, before | after | promenade standing, before | after | what was done |
+|---|---|---|---|---|---|
+| roadside props (plants, lamps, signs) | 4.2 (10.7 million triangles, 7.7 of them in the shadow splits) | 1.2 (0.7) | 0.2 | 0.2 | plants' shadows from their cards; coarser model for the middle distance; nearer cards |
+| MSAA 4x | 3.6 | 2.2 | 1.8 | 1.6 | nothing (panel "Anti-aliasing"); cheaper because less is drawn |
+| car probe ("Reflect scenery"), frame ms | 3.7 | 0.8 | 1.1 | 0.3 | grass and the slopes' bush and rock models are not drawn into it (`ModernMaterial.DETAIL_LAYER`) |
+| track shading (the modern terrain shader against one plain material) | 2.5 | 1.0 | 2.0 | 1.1 | sides of the three-sided projection that do not count are not read |
+| sun shadows | 2.1 | 1.0 | 1.0 | 0.9 | (the plants' part) |
+| bushes and rocks on the slopes | 1.7 | 0.9 | 0.5 | 0.5 | models per 16 m square instead of per chunk, no model shadows |
+| grass | 0.1 (+ 1.5 ms of frame time in hitches) | 0.7 | 0.1 | 0.5 | six times the blades near the camera for 0.5 ms; no hitches |
+| distant landscape | 0.3 | 0.2 | 0.2 | 0.2 | fewer far trees |
+| SSAO, road reflections, bloom, speed blur, sun glare | 1.1, 0.2, 0.4, 0.4, 0.1 | 0.2, 0.3, 0.4, 0.3, 0 | 0.2, 0.3, 0.4, 0, 0 | 0.2, 0.3, 0.4, 0, 0 | nothing |
+| rails, sea | 0.2, 0.8 (noise: 0.1 standing) | 0.1, 0.1 | 0.2, 0.1 | 0.2, 0.1 | nothing |
+
+What is left at the start at 150 km/h (7.5 ms GPU against 3.3 without the look): MSAA 2.2, the props 1.2 (the
+nearest trees' leaves, pixel work), sun shadows 1.0, the terrain shader 1.0, the slopes' bushes 0.9, the grass 0.7.
+Levers for weaker machines, all in the panel: "Anti-aliasing" (2x / off), "Grass density", "Plant detail
+distance", "Render scale". Not measured: the cockpit view with its mirror, the variants, other tracks (only CL1
+has the look).
+
+What keeps the game's texture: everything not in the table (on CL1: of
+the props the boards, the boat and the buildings, and every animated or
+glowing sprite; the painted bushes and trees at the edge only with `--noforest`), and whatever the table
+says, every emissive painted light (`lights/emissive_<T>.json`) and every cut-out texture (alpha).
+
+What it does not touch: meshes, material names, the virtual road, `TrackSurfaces` (it reads the glb file, not the
+scene), so grip, skid marks, dust and sound are the same either way; `verify/modern_surfaces.gd` checks that.
+
+| knob | where | default | effect |
+|---|---|---|---|
+| `--modern`, panel "Reimagined track (experimental, CL1)" | `ModernMaterial.enabled`, `add_control` | off | the whole look; reloads the track |
+| class table | `modern/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
+| track table | `modern/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
+| paint colours | `modern/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
+| "Original ↔ photo", `--modernmix=<k>` | `ModernMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0.2 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
+| "Upscaled textures (if built)", `--noupscale` | `ModernMaterial.upscaled`, `upscale_textures` | on | show `tracks/<T>/upscale/` where it exists; reloads the track |
+| `DETAIL_K`, `DETAIL_K_UP` | `modern_material.gd` | 2.0, 1.2 | original side: × the set's fine brightness detail on the game texel (`_UP`: on an upscaled texture) |
+| `SHARPEN`, `SHARPEN_UP` | | 0.6, 0 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
+| `ORIG_BUMP` | | 0.015 | original side: relief from the game texture's brightness (m per unit) |
+| `TINT_DEFAULT` | | 0.8 | photo side: 0 = the photo's own colour, 1 = the game texture's |
+| `TINT_LOD` | | 3.5 | mip of the game texture the tint reads: lower = the game's pattern shows more (and its pixels) |
+| `NORMAL_K` | | 1.6 | × the normal maps |
+| `MACRO_K` | | 0.14 | photo side: brightness variation over some 10 m |
+| `SKY_REFLECT` | | 0.08 | `SPECULAR`: sky mirrored by the ground; 0 = none (as the game textures); 0.3 looked pale |
+| `SUN_SPEC` | | 0.5 | × the highlight of the sun and the pool lights (road strips: × the panel's "Road gloss") |
+| `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
+| `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
+| `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
+| "Look variant", `--lookvar=<name>` | `ModernMaterial.look_var`, `begin_track`; `modern/<T>.json` "look" | CL1: `pch` | sky, light, colour and sea as one set ("Look variants" above); reloads the track |
+| props table | `modern/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `modern/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
+| `RANGE_DEFAULT`, `RANGE_MARGIN` | `modern_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
+| "Plant detail distance", `--lod=<k>` | `ModernProps.lod_k` | 4.25 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track. 1 halves the plants' flicker under FSR 2 ("Octahedral impostors": the table) |
+| "Plant shadows from the models", `--plantshadows=full` | `ModernProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
+| `"thin"` | `modern/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
+| `FADE` | `modern_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
+| `--crown=<far>`, `--crownnear=<near>` | `ModernProps.crown_far`, `crown_near`; `CROWN_DIST`, `CROWN_CENTRE`; sets.json "models": `crown` | 0.85, 0.5; 10 ... 50 m; 0.1 | blend of the leaves' normals to the crown's (0 = the leaves' own, as before); the far value is baked into the cards: re-bake after changing it |
+| `--noleafmips` | `ModernProps.leaf_mips`, `LEAF_MIP_MAX`, `props/leaf_alpha.json` | mipmaps on, up to level 5 | the plant models' maps read without their mip levels, the leaves' threshold 0.4 x the cutoff from mip level 1 ... 4: the state before 2026-12-18 ("Leaf textures with mipmaps") |
+| `--noocta`, `--octaparallax=<0..1>` | `ModernProps.octa_on`, `octa_parallax`; sets.json "models": `octa`, `near_min`, `far_fill` | on, 1 | the plants' far cards as the one front picture also where a view atlas is baked; x the atlas cards' depth correction ("Octahedral impostors") |
+| `--noleafa2c` | `ModernProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
+| built props | `modern/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
+| `tint`, `near`, `lod`, `lod_from` | `modern/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near` (never nearer than `near_min`: the palm, 240 m), impostor card beyond; the coarser model's file and where it starts |
+| `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `modern_props.gd` | 0.2, 60 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
+| `CARD_BIAS` (`--cardbias=<x>`) | `post_fx.gd` | 1 | FSR 2 only: mip levels the plants' cards read their picture coarser (0 = as in the other modes; from 2 on the crowns turn into blobs) |
+| `SIGN_THICK`, `SIGN_POST_R`, `METAL` | | 6 mm, 3.5 cm, grey 0.62 | the sign plate, its post, the galvanised steel |
+| `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
+| plant presets | `tools/make_modern_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |
+| sky table | `modern/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
+| "Distant landscape" (tab Reimagined), `--nohorizon` | `ModernHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
+| `HAZE_K`, table `haze` | `modern_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
+| `--nohorizoncache` | `ModernHorizon.cache` | cache on | build the landscape on every load |
+| table "trees": `per_km2`, `behind_walls` | `modern/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall that is still drawn (`WALL_TREES` 3 without) |
+| `--noforest` | `ModernForest.enabled` | on | the painted tree walls stay, no forest ("Forest" above) |
+| table "forest": `density` | `modern/<T>.json` | CL1: 1 | x the forest's plants per m² (spacings / √density); the other entries: "Forest" above |
+| `TRI_MIN` | `modern_material.gd` `SHADER` | 0.03 | a side of the three-sided projection that would count less is not read |
+| `--perf`, `--perfsize=`, `--perfframes=` | `perf_probe.gd` | | the render cost probe ("Cost" below) |
+
+Known limits of the prototype: the terrain is still the game's coarse, flat-shaded mesh, so the materials end at
+hard polygon edges; the remaining sprites (buildings, boards) stand out against the new
+ground; the plants do not move in the wind; the sea has no waves breaking and no depth (a level plane);
+the texture variants T / R keep the day HDRI and the same sets (only tint and mask follow the variant's textures);
+ambient and sun colour are the scene's, not the HDRI's; the mirror shows the same materials, untested (it has no
+road reflections, as without the look); two-layer triplanar materials read up to 20 textures per pixel.
 
 ## Car model
 
@@ -899,7 +2113,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the same pictures, so `materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
   shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
   headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
-  texture's entry is rasterised into a class-id texture of the texture's size (nearest). Written by
+  texture's entry is rasterised into a class-id texture of the texture's size (nearest), or, where
+  `materials/fine/<CAR>.json` has a fine map made from exactly that raster, the fine one (below). Written by
   `python3 toolkit/nfsse/car_materials.py suggest --no-low cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
   black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
   paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
@@ -915,6 +2130,21 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   proposal, not checked by hand; MRX7 too, except glass regions for the rear window and windscreen
   (the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
+- Fine class maps (2026-12-18; TODO "Car material maps in a higher resolution"): one class per game texel made
+  every paint / trim / glass / chrome border a texel stair-step in gloss and reflection. `materials/fine/<CAR>.json`
+  (`python toolkit/nfsse/car_materials.py fine --no-low cars/model/<CAR> materials/<CAR>.json
+  materials/fine/<CAR>.json`, format and method in FORMATS.md) holds, per texture of more than one class, the classes at
+  4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed, pulled towards the
+  picture's colour edges; regions rasterised as vectors; every texel keeps its class, the shares per texture within
+  0.5 %). `CarMesh.class_texture` uploads it with a mip chain of nearest-picked ids (a mean of ids would be another
+  class); `BODY_LIT_SHADER` `cls_fetch` takes the 2 × 2 class texels around the pixel at the level of its footprint
+  and blends the classes' values bilinearly (a quarter of a picture texel wide; the roughness is the largest
+  weight's: a blend of smooth paint and rough trim drew a bright sun line along the borders), the paint floor by the
+  paint's weight, the lamp glow's class is the largest weight's. Each fine map entry carries the MD5 of the raster it
+  was made from: after an edit with the material map editor that texture falls back to its normal raster (and
+  `verify/car_materials.gd` fails) until `fine` is run again. All cars (9 maps, 92 KB). What stays: the pictures'
+  own pixels (a black window frame painted in steps still shows its steps in the albedo; only the gloss change at
+  the border is smooth now).
 - Material map editor (a tool, `tools/material_editor.tscn`, started with
   `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`): paints the classes by hand on the texture (brush,
   rectangle, flood fill, eyedropper; keys 1 ... 6 for the classes, undo / redo) next to the car drawn with the same
@@ -956,13 +2186,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
   scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
-  Plus a sun glint (emission): the sun's image in the same coat, a gaussian lobe of `COAT_SUN_SIZE` (0.06 rad,
-  wider and dimmer with "Paint roughness") around the sun's mirror direction, radiance `COAT_SUN_RADIANCE` (25) ×
-  the coat's Schlick Fresnel at v·h capped at 0.25 × the sun's brightness capped at 1.5, through a soft knee (1.5
-  towards 4), in the sun's colour, × "Sun glint" (docs/LIGHTING.md 1.4; part D had 100, no caps: a blown blot at a
-  low sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are the same kind of capped,
-  knee'd emission instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded out on faces turned from the sun; not shadowed (emission has no shadow map), so
-  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.5): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
+  Plus a sun glint (emission): the sun's image in the same coat around the sun's mirror direction, a gaussian core
+  of `COAT_SUN_SIZE` (0.022 rad) plus a faint wide halo (see "Sun glint, two lobes" below; wider and dimmer with
+  "Paint roughness"), radiance `COAT_SUN_RADIANCE` (160) × the coat's Schlick Fresnel at v·h capped at 0.25 × the
+  sun's brightness capped at 1.5, through a soft knee (`COAT_SUN_GLINT_KNEE`, 11 towards 30), in the sun's colour,
+  × "Sun glint" (docs/LIGHTING.md 1.4; part D had one lobe of 100 at 0.06 rad without caps: a blown blot at a low
+  sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are capped, knee'd emission
+  (`COAT_SUN_KNEE`, 1.5 towards 4) instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded
+  out on faces turned from the sun; not shadowed (emission has no shadow map), so
+  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
   in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
   about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
   a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
@@ -970,6 +2202,103 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   reflection is limited by the model's smoothed normals more than by the probe. With the probe off
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
+- What the paint reflects in the modern look (checked 2026-12-18 with the inspection camera, CL1 `pch`, by tinting
+  one source at a time and looking at close-ups of bonnet, door and boot). Godot's specular path (the coat's F0, the
+  base's specular, glass, chrome) reflects the "Reflect scenery" probe and, outside it or with the probe off, the
+  radiance cubemap; both hold the modern HDRI sky (`modern_material.gd` `SKY_SHADER`, grading and hero zenith
+  included): the HDRI tinted magenta turned the whole paint magenta, clouds and all. The probe renders the scenery
+  within `PROBE_MAX_DISTANCE` (250 m), the modern sea and landscape included where they are that near (tinted red:
+  red bands on the side and the rear pillar towards the sea), and the sky beyond; the small things of
+  `ModernMaterial.DETAIL_LAYER` (grass, scatter) not. But "Sky in coat" (the coat's extra sky, emission) and the
+  "Coat limit"'s estimate of the reflected radiance still mapped the game's horizon picture, which the modern look
+  does not draw (`CarMesh.sky_material` was set by `_set_horizon` and never replaced): the picture tinted green
+  showed green on bonnet, wing and door (up to 20 ... 36 of 255), and the knee measured the darker picture instead of
+  the HDRI. Fix: with the HDRI sky `main.gd` hands its material to `CarMesh.sky_material`; the body shader's
+  `hdri_sky` samples the panorama exactly as `SKY_SHADER` (grade, exposure, contrast, the HDRI sun's cap, the deeper
+  zenith blue, roll-off; not the drawn sun disc, the sun glint is the coat's sun), `sky_top` is the HDRI's zenith
+  blue (`ModernMaterial.sky_zenith_color`: the median of samples at 50 ... 80° elevation away from the HDRI's sun, for
+  the level normalisation), `sky_horizon` its horizon (`haze_auto_color`); below the horizon the knee's estimate is
+  the HDRI's horizon × `SKY_GROUND_EST` (0.4; the probe shows road and ground there). The green test shows nothing on
+  the paint afterwards. The HDRI's sun is turned before the coats read it (signal order in `main.gd`), and the sun
+  glare reads a painted sun row only from the horizon picture. Side effect: the knee now sees the brighter HDRI
+  (zenith luminance about 0.2 linear instead of the picture's 0.09), so at the default 0.12 the coat's reflection on
+  CL1 modern is weaker than before (bonnet, mean red channel of the paint 5.5 instead of 10.8; `--coatknee` 0.25 ...
+  0.3 gives the old strength, 0 = 16). Classic look: pixel-identical (`--aa=msaa4`, bonnet and door close-ups).
+  Hence the modern look's knee is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
+  in bonnet and roof. That 0.3 was first set for both looks (9aaece7), and the classic look's roof and boot then
+  mirrored the horizon picture's clouds at near full strength (AL1 seg 20, chase cam). Since the coat fix the knob
+  is normalised per sky source: "Coat limit" is in units of the horizon picture (default `COAT_KNEE` 0.12, the
+  owner's classic tuning), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.3,
+  `CarMesh.coat_knee_level()`): the HDRI as drawn is about 2 ... 2.5 × as bright as the pictures. Per sky source,
+  not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones, and a
+  per-track normalisation to each sky's own brightness would undo that.
+- Light balance (2026-12-18, after the paint review `workspaces/paint-review/review.md`): the game's car textures carry
+  the artist's own shading (doors, sills and lower bumpers 2 ... 4 × darker than the roof, for the unlit game), so
+  under the flat ambient alone the faces turned from the sun fell to near black and dark paints (P911, CZR1, LDIABL)
+  became silhouettes. Two changes: "Car fill light" (`CAR_FILL` 1.5, `--carfill=<k>`, 0 ... 2) adds the scene's
+  ambient (colour × energy, `CarMesh.sky.amb` from `SceneLight.car_sun`) once more on side and down-facing faces
+  (`FILL_SHAPE`: none above a normal y of 0.7, full below -0.3) that the sun does not light (`FILL_SUN`: faded out
+  by N·L 0 ... 0.4), as emission on the albedo; and the paint value floor (`PAINT_FLOOR`
+  0.02, 0.01 since "Dark paints" below): a paint texel's largest channel (linear) m becomes √(m² + 0.02²), the hue kept, so the black Diablo is a dark
+  grey and every paint above about 0.06 is unchanged. The fill (and every later art-directed term of this round) is ×
+  `boost_w` = `CarMesh.boost_weight()`: 0 in "dark" scenes, daylight ^ `COAT_BOOST_FADE_POW` in tunnels, so night
+  scenes and tunnels keep the old look; the floor is the paint's colour and applies everywhere. Both looks.
+- Horizon in coat (2026-12-18, the Forza / GT paint signature; "Horizon in coat", `HORIZON_GAIN` 0.6 (0.9 since "Dark paints" below),
+  `--horizon=<k>`, 0 ... 2): towards grazing angles the coat mirrors more than "Sky in coat"'s Fresnel gives (the
+  sides got darker towards grazing): weight `HORIZON_GAIN` × (1 − N·V) ^ `HORIZON_POW` (2, 4 since "Dark paints"; 0 head-on, so the bonnet
+  and roof seen from above keep "Sky in coat"'s tuning), above the horizon line the same shaped sky as "Sky in coat"
+  (× `sky_level`, × the coat limit), below it the ground: `GROUND_ALBEDO` (0.12, 0.03 since "Dark paints") × (the sun's luminance × the sine of
+  its elevation + the ambient), a grey road lit like the scene; the line between them is `SKY_EDGE` (crisp). So a
+  bright band runs along the upper doors and sills and the lower doors show the road; the grass hill the probe
+  mirrors at grazing angles (an olive band on pillars and the rear window that read as yellow trim) is no longer the
+  only reflection there. Emission on top of Godot's reflection, capped with "Sky in coat" at 1 − the coat's own
+  reflectance, × coat × reflection strength × `boost_w`; it shows no lamps (sky and a flat ground only).
+  Side faces only (coat fix, 2026-12-18): × (1 − smoothstep(`HORIZON_UP` 0.3, 0.65, the normal's world y)). The
+  line exists only where the reflection straddles the horizon; roof, boot lid and bonnet seen from the chase cam are
+  grazing too but mirror only sky, so the term made them a mirror of the horizon picture's clouds (and washed CY1's
+  boot cyan). Up-facing panels are back to "Sky in coat" alone, as calibrated before the term.
+- Dark paints (2026-12-18, the owner: a black Diablo 10 ... 20 m ahead on CL1 modern, seg 1300, read as a uniform
+  silver-grey "mirror blob", no dark paint and no form). Found with flag-only shots (inspection camera at 12 ... 15 m,
+  each term switched off alone, the linear difference × 8): the coat on Godot's path (probe and sky) varies with the
+  shape (sky on the roof, the sunlit hill on the deck, road on the sides); "Horizon in coat" was a flat grey over the
+  whole rear face and every side face, because those faces mirror the road and the term added its ground colour
+  (`GROUND_ALBEDO` 0.12 × the scene's light) on top of the probe, which already shows the real road there, with a weight
+  (1 − N·V)² broad enough to reach face-on panels (0.15 at N·V 0.5); and the paint value floor 0.02 lifted the Diablo's
+  and the Corvette's sides (median 0.009 linear) to about 0.022 and flattened their painted shading (0.005 ... 0.03)
+  into 0.02 ... 0.036. Car fill light, "Sky in coat" and the flakes add little there. Fix: `GROUND_ALBEDO` 0.03 (a dark
+  hint only; the probe shows the road), `HORIZON_POW` 4 with `HORIZON_GAIN` 0.9 (closer to Schlick's ^ 5: 0.37 at N·V 0.2,
+  was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), `PAINT_FLOOR` 0.01 (0.009 -> 0.013; paints above about 0.04 change
+  by less than 3 %). The black and dark green bodies are dark again with their shading, the reflections sit on the
+  grazing faces (sky on roof and deck, the road on the sides) and glass and body separate. Unchanged by eye: DVIPER bonnet
+  (mean difference 0.9 / 255), DVIPER side and chase, F512TR; classic AL1 the rear a little darker. What stays: where the
+  probe mirrors bright scenery at grazing angles (CL1 seg 1300: the sunlit yellow hill on the Diablo's rear deck from
+  the chase cam) that panel reads in the scenery's colour; that is the probe's real reflection (Schlick at N·V about
+  0.3: 20 % of the hill), not a separate term. Shots `workspaces/modern-stabilize/shots/dark_before_*` /
+  `dark_after_*`, `dark_compare.png`.
+- Sun glint, two lobes (2026-12-18): the single 0.06 rad lobe was a blown-out white disc as large as a headlight. Now
+  a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
+  bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle
+  falloff; both wider and dimmer with "Paint roughness".
+- Wheels, glass, lamp lenses, flakes (2026-12-18, the paint review): the wheel picture is desaturated (`RIM_DESAT`
+  0.9: the beige tinted the metal's reflection), so its tinted texels count as rim metal too, with `RIM_ROUGHNESS` 0.2
+  and `RIM_METALLIC` 0.4 (a sun highlight; at 0.6 the ground's warm tint in the metal's reflection read as beige
+  again); tread and sidewall are at least `TYRE_ALBEDO_MIN` 0.06 (dark grey rubber,
+  linear) with `RUBBER_ROUGHNESS` 0.7 / `RUBBER_SPECULAR` 0.35 (a faint sheen at grazing angles). Tyre fix (the same
+  day, the owner: light grey, plastic-like tyres about as bright as the asphalt, a whitish sidewall sheen, pale rims;
+  the tyre picture's rubber colour is used as linear, 0.1 ... 0.2, and the car fill light lifted the down-facing
+  sidewall): the rubber is near-black and neutral, its linear luminance clamped to `RUBBER_ALBEDO` 0.02 ... 0.035
+  (tread, and the sidewall texels about as dark as the tyre's own rubber; brighter wheel texels keep their value),
+  `RUBBER_ROUGHNESS` 0.8 / `RUBBER_SPECULAR` 0.2 (F0 0.6 %: only a faint broad sheen towards grazing), only
+  `RUBBER_FILL` 0.15 of the car fill light; the rim fully neutral (`RIM_DESAT` 1) with `RIM_METALLIC` 0.6 /
+  `RIM_ROUGHNESS` 0.25 (with the full desaturation the metal stays neutral grey, a real highlight, clear contrast
+  to the black tyre). Glass and lamp
+  lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, sky, diffuse): glass 0.06 / 0.6 (F0
+  0.058) / sky 0.6 / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 0.4 / 1 (smooth like a
+  coat); "sky" adds the shaped coat sky above the horizon line as emission (Schlick F0 0.04 with `SKY_FRESNEL_POW`, ×
+  `sky_level`, × the coat limit), so windscreens show sky and clouds. The flakes' sparkle up close is in the paint's
+  hue at full value (30 % white) × `FLAKE_SPARK` 0.25 instead of × the paint colour (on dark paints it was invisible).
+  The car fill light reaches the tyres' outer faces too. All of it × `boost_w`; the lamp reflections (`LIGHT_GLSL`) and the tunnel look keep the old class and wheel values
+  (`MAT_PARAMS`, the old rim mask), so no lamp gets brighter in any class.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
@@ -1006,9 +2335,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
   "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes" and "Lamp reflections" (docs/LIGHTING.md
+  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes", "Horizon in coat", "Car fill light" and "Lamp reflections" (docs/LIGHTING.md
   table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`, `--skyboost=<k>`,
-  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--lampreflect=<k>`, `--matview`
+  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--horizon=<k>`, `--carfill=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
@@ -1016,7 +2345,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   +0.10 ... 0.15 ms (5.23 ... 5.32 -> 5.38 ... 5.40 ms; every frame: 5.32 ... 5.37 -> 5.52 ... 5.61 ms).
 - Check: `verify/car_materials.gd` (in `run_all.sh`): every exported car has a valid, complete map, each body
   material gets its class texture, the switch restores the unlit shaders, `set_daylight` switches the tunnel look,
-  `set_lights` switches the light reflections on and off. `verify/material_editor.gd` (in `run_all.sh`): every map
+  `set_lights` switches the light reflections on and off, every texture of more than one class has a fine class map
+  made from the map as it is and the built car uses it. `verify/material_editor.gd` (in `run_all.sh`): every map
   loaded into the editor and saved with every texture baked to a temp file rasterises exactly as before, an unedited
   map saves byte for byte, a one-texel edit rewrites only that texture's entry.
 
@@ -1150,7 +2480,7 @@ the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/ca
 
 Reloaded only (the game draws no tyre smoke, dust or spray; it draws crash smoke for the view car only). Rebuilt
 2026-12-13 from an industry recipe after three rounds that did not convince (cotton-ball puffs, random motion, gaps
-between puffs). Panel "Scenery & rendering": "Particle effects"; `--noparticles` starts with them off. Check:
+between puffs). Panel Graphics → "Scenery & effects": "Particle effects"; `--noparticles` starts with them off. Check:
 `verify/particles.gd --check`. Judged by video (below); to check in the game: performance on weaker GPUs, fog,
 tunnels, night, cockpit view, crash smoke, AL3 snow.
 

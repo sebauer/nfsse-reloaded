@@ -462,6 +462,7 @@ var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... 
 var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
+var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with the modern look's distant landscape (ModernHorizon.HAZE_K: the land is seen 15 km out), else 1
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
@@ -570,7 +571,7 @@ func apply_post() -> void:
 ## the test ground). apply_post (force: always, label included) and set_fog_pos (only when the value changed) call it.
 func apply_haze(force := false) -> void:
 	var ls := light_scene(track_name, variant)
-	var th := float(ls.get("haze", HAZE_DEFAULT)) if track_name != "" else 0.0
+	var th := float(ls.get("haze", HAZE_DEFAULT)) * haze_far if track_name != "" else 0.0
 	var th_base := th
 	var col: Color = ls.get("haze_color", haze_auto_color)
 	var zones: Array = ls.get("fog_zones", []) if track_name != "" else []
@@ -712,12 +713,17 @@ func car_sun() -> void:
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	CarMesh.sky.dark = dark     # the coat's lamp cap (CarMesh.coat_gain)
+	var ac := env.ambient_light_color.srgb_to_linear() * ambient_track     # the car's fill light (CarMesh.CAR_FILL)
+	CarMesh.sky.amb = Vector3(ac.r, ac.g, ac.b)
 	coat_sun_changed.emit()
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
+## With the modern look's look variant (look_scene; standard textures only) its fields lie over the track's.
+static var look_scene := {}            # {track: LIGHT_SCENE fields}: ModernMaterial.begin_track ({} without the modern look)
 static func light_scene(track: String, v: String = "") -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
+	if v == "" and look_scene.has(track): out.merge(look_scene[track], true)
 	if v != "" and LIGHT_SCENE.has(track + "/" + v):
 		var ve: Dictionary = LIGHT_SCENE[track + "/" + v]
 		if ve.has("preset"): out.merge(LIGHT_PRESETS[ve.preset], true)
@@ -1091,7 +1097,10 @@ func add_shadow_min_control(box: VBoxContainer) -> void:
 ## × the track's bloom (glow intensity, 0 = glow off) and "Haze" slider 0 ... HAZE_K_MAX (default 1, --haze=<k>)
 ## × the track's haze density (0 = fog off) and "Volumetric fog" 0 ... VOL_FOG_K_MAX (default 1, --volfog=<k>) × the
 ## LIGHT_SCENE vol_fog density (0 = off; tracks without vol_fog: none); applied at once (apply_post).
-func add_post_controls(box: VBoxContainer) -> void:
+## Panel: "Bloom" into `box`, "Haze", "Volumetric fog" and "Sun shafts" into `fog_box` (null: `box`).
+func add_post_controls(box: VBoxContainer, fog_box: VBoxContainer = null) -> void:
+	if fog_box == null: fog_box = box
+	var dest := [box]       # where mk puts its row
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--bloom="): bloom_k = clampf(float(a.substr(8)), 0.0, BLOOM_K_MAX)
 		if a.begins_with("--haze="): haze_k = clampf(float(a.substr(7)), 0.0, HAZE_K_MAX)
@@ -1105,11 +1114,12 @@ func add_post_controls(box: VBoxContainer) -> void:
 		sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		sl.tooltip_text = tip; l.tooltip_text = tip; l.mouse_filter = Control.MOUSE_FILTER_PASS
 		sl.value_changed.connect(on_change)
-		var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(sl)
+		var row := HBoxContainer.new(); (dest[0] as VBoxContainer).add_child(row); row.add_child(l); row.add_child(sl)
 		return l
 	bloom_label = mk.call(0.0, BLOOM_K_MAX, bloom_k,
 		"Halo around the bright HDR lights (emissive lamps, neon, the car's sun glint) × the track's bloom;\n0 = off. Sky and sunlit surfaces stay below the threshold",
 		func(v: float) -> void: bloom_k = v; apply_post())
+	dest[0] = fog_box
 	haze_label = mk.call(0.0, HAZE_K_MAX, haze_k,
 		"Distance haze (depth fog) × the track's density, in the colour of the horizon at the skyline;\n0 = off. The horizon picture itself is not fogged",
 		func(v: float) -> void: haze_k = v; apply_post())

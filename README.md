@@ -29,7 +29,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 
 - **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
 - **Fog and haze:** distance haze that blends the scenery into each track's horizon picture, changing along the track: on TR3 the forest and the village down in the valley lie in thick mist, the forest a little darker, with the street lamps glowing in bells of volumetric fog, while the view clears on the heights; on AL2 / AL22 a light mist lies over the mountain lake; a light sea mist hangs over CL1's promenade; on CL3 sea mist lies on the coast, and the lighthouse comes out of it, sweeping two rotating beams through the haze that flash as they pass the driver; inside the mist the painted horizon fades into it too.
-- **Modern image quality:** a film-like tone curve with richer colors and contrast, anti-aliased edges, soft contact shading under the cars and in corners, a short glare when driving out of a tunnel, a subtle color grade on some tracks, a speed blur that streaks the roadside at high speed, faint reflections on the road, and a soft glare when looking into the sun.
+- **Modern image quality:** a film-like tone curve with richer colors and contrast, anti-aliased edges, soft contact shading under the cars and in corners, a short glare when driving out of a tunnel, a subtle color grade on some tracks, faint reflections on the road, and a soft glare when looking into the sun.
 - **Sea to the horizon:** the coast tracks' painted sea is now moving water with foam and sky reflections that stretches to the horizon; the mountain lake on AL2 is real water too.
 - **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
 - **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light. The beams light up tunnels and covered roads more brightly, and cars in front are lit without glaring white.
@@ -45,6 +45,8 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
+- **Inspection camera:** a free camera that pauses the game and flies around the car up close.
+- **Modern track look (experimental):** an optional switch adds photographed surface detail to the road and terrain, crisp road lines, a real sky and sea, grass on the verges, 3D trees, a forest in place of the painted tree walls, street lamps, guard rails and road signs, and land that goes on beyond the track to hazy hills on the horizon. So far only on CL1.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
@@ -106,11 +108,12 @@ godot --path .
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log, `I` a free inspection camera. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
-in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
+in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, Reimagined) with collapsible groups; the
+opponent's strength is under Driving → "Opponents", the rubber band's knobs under Driving → "Advanced: rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
 Material map editor (a tool for `materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or

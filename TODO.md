@@ -337,13 +337,18 @@ static reading, not checked by emulation or in the game.
   profile planned for that grip: `cal_grip`) instead of strength 0.95, power on straights +25 % → +8 %; ahead: cap
   −18 % (was −12 %), dead zone 20 m, full at 150 m (was 30 / 250). Behind the AI gains mainly in corners, ahead it
   loses on straights too (`verify/rubber_band.gd` prints the corner / straight split and checks it). Live knobs
-  (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults".
+  (static `AiDriver.rb_*`) in the game panel section "Opponent / rubber band" with "Reset to defaults" (since
+  2026-12-18: Driving → "Advanced: rubber band").
   `verify/ai_drive.gd --all` (16 tracks × 8 cars, totals).
 - [x] Game panel in collapsible sections (owner, 2026-12-07): below track, car, "Configure Race…" / "Cancel Race"
   everything sits in FoldableContainer sections, all folded at startup, state kept while the program runs: "Opponent /
   rubber band", "Driving & input", "Camera & views", "Sound", "HUD & debug", "Sun, shadows & exposure", "Lights, glow &
   post", "Scenery & rendering", "Car look" (docs/SETUP.md). No control removed, command line options unchanged.
-- [ ] Rubber band: tune the knobs by driving (owner; live in the panel section "Opponent / rubber band", then bake
+- [x] Game panel in tabs (owner, 2026-12-18: "too much and too unsorted"): nine tabs (Driving, Camera, Sound, HUD &
+  Debug, Graphics, Lighting, Post FX, Car, Reimagined), each with named groups, the developer / tuning rows in folded
+  "Advanced: ..." groups; labels without inline explanations (tooltips instead). Every row kept with its default
+  (`verify/panel_rows.gd`, 142 rows before and after); docs/SETUP.md "Game panel".
+- [ ] Rubber band: tune the knobs by driving (owner; live in the panel, Driving → "Advanced: rubber band", then bake
   the values into the RB_* constants). Behind it now comes back more slowly than before (AL1 −192 m after 60 s from
   −300, was −138): raise `rb_grip_behind` / `rb_power_behind` if it never catches up.
 - [x] AI strength above 0.88 (owner wanted about 0.95; 2026-12-07, docs/AI_DRIVER.md "Speed profile", "Understeer",
@@ -711,6 +716,9 @@ static reading, not checked by emulation or in the game.
   speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git.
   RESTORED 2026-12-18 at the owner's request: the speed blur in its depth-aware form (the speedfx rework below,
   branch speedblur; docs/LIGHTING.md 1.11.6). The motion blur (part B, 1.11.5) stays removed.
+  REMOVED AGAIN 2026-12-21 (owner: "raus mit dem Speed Blur"): the speed blur left a sharp patch of road around the own
+  car and smeared the opponents beside it; it does not suit a racing game with other cars close by. Code, panel rows,
+  flags and docs removed (docs/LIGHTING.md 1.11.6 keeps a stub); history in git. The notes below are history.
   2026-12-15 (part B, replaced the same day, dropped 2026-12-17): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
   in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
   "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):
@@ -996,7 +1004,7 @@ static reading, not checked by emulation or in the game.
   Collect the places per track (screenshots) and decide together with the item above: fill the gaps (a ground / water
   plane under the horizon, an extended skirt at the far edge of the modelled terrain), or match the horizon to the
   model; keep the long view distance. The fog item under "Views and graphics" is related.
-  (2026-12-16: AL2 / AL22's lake is done this way, a water plane to the horizon, modern_ocean.gd.)
+  (2026-12-16: AL2 / AL22's lake is done this way, a water plane to the horizon, track_water.gd.)
 - [x] DONE 2026-12-04 (B + R + W and N + B removed from the keys, N + Shift kept: it only acts with the panel's NITRO cheat checkbox; R resets also with B held; `_nitro` / `nitro_combo` unchanged in `car_model.gd` for `verify/emu/nitro.py`; to be confirmed by the author in the game) Remove the NITRO cheat key combination (the author, 2026-12-04): B+R+W (and N+Shift/B if it counts as the cheat) no longer triggers nitro in Reloaded; this frees key B for "Look back with key B" below. Keep the nitro block itself (`0x3ed8e..0x3eea8`, ×4 torque path, `_nitro`) so `verify/nitro` and the emulation comparison still work: only decouple it from the key input in `main.gd` (~line 1006); activation stays available via the game panel's NITRO checkbox. Update README/controls and the docs that mention the key combo (EXE.md keeps documenting the original cheat, marked "not in Reloaded"). Physics unchanged with nitro off.
 - [x] DONE 2026-12-04 (panel checkbox "Look back with B", default on, `--nolookback`; chase views and the old camera turn 180° about the car in 0.18 s with smoothstep, reversible mid-turn; cockpit and in-car cut to a rear bumper camera without dashboard and mirror; see docs/GRAPHICS.md; to be confirmed by the author in the game) Look back with key B (the author, 2026-12-04): hold B to look backwards (the camera turns 180 degrees, back to the normal view on release), as in the later NFS games (not in NFS SE). Reloaded-only extension, switchable. Check: B is already read in `main.gd` (~line 1006) for the NITRO cheat combination (B+R+W, `_nitro`): the look-back key must not trigger or disturb it (or pick the cheat's keys apart, e.g. look back only while no other cheat key is held). Works in chase and cockpit view (cockpit: dashboard and mirror stay, outside view turns; maybe hide the cockpit overlay while looking back); the rear-view mirror (see below) and the horizon/sky rows must follow the turned camera (`_set_horizon_fov`); sound view (cockpit/outside sound) unchanged.
 - [ ] Sound optimisation (the author, 2026-12-03): improve the sound beyond the original's mixer, as a modern layer
@@ -1071,7 +1079,7 @@ static reading, not checked by emulation or in the game.
   To decide: same effect for the other menus (car showcase?), load time (the track must be loaded for the menu;
   load it in the background), whether opponents/traffic drive through.
 
-- [x] DONE 2026-12-16 (modern_ocean.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
+- [x] DONE 2026-12-16 (track_water.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
   horizon on CL1 and CL3 (taken over from the modern look of branch `modern-assets`, on its own here): the painted sea
   strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
@@ -1172,6 +1180,14 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
   records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
 - [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
   until it exists; then add it as a step that writes the `"crash"` entry into cars/<CAR>.json.
+- [x] Car material maps in a higher resolution (the owner, 2026-12-18): `materials/<CAR>.json` holds one class per
+  game texel (e.g. 81 x 36 for DVIPER `bott`), so paint / trim / glass / chrome borders are texel-sized steps and the
+  paint looks blotchy under the modern light (sky reflections, sun highlight). Make the class maps finer than the
+  game textures (e.g. 4x, with smooth borders: upsampled masks, edge-aware against the upscaled car textures, or
+  hand-drawn regions as vectors) and feed paint roughness / clearcoat from them; check every car, keep the old
+  maps' look as the baseline. Done 2026-12-18: `materials/fine/<CAR>.json` (4 x, `car_materials.py fine`), the lit
+  shader blends the classes' values over the fine texels (docs/GRAPHICS.md "Car materials"). Open: the pictures' own
+  pixels still step (painted window frames, vents); smoothing those would be an upscale of the car textures.
 
 ## Verification debt
 

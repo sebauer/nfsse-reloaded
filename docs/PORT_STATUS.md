@@ -322,7 +322,7 @@ since the mixer's removal `verify/sound_logic.gd` holds the logic to those value
   positions), the landing ticks on the AL1 jumps and the crash-mode impacts. The wall trigger itself is read
   from the code, not emulated; the same goes for the horn. The track-section sounds are compared tick by tick
   (`sound.py ambient`: TR6, TR7 and an Alpine track, random values fed to both sides).
-- The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
+- The sound selector: "By view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. What remains of the game's
   two mixes in Reloaded (the rest is the 3D listener at the camera): outside, the wind is at 60 % and there is no
   shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) in the

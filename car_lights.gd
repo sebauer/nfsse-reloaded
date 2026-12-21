@@ -605,6 +605,7 @@ func update_prop_shadows(road: TrackRoad, seg: int, prop_meshes: Dictionary) -> 
 		for node: Node in prop_meshes[e[1]]:
 			var mi := node as MeshInstance3D
 			if mi == null or mi.mesh == null or prop_used >= prop_pool.size(): continue
+			if mi.has_meta("modern_prop"): continue      # drawn as a 3D model (ModernProps): it casts by itself
 			var x: Variant = facing_xform(mi, lp)
 			if x == null: continue
 			var c := prop_pool[prop_used]; prop_used += 1
@@ -686,7 +687,10 @@ static func beam_profile(h: float) -> Array:
 ## lens glow), "Beam in fog" (CarLights.beam_fog 0 ... 2, --beamfog=<k>: the fog cones), "Headlight range" (CarLights.head_range HEAD_RANGE_MIN ... _MAX m, --headlightrange=<m>), "Tail light glow" (CarLights.tail_strength
 ## 0 ... 2, --tailglow=<k>: tail glow and the red light behind the car) and "Brake light glow" (CarLights.brake_strength
 ## 0 ... 2, --brakeglow=<k>).
-static func add_controls(box: VBoxContainer) -> void:
+## Lighting tab: the mode, strength, glare, beam in fog, range and the rear glows into `box`; the auto delays, the
+## beams under a roof and on cars (tuning) into `adv` (null: `box`).
+static func add_controls(box: VBoxContainer, adv: VBoxContainer = null) -> void:
+	if adv == null: adv = box
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--headlights="): CarLights.mode = maxi(["auto", "on", "off"].find(a.substr(13).to_lower()), 0)
 		if a.begins_with("--headlightstrength="): CarLights.head_strength = clampf(float(a.substr(20)), 0.0, 2.0)
@@ -716,6 +720,7 @@ static func add_controls(box: VBoxContainer) -> void:
 	l.tooltip_text = ob.tooltip_text; l.mouse_filter = Control.MOUSE_FILTER_PASS
 	ob.item_selected.connect(func(i: int) -> void: CarLights.mode = i)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(l); row.add_child(ob)
+	var dest := [box]       # where mk puts its row
 	var mk := func(lo: float, hi: float, step: float, v: float, tip: String, on_change: Callable) -> void:
 		var sl := Label.new(); sl.add_theme_font_size_override("font_size", 13)
 		sl.add_theme_color_override("font_color", yellow)
@@ -725,7 +730,8 @@ static func add_controls(box: VBoxContainer) -> void:
 		s.tooltip_text = tip; sl.tooltip_text = tip; sl.mouse_filter = Control.MOUSE_FILTER_PASS
 		s.value_changed.connect(func(x: float) -> void: sl.text = on_change.call(x))
 		sl.text = on_change.call(v)
-		var r := HBoxContainer.new(); box.add_child(r); r.add_child(sl); r.add_child(s)
+		var r := HBoxContainer.new(); (dest[0] as VBoxContainer).add_child(r); r.add_child(sl); r.add_child(s)
+	dest[0] = adv
 	mk.call(0.0, CarLights.HEAD_AUTO_DELAY_MAX, 0.05, CarLights.head_on_delay,
 		("Auto only: time the car must spend on tunnel nodes or under CL3's forest roof (without a break)\n"
 		+ "before the headlights switch on; a shorter stay stays dark (%.2f s = default)") % CarLights.HEAD_AUTO_ON_S,
@@ -734,8 +740,10 @@ static func add_controls(box: VBoxContainer) -> void:
 		("Auto only: time the car must spend in the open (without a break) before the headlights switch off;\n"
 		+ "a shorter gap between two tunnels keeps them on (%.2f s = default)") % CarLights.HEAD_AUTO_OFF_S,
 		func(x: float) -> String: CarLights.head_off_delay = x; return "Headlights off delay %.2f s" % x)
+	dest[0] = box
 	mk.call(0.0, 2.0, 0.05, CarLights.head_strength, "The headlight beams: their light on the road and the scenery (0.35 = default)",
 		func(x: float) -> String: CarLights.head_strength = x; return "Headlight strength × %.2f" % x)
+	dest[0] = adv
 	mk.call(1.0, CarLights.HEAD_ROOF_MAX, 0.05, CarLights.head_roof,
 		("The headlight beams × this while the car is under a roof (tunnels, CL3's forest; the light sensor's\n"
 		+ "state, also with the headlights On), faded in and out (%.2f = default, 1 = off)") % CarLights.HEAD_ROOF,
@@ -744,6 +752,7 @@ static func add_controls(box: VBoxContainer) -> void:
 		("The headlight beams on cars (every car's beams on every other car): a car facing the lamps gets at most\n"
 		+ "this × the road's light at its place (%.1f = default, %.0f = about uncapped)") % [CarLights.HEAD_CAR, CarLights.HEAD_CAR_MAX],
 		func(x: float) -> String: CarLights.car_head = x; return "Headlights on cars × %.1f" % x)
+	dest[0] = box
 	mk.call(0.0, 2.0, 0.05, CarLights.head_glare,
 		"Glare of the headlights seen from in front (every car, far ones too) and the glow of the lit lenses (1 = default)",
 		func(x: float) -> String: CarLights.head_glare = x; return "Headlight glare × %.2f" % x)

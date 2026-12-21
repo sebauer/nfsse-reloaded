@@ -34,10 +34,10 @@ const FAR_GLOW_MAX := 2.0
 ## Placeholders: 1 = the alpha-to-coverage render mode (PostFx.A2C_RENDER_MODE or ""), 2 = the emission and road
 ## uniforms (TRACK_EMISSION_UNIFORMS, ROAD_UNIFORMS or ""), 3 = alpha scissor (with PostFx.a2c_fragment: alpha to
 ## coverage, which smooths the cut edges of trees and fences under MSAA), 4 = the road's roughness tag (ROAD_FRAGMENT
-## or ""), 5 = the emission (TRACK_EMISSION or ""), 6 = the headlight constants (CarLights.track_light_consts), 7 = the
-## road's gloss on the sun and the pool lights (ROAD_SPECULAR or ""). Materials without an entry in
+## or ""), 5 = the emission (TRACK_EMISSION or ""), 6 = the headlight constants (CarLights.track_light_consts); TRACK_LIGHT's
+## own placeholder = the road's gloss on the sun and the pool lights (ROAD_SPECULAR or ""). Materials without an entry in
 ## lights/emissive_<T>.json get the plain variant; only the road strips (TrackSurfaces.road_strips) the road one.
-## light(): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
+## light() (TRACK_LIGHT, appended): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
 ## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
 ## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8. The sun's
 ## term goes through the low-sun face cap (SUN_FACE_CAP).
@@ -73,6 +73,13 @@ void fragment() {
 	%s
 }
 %s
+"""
+## The light() of the track surfaces (see TRACK_SHADER; appended to it and to ModernMaterial.SHADER, so both light
+## their surfaces the same way). Placeholder: code put behind the diffuse term of the sun and the pool lights
+## (h, cndl, cndv, cldh, fdv, fdl and schlick5 are in scope): "" on most surfaces and on the skid marks,
+## ROAD_SPECULAR (the road's gloss) on the road strips, ModernMaterial's own specular highlight there. The diffuse
+## term takes roughness 1, not ROUGHNESS: on a road strip that is only the tag for RoadReflections.
+const TRACK_LIGHT := """
 float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
 void light() {
 	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
@@ -98,8 +105,7 @@ void light() {
 			if (kd > sa) kd = sa + (sb - sa) * (1.0 - exp(-(kd - sa) / max(sb - sa, 1e-6)));
 		}
 		DIFFUSE_LIGHT += LIGHT_COLOR * kd * ATTENUATION;
-		%s
-	} else {
+%s	} else {
 		// car headlights (SPECULAR_AMOUNT = 2 × light_specular = 2 × CarLights.HEAD_SPECULAR, docs/LIGHTING.md 1.8): Lambert with the incidence
 		// held at HEAD_K or above (the beam pattern compensates exactly that: the road is evenly lit, no steps at
 		// the segment edges), fading in over HEAD_ONSET around 0 (faces turned away stay dark), and capped at HEAD_CAP
@@ -123,7 +129,7 @@ void light() {
 ## level ground and burnt out white. In light() the sun's diffuse factor (Burley × N·L / π) is held at about
 ## SUN_FACE_CAP × sin(elevation) / π (what a level face gets, × the cap), a soft knee from SUN_FACE_KNEE of that
 ## (identical below it). The Burley factor is at most 1.74, so every sun above asin(1.74 / (CAP × KNEE)) ≈ 20° is
-## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces and skid marks only.
+## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and modern look, the distant landscape) and skid marks only.
 const SUN_FACE_CAP := 10.0
 const SUN_FACE_KNEE := 0.5
 static func sun_light_consts() -> String:
@@ -227,6 +233,7 @@ var glow_view := false                 # --glowview: the emissive mask in magent
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (apply_to)
 var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing sprites (main.gd _collect_prop_anim, static_sprite_emission)
 var road_mats: Array[ShaderMaterial] = []   # the current track's road materials (apply_to)
+var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ModernMaterial): get "road_gloss" = road_k()
 var road_gloss := ROAD_GLOSS_DEFAULT  # game panel "Road gloss" (--roadgloss=<k>, 0 ... ROAD_GLOSS_MAX; 0 = matte, the old look)
 var wetness := 0.0                    # 0 = dry ... 1 = wet (no panel row yet: the rain TODO)
 var ssr_steps := SSR_STEPS_DEFAULT    # game panel "Road reflection steps" (--ssrsteps=<n>, --nossr = 0: off)
@@ -244,7 +251,7 @@ var road_labels: Array[Label] = []
 ## collected in road_mats for the "Road gloss" (set_road_gloss).
 func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null) -> void:
 	var emit := load_emissive(track)   # glb material name -> entry
-	emissive_mats.clear(); road_mats.clear()
+	emissive_mats.clear(); road_mats.clear(); road_extra.clear()
 	road_base = float(SceneLight.light_scene(track, variant).get("road_gloss", ROAD_GLOSS_BASE))
 	var strips := PackedByteArray()
 	var surf := TrackSurfaces.for_road(road) if road != null else null
@@ -288,8 +295,7 @@ func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null
 						(TRACK_EMISSION_UNIFORMS if glow else "") + (road_uniforms() if is_road else ""),
 						"ALPHA = c.a; ALPHA_SCISSOR_THRESHOLD = 0.5; " + PostFx.a2c_fragment("albedo_tex") if cut else "",   # as main.gd _fix_alpha_materials
 						ROAD_FRAGMENT if is_road else "",
-						TRACK_EMISSION if glow else "", CarLights.track_light_consts() + sun_light_consts(),
-						ROAD_SPECULAR if is_road else ""]
+						TRACK_EMISSION if glow else "", CarLights.track_light_consts() + sun_light_consts()] + TRACK_LIGHT % (ROAD_SPECULAR if is_road else "")
 					shaders[key] = sh
 				var m := ShaderMaterial.new(); m.shader = shaders[key]; m.resource_name = bm.resource_name
 				m.set_shader_parameter("albedo_tex", bm.albedo_texture); m.set_shader_parameter("albedo_col", bm.albedo_color)
@@ -504,8 +510,8 @@ func static_sprite_emission(track_root: Node, track: String, variant: String) ->
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
 ## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
-## --glowview shows their mask in magenta.
-func add_glow_control(box: VBoxContainer) -> void:
+## --glowview shows their mask in magenta. Then "Far glow" (same box) and the road rows (`road_box`, null: `box`).
+func add_glow_control(box: VBoxContainer, road_box: VBoxContainer = null) -> void:
 	var args := OS.get_cmdline_user_args()
 	glow_view = "--glowview" in args
 	for a in args:
@@ -521,7 +527,7 @@ func add_glow_control(box: VBoxContainer) -> void:
 	gs.value_changed.connect(set_g); set_g.call(gs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(gl); row.add_child(gs)
 	add_far_glow_control(box)
-	add_road_controls(box)
+	add_road_controls(road_box if road_box != null else box)
 
 ## Game panel, below "Light glow" (Reloaded only): "Far glow" slider 0 ... FAR_GLOW_MAX, default FAR_GLOW_DEFAULT,
 ## --farglow=<k>: how far the emission of the painted lights and glowing sprites is pulled from the mean towards the
@@ -547,6 +553,11 @@ func set_far_glow(k: float) -> void:
 	for m in emissive_mats: m.set_shader_parameter("far_glow", k)
 	for t in far_glow_texs: compose_far_glow(t)
 
+## The road's effective gloss: the panel's "Road gloss" × the track's base (road_base), as on the game's road
+## (road_spec, the reflections); ModernMaterial's road strips get it as their "road_gloss".
+func road_k() -> float:
+	return road_gloss * road_base
+
 ## The road's roughness: dry ROAD_ROUGHNESS, towards ROAD_WET_ROUGHNESS with the wetness.
 func road_roughness() -> float:
 	return lerpf(ROAD_ROUGHNESS, ROAD_WET_ROUGHNESS, clampf(wetness, 0.0, 1.0))
@@ -554,10 +565,11 @@ func road_roughness() -> float:
 ## "Road gloss" (and the wetness, the reflection quality) on the road materials and the reflections effect.
 func set_road_gloss(k_panel: float) -> void:
 	road_gloss = k_panel
-	var k := k_panel * road_base         # the track's base × the panel
+	var k := road_k()                    # the track's base × the panel
 	var r := road_roughness()
 	for m in road_mats:
 		m.set_shader_parameter("road_rough", r); m.set_shader_parameter("road_spec", ROAD_SPEC * k)
+	for m in road_extra: m.set_shader_parameter("road_gloss", k)
 	if refl != null:
 		refl.strength = ROAD_REFL * k; refl.roughness = r
 		refl.steps = ssr_steps; refl.reach = ssr_reach

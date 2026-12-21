@@ -31,6 +31,8 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--cd PATH` | the CD for the car specs (`NFSSE_CD`): an ISO (extracted with `bsdtar`), a mounted CD or a copy |
 | `--variants T,R` | the texture variants of the step `variants` (default `T,R`; `M` is not supported yet) |
 | `--german` | German install: cockpits from `SIMDATA/GDASH`, HUD from `MASKHIG.FSH` |
+| `--realesrgan PATH` | the realesrgan-ncnn-vulkan program (or its folder) for the optional step `upscale` (`REALESRGAN`; else looked up on `PATH`) |
+| `--upscale-model M` | its model (default `realesrgan-x4plus`) |
 
 `<out>/build_manifest.json` (ignored by git: it holds hashes of EA files and local paths) records per unit
 (one car, bank or track of a step): the step, every source file with size and sha256, the tool, the toolkit
@@ -90,6 +92,37 @@ until then):
 Godot extracts the glb's embedded textures on import into `tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.
 
+### Upscaled track textures (`upscale`, optional)
+
+Only with `--only upscale`, and only for tracks with a table `modern/<T>.json` (the modern look, docs/GRAPHICS.md
+"Modern look"; so far CL1). Not a default step: it needs a program that is not part of the repository.
+
+| step | asset | source | tool | output | read by |
+|---|---|---|---|---|---|
+| `upscale` | the game's track textures x4, and the artwork of prop sprites the modern look keeps (sign faces, lamp banners: `modern/<T>.json` "props") as `<name>_art.png`, cut to the board / banner, transparent texels filled, model `realesrgan-x4plus-anime` (`map.json` "art": file, uv box) | `tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `modern/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `modern_material.gd` `upscale_textures` (with `--modern`; not the variants T / R) |
+
+```
+python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --realesrgan <folder of realesrgan-ncnn-vulkan>
+```
+
+- The program: the portable release of https://github.com/xinntao/Real-ESRGAN (v0.2.5.0, "realesrgan-ncnn-vulkan",
+  one zip each for Windows, Linux and macOS, with the models in `models/` beside the executable; code and models
+  BSD 3-Clause). Unpack it anywhere outside the repository and name it with `--realesrgan` (the executable or its
+  folder) or `REALESRGAN`, or put it on `PATH`. It is a standalone Vulkan program, no Python ML stack: any GPU with
+  a Vulkan driver runs it. Tested on Windows with an AMD Radeon RX 9070 XT (24 textures in about 4 s); NVIDIA and
+  Intel GPUs and the Linux / macOS builds take the same path, untested here. Never commit the program or its models.
+- Without the program (or without the track's glb) the step prints `MANUAL`; like every step it skips a track whose
+  `tracks/<T>/upscale/map.json` exists and rebuilds with `--force`.
+- Seams: a track texture repeats along the road (u) and lies once across its strip (v). Before upscaling it gets 16
+  texels of context on every side, wrapped copies of itself left and right and its mirrored edge rows above and
+  below; the result is cut back, so the tile still repeats without a seam.
+- Colour: the result is put back on the original's colour at coarse scale (the blurred difference between the
+  original and the shrunk result is added), so only the fine structure is the model's.
+- The game's own textures (`tracks/<T>/<T>_<name>.png`, the glb) are not touched: the upscaled copies live in their
+  own folder and only the modern look reads them. To go back, delete `tracks/<T>/upscale/` (or start with
+  `--noupscale` / untick "Upscaled textures").
+- EA-derived like everything in `tracks/`: ignored by git, never commit.
+
 ### Tracked in the repository (own work)
 
 | asset | made from | tool | read by |
@@ -103,6 +136,7 @@ made by the editor / `Godot --headless --path . --import`, not by the script.
 | `lights/edge_TR4.json`: the light tubes on TR4's barriers (one lamp every 4 nodes per side: TRI node, TRI x, y, z; the measured textures, tube rows and node runs) | own measurement: the tube row from the texture's row statistics, positions as the iso-line of that row on the converted track's barrier triangles | scratch script (Godot, not in the repo), checked by `verify/track_lights.gd` | `track_lights.gd` |
 | `lights/fire_TR4.json`: TR4's burning oil barrels (flame core per barrel: TRI node, TRI x, y, z, prop index; the light's energy per animation frame) | own measurement: flame uv from the texel statistics of the five frames, positions off the prop quads, frame gains from the flame luminance per frame | the same scratch script | `track_lights.gd` |
 | `fx/smoke_sixway_a.png`, `fx/smoke_sixway_b.png`: the six-way lit smoke flipbook of the particle effects (8 x 8 frames of 256 px; a = light from the right, top, behind + alpha, b = from the left, bottom, front) | own work: a Blender Mantaflow smoke simulation rendered with Cycles six times per frame (one light direction each), no game data; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/bake_smoke.py` (`blender --background --factory-startup --python tools/bake_smoke.py -- fx`, about 8 min with a GPU; docs/GRAPHICS.md "Particle effects") | `particles.gd`, `fx/puff.gdshader` |
+| `assets/modern/props/palm/palm.gltf`, `palm.bin`: the palm of the modern look (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_modern_props.py palm assets/modern/props/palm` | `modern_props.gd` |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The smoke flipbook is
 rendered from our own simulation; the PNGs are committed so that nobody needs Blender to run Reloaded. The light files hold
@@ -117,6 +151,71 @@ missing.)
 |---|---|---|---|
 | `fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
 | `fonts/CopperplateHud.ttf` (digits, R, N, / without serifs, bolder) | derived from the font above by `fonts/make_hud_font.py` | SIL Open Font License 1.1, like its source | `hud.gd` |
+
+### Tracked in the repository (third-party CC0 assets, not game data)
+
+Everything above this section is derived from the game or is our own work. `assets/modern/` is neither: photographed
+PBR material sets, plant models and one sky from Poly Haven and ambientCG, used only by the optional modern look (`modern_material.gd`,
+docs/GRAPHICS.md "Modern look"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license, https://docs.ambientcg.com/license/),
+unmodified downloads unless the table says otherwise; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
+OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
+mipmaps. The plant models under `assets/modern/props/` are Poly Haven's glTF downloads cut down by
+`tools/make_modern_props.py reduce` (fewer leaf clusters and twigs, see the tool), with their 1K textures; the
+leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.png` from the same asset page, are merged
+into one RGBA PNG (the glTF download leaves the alpha map out). `tools/make_modern_props.py mips` then made the
+leaf textures fit for mipmaps (2026-12-18; their `.import` files turn the mipmaps on): the colour under every texel
+that is not fully opaque is filled in from the leaves around it, the leaves' normal and AO / roughness maps
+(jacaranda, searsia) the same way outside the leaves (written again as JPG, quality 95; the texels a mesh shows are
+the originals'), and `props/leaf_alpha.json` holds the measured alpha threshold per mip level (our own numbers).
+Beside each model lie its far pictures, rendered from the model itself by `tools/bake_impostors.gd` (a window is
+needed: `Godot --path . -s res://tools/bake_impostors.gd`; run it again after changing a model, its textures or
+its tint): `<model>_impostor.png`, one front view, and for the four roadside and slope plants (palm, jacaranda
+tree, the two searsia bushes) a view atlas for the octahedral impostors (docs/GRAPHICS.md "Octahedral impostors"):
+`<model>_octa_a.webp` (64 views, colour + coverage), `_octa_n.webp` (normal + depth), `_octa_m.webp` (leaf / wood,
+roughness; half size), packed by `tools/pack_impostors.py` (Python with numpy and Pillow), and `_octa.json` (the
+bounding sphere, the alpha threshold per mip level); their `.import` files set VRAM compression and mipmaps.
+8.8 MB of atlases (lossy WebP; 2048 px, 1024 px for `_m`): palm 0.9, tree 2.2, the bushes 2.9 each.
+96 MB in total, 29.2 MB of it the skies. The forest's trees (`*_forest`, `modern_forest.gd`) keep only their colour
+maps (their shader reads nothing else).
+
+| asset | source | author (Poly Haven) | licence | size |
+|---|---|---|---|---|
+| `assets/modern/asphalt031/` (class asphalt: grey asphalt with visible aggregate; `Color`, `NormalGL` and `AmbientOcclusion` + `Roughness` of the 1K-JPG download, renamed and packed to `_diff` / `_nor_gl` / `_arm`) | https://ambientcg.com/a/Asphalt031 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
+| `assets/modern/dry_ground_rocks/` (gravel: the road shoulder, dry dirt with small stones; replaced sandy_gravel 2026-12-18) | https://polyhaven.com/a/dry_ground_rocks | Rob Tuytel | CC0 | 2.3 MB |
+| `assets/modern/ground037/` (grass: grass ground with bare patches; packed as above) | https://ambientcg.com/a/Ground037 | ambientCG (Lennart Demes) | CC0 | 1.7 MB |
+| `assets/modern/ground093c/` (sand: light beach sand; packed as above) | https://ambientcg.com/a/Ground093C | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
+| `assets/modern/marble_cliff_03/` (rock: a bedded, jointed cliff face) | https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 | 2.5 MB |
+| `assets/modern/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
+| `assets/modern/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures, + its view atlas; `jacaranda_forest`: a forest tree, the same download reduced much harder with its crown left tall, the same colour maps) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 18.5 MB |
+| `assets/modern/props/oak_tree/` (`oak_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/modern/props/island_tree/` (`island_forest`: the forest's low tree and undergrowth, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/modern/props/lean_tree/` (`lean_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/tree_small_02 | Rico Cilliers | CC0 | 3.3 MB |
+| `assets/modern/props/fir_tree/` (`fir_a_forest`, `fir_b_forest`: two of the asset's three firs, reduced meshes + 1K colour maps) | https://polyhaven.com/a/fir_tree_01 | Rob Tuytel (photography), Rico Cilliers (modeling) | CC0 | 4.2 MB |
+| `assets/modern/props/searsia_burchellii/` (bush: its medium plant, `searsia_burchellii_lod1`: a coarser one made from it, and `searsia_small`: its small plant for the slopes, reduced + 1K textures, + the two view atlases) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 14.7 MB |
+| `assets/modern/props/rocks/` (three rocks of the set, merged on a 9 cm grid by the tool, + 1K textures; `*_impostor.png` baked) | https://polyhaven.com/a/rock_moss_set_01 | Kless Gyzen | CC0 | 0.9 MB |
+| `assets/modern/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
+| `assets/modern/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
+| `assets/modern/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
+| `assets/modern/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_modern_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
+| `assets/modern/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI, cumulus, sun at 48°; CL1's look variant `pch`, graded in the sky shader) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
+| `assets/modern/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
+
+The ground sets were replaced 2026-12-18 for the Pacific coast look (before: Poly Haven asphalt_04, gravelly_sand,
+leafy_grass, coast_sand_01, rock_face_03; in the history). Looked at for it: Poly Haven's and ambientCG's asphalt,
+ground, grass, rock and sand sets (contact sheets of some 280 materials), the Godot Asset Library and the Godot
+Asset Store (no photographed ground, road or cliff materials there: stylised and low-poly kits, single PBR
+materials of other kinds).
+
+Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
+at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the clear sky 2026-12-17 at `2k`, enough for a sky without clouds; a second one, drakensberg_solitary_mountain_puresky, was removed with the photographic look variants 2026-12-18). `modern/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
+sky's sun position) and `modern/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
+they hold material names and numbers we measured, no game pixels.
+
+### Third-party code
+
+| code | source | author | licence |
+|---|---|---|---|
+| the grass blade shader in `modern_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Modern look", "Grass") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `modern/LICENSE-GodotGrass.txt` |
 
 ### Not generated: gaps
 

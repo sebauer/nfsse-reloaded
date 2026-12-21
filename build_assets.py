@@ -2,7 +2,7 @@
 """Rebuild every asset NFSSE Reloaded derives from the original game data (cars/, tracks/), in a fixed order.
 
 What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
-(toolkit/nfsse/<tool>.py, run as scripts); no other program is needed.
+(toolkit/nfsse/<tool>.py, run as scripts); no other program is needed (but the optional step upscale: realesrgan-ncnn-vulkan).
 
     python3 build_assets.py --game <game folder> [options]        (from the repository root; Windows: python)
 
@@ -22,6 +22,9 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
                      each to tracks/<T>/var/<V>/ (textures by glb material name, horizon, animated props). M (mirror)
                      is not supported yet
   --german           German install: cockpits from SIMDATA/GDASH, HUD from MASKHIG.FSH
+  --realesrgan PATH  the realesrgan-ncnn-vulkan program for the optional step "upscale" (or REALESRGAN; else it is
+                     looked up on PATH); its models/ folder lies beside it. Without the program the step is MANUAL
+  --upscale-model M  its model (default realesrgan-x4plus)
 
 Python 3.9+ with numpy and Pillow (toolkit/requirements.txt). Writes <out>/build_manifest.json (ignored by git):
 per unit the step, the source files (size, sha256), the tool and the toolkit commit, the date and the outputs.
@@ -285,6 +288,252 @@ def run_glb(c, t, tri_p, fam, st):
     tool(c, 'track_glb.py', 'overlaps', tri_p, fam, os.path.join(d, t + '_overlaps.json'))
 
 
+# ---------------------------------------------------------------- upscale (optional, for the modern look)
+
+UPSCALE = 4                 # the factor of the models used
+UPSCALE_PAD = 16            # texels of context added on every side before upscaling, cut off again afterwards
+UPSCALE_MODEL = 'realesrgan-x4plus'
+UPSCALE_ART_MODEL = 'realesrgan-x4plus-anime'   # for flat graphics (sign faces, banners): clean lines, flat colours
+
+
+def realesrgan(c):
+    """the realesrgan-ncnn-vulkan program (https://github.com/xinntao/Real-ESRGAN, a standalone Vulkan program for
+    Windows, Linux and macOS: any GPU with a Vulkan driver) or None: --realesrgan, REALESRGAN, PATH"""
+    p = c.realesrgan or os.environ.get('REALESRGAN') or shutil.which('realesrgan-ncnn-vulkan')
+    if p and os.path.isdir(p):
+        p = first(os.path.join(p, 'realesrgan-ncnn-vulkan.exe'), os.path.join(p, 'realesrgan-ncnn-vulkan'))
+    return p if p and os.path.isfile(p) else None
+
+
+def glb_textures(path):
+    """{material name: PNG bytes} of a track glb (its embedded images)"""
+    import struct
+    with open(path, 'rb') as f:
+        d = f.read()
+    jl = struct.unpack_from('<I', d, 12)[0]
+    j = json.loads(d[20:20 + jl])
+    base = 20 + jl + 8
+    out = {}
+    for m in j.get('materials', []):
+        t = m.get('pbrMetallicRoughness', {}).get('baseColorTexture')
+        if not t:
+            continue
+        bv = j['bufferViews'][j['images'][j['textures'][t['index']]['source']]['bufferView']]
+        o = base + bv.get('byteOffset', 0)
+        out[m['name']] = d[o:o + bv['byteLength']]
+    return out
+
+
+def upscale_names(t):
+    """the glb materials of track t the step upscales: those modern/<T>.json maps, without the emissive painted
+    lights of lights/emissive_<T>.json (they keep the game's texture in the modern look anyway)"""
+    try:
+        with open(os.path.join(ROOT, 'modern', t + '.json'), encoding='utf-8') as f:
+            want = list(json.load(f).get('materials', {}))
+    except (OSError, ValueError):
+        return []
+    emis = set()
+    try:
+        with open(os.path.join(ROOT, 'lights', 'emissive_%s.json' % t), encoding='utf-8') as f:
+            for e in json.load(f).get('entries', []):
+                n = str(e.get('texture', ''))
+                emis.add(n if n.startswith(('background/', 'foreground/')) else 'background/' + n)
+    except (OSError, ValueError):
+        pass
+    return [n for n in want if n not in emis]
+
+
+def upscale_textures(exe, model, textures, d, work):
+    """Upscales {name: PNG bytes} x UPSCALE with realesrgan-ncnn-vulkan into folder d (<name with _>.png, map.json,
+    .gdignore); textures with transparency are left out. -> the map.
+    Seams: every track texture repeats along the road (u) and is laid once across its strip (v), so the picture gets
+    UPSCALE_PAD texels of context first, wrapped copies of itself left and right, its mirrored edge rows above and
+    below; the result is cut back to the picture. Colour: the models shift brightness and hue a little, so the
+    result is put back on the original's colour at coarse scale (the blurred difference between the original and
+    the shrunk result is added): only the fine structure is the model's."""
+    import io
+    import numpy as np
+    from PIL import Image
+    src = os.path.join(work, 'in')
+    dst = os.path.join(work, 'out')
+    os.makedirs(src)
+    os.makedirs(dst)
+    P = UPSCALE_PAD
+    imgs = {}
+    for name, png in sorted(textures.items()):
+        im = Image.open(io.BytesIO(png))
+        if im.mode in ('RGBA', 'LA', 'P') and np.asarray(im.convert('RGBA'))[:, :, 3].min() < 255:
+            continue                                    # a cut-out texture: not upscaled
+        a = np.asarray(im.convert('RGB'))
+        a = np.concatenate([a[:, -P:], a, a[:, :P]], axis=1)                      # u: wrapped
+        a = np.concatenate([a[P - 1::-1], a, a[:-P - 1:-1]], axis=0)              # v: mirrored
+        f = name.replace('/', '_') + '.png'
+        Image.fromarray(a).save(os.path.join(src, f))
+        imgs[name] = (f, im.convert('RGB'))
+    if not imgs:
+        raise RuntimeError('no texture to upscale')
+    run([exe, '-i', src, '-o', dst, '-n', model, '-s', str(UPSCALE), '-f', 'png',
+         '-m', os.path.join(os.path.dirname(os.path.abspath(exe)), 'models')])
+    os.makedirs(d, exist_ok=True)
+    out = {}
+    for name, (f, orig) in imgs.items():
+        up = Image.open(os.path.join(dst, f)).convert('RGB')
+        w, h = orig.size
+        up = up.crop((P * UPSCALE, P * UPSCALE, (P + w) * UPSCALE, (P + h) * UPSCALE))
+        small = up.resize((w, h), Image.BOX)
+        diff = np.asarray(orig, dtype=np.int16) - np.asarray(small, dtype=np.int16)
+        k = np.exp(-0.5 * (np.arange(-4, 5) / 1.5) ** 2)
+        k /= k.sum()
+        chans = []
+        for ch in range(3):         # the difference per channel, blurred (wrapping in u, clamped in v)
+            dc = np.pad(diff[:, :, ch].astype(np.float32), ((0, 0), (4, 4)), mode='wrap')
+            dc = sum(k[i] * dc[:, i:i + w] for i in range(9))
+            dc = np.pad(dc, ((4, 4), (0, 0)), mode='edge')
+            dc = sum(k[i] * dc[i:i + h] for i in range(9)).astype(np.float32)
+            chans.append(np.asarray(Image.fromarray(dc).resize((w * UPSCALE, h * UPSCALE), Image.BICUBIC)))
+        res = np.clip(np.asarray(up, dtype=np.float32) + np.stack(chans, axis=2), 0, 255).astype(np.uint8)
+        Image.fromarray(res).save(os.path.join(d, f))
+        out[name] = {'file': f, 'size': [w * UPSCALE, h * UPSCALE]}
+    m = {'tool': 'realesrgan-ncnn-vulkan', 'model': model, 'scale': UPSCALE, 'pad': UPSCALE_PAD, 'textures': out}
+    with open(os.path.join(d, 'map.json'), 'w') as fp:
+        json.dump(m, fp, indent=1, sort_keys=True)
+    with open(os.path.join(d, '.gdignore'), 'w') as fp:
+        fp.write('')
+    return m
+
+
+def sign_board_box(a):
+    """uv box [u0, v0, u1, v1] of a sign sprite's board (RGBA array): everything above its post, the post being the
+    rows whose opaque run is narrow, above an optional wider foot (as modern_props.gd sign_parts); None without such a post"""
+    import numpy as np
+    op = a[:, :, 3] > 127
+    h, w = op.shape
+    rows = [np.flatnonzero(r) for r in op]
+    width = [int(r[-1] - r[0] + 1) if len(r) else 0 for r in rows]
+    widest = max(width)
+    bottom = h - 1
+    while bottom >= 0 and not 0 < width[bottom] <= max(widest // 5, 2):     # (empty rows, a wider foot plate)
+        bottom -= 1
+    top = bottom
+    while top >= 0 and 0 < width[top] <= max(widest // 5, 2):
+        top -= 1
+    if bottom - top < 4 or top <= 2 or widest < 8:
+        return None
+    ys = [y for y in range(top + 1) if width[y]]
+    x0 = min(int(rows[y][0]) for y in ys)
+    x1 = max(int(rows[y][-1]) for y in ys) + 1
+    return [x0 / w, ys[0] / h, x1 / w, (top + 1) / h]
+
+
+def upscale_art_names(t):
+    """{glb material: uv box or None (a sign: found in the picture)} of the prop sprites of track t whose artwork the
+    modern look puts on 3D objects (modern/<T>.json "props": signs, the street lamps' banners)"""
+    try:
+        with open(os.path.join(ROOT, 'modern', t + '.json'), encoding='utf-8') as f:
+            props = json.load(f).get('props', {})
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for name, e in props.items():
+        if not isinstance(e, dict):
+            continue
+        if e.get('sign'):
+            out[name] = None
+        elif isinstance(e.get('lamp'), dict) and e['lamp'].get('banner'):
+            out[name] = e['lamp']['banner']
+    return out
+
+
+def upscale_art(exe, model, textures, boxes, d, work):
+    """Upscales the artwork of cut-out sprites x UPSCALE into folder d (<name with _>_art.png): the uv box of each
+    picture (a sign's board, a banner) is cut out, its transparent texels filled with the colour of the nearest
+    opaque ones (the 3D object's own outline cuts the picture, so no transparency is needed and none would survive
+    the upscaler cleanly), given UPSCALE_PAD texels of repeated edge, upscaled and cut back. -> {name: entry}"""
+    import io
+    import numpy as np
+    from PIL import Image
+    src = os.path.join(work, 'art_in')
+    dst = os.path.join(work, 'art_out')
+    os.makedirs(src)
+    os.makedirs(dst)
+    P = UPSCALE_PAD
+    jobs = {}
+    for name, box in sorted(boxes.items()):
+        if name not in textures:
+            continue
+        a = np.asarray(Image.open(io.BytesIO(textures[name])).convert('RGBA'))
+        if box is None:
+            box = sign_board_box(a)
+        if box is None:
+            continue
+        h, w = a.shape[:2]
+        x0, y0 = int(round(box[0] * w)), int(round(box[1] * h))
+        x1, y1 = int(round(box[2] * w)), int(round(box[3] * h))
+        c = a[y0:y1, x0:x1].astype(np.float32)
+        rgb, known = c[:, :, :3].copy(), c[:, :, 3] > 127
+        for _ in range(max(c.shape[:2])):               # grow the opaque colours into the transparent texels
+            if known.all():
+                break
+            acc = np.zeros_like(rgb)
+            cnt = np.zeros(known.shape, np.float32)
+            for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                k = np.roll(known, (dy, dx), (0, 1))
+                v = np.roll(rgb, (dy, dx), (0, 1))
+                if dy == 1: k[0] = False
+                if dy == -1: k[-1] = False
+                if dx == 1: k[:, 0] = False
+                if dx == -1: k[:, -1] = False
+                acc += v * k[:, :, None]
+                cnt += k
+            new = (~known) & (cnt > 0)
+            rgb[new] = acc[new] / cnt[new][:, None]
+            known |= new
+        img = np.pad(rgb.astype(np.uint8), ((P, P), (P, P), (0, 0)), mode='edge')
+        f = name.replace('/', '_') + '_art.png'
+        Image.fromarray(img).save(os.path.join(src, f))
+        jobs[name] = (f, [x0 / w, y0 / h, x1 / w, y1 / h], (x1 - x0, y1 - y0))
+    if not jobs:
+        return {}
+    run([exe, '-i', src, '-o', dst, '-n', model, '-s', str(UPSCALE), '-f', 'png',
+         '-m', os.path.join(os.path.dirname(os.path.abspath(exe)), 'models')])
+    out = {}
+    for name, (f, box, (bw, bh)) in jobs.items():
+        up = Image.open(os.path.join(dst, f)).convert('RGB')
+        up = up.crop((P * UPSCALE, P * UPSCALE, (P + bw) * UPSCALE, (P + bh) * UPSCALE))
+        up.save(os.path.join(d, f))
+        out[name] = {'file': f, 'box': box, 'size': [bw * UPSCALE, bh * UPSCALE]}
+    return out
+
+
+def units_upscale(c):
+    exe = realesrgan(c)
+    for t in track_list_out(c):
+        glb = os.path.join(c.out, 'tracks', t, t + '.glb')
+        want = upscale_names(t)
+        if not want:
+            continue            # no modern/<T>.json: nothing uses upscaled textures of this track
+        ok = exe and os.path.exists(glb)
+
+        def go(st, t=t, glb=glb, want=want):
+            tex = glb_textures(glb)
+            work = tempfile.mkdtemp(prefix='up-', dir=c.tmp)
+            d = os.path.join(st, 'tracks', t, 'upscale')
+            m = upscale_textures(exe, c.upscale_model, {n: tex[n] for n in want if n in tex}, d, work)
+            art = upscale_art(exe, UPSCALE_ART_MODEL, tex, upscale_art_names(t), d, work)
+            if art:                                     # the prop artwork: into the same map
+                m['art'] = art
+                m['art_model'] = UPSCALE_ART_MODEL
+                with open(os.path.join(d, 'map.json'), 'w') as fp:
+                    json.dump(m, fp, indent=1, sort_keys=True)
+        yield t, 'tracks/%s/upscale/map.json' % t, [glb] if os.path.exists(glb) else [], go if ok else None
+
+
+def track_list_out(c):
+    """the tracks present in --out (the step upscale reads their glb, not the game folder)"""
+    ts = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(c.out, 'tracks', '*', '*_road.json')))
+    return [t for t in ts if c.tracks is None or t in c.tracks]
+
+
 def analysis_units(c, script, suffix):
     for t in track_list(c):
         src = os.path.join(c.out, 'tracks', t, t + '_road.json')
@@ -334,6 +583,9 @@ STEPS = [
      'analysis/<T>_collision.glb', 'Blender / verify/collision_overlay.gd (debugging)'),
     ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
      'analysis/<T>_anomalies.txt', 'reading (phantom collision, TODO.md)'),
+    ('upscale', False, 'optional', units_upscale, 'realesrgan-ncnn-vulkan (not part of the repo)',
+     'tracks/<T>/<T>.glb (the textures modern/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
+     'modern_material.gd (the modern look, --modern)'),
 ]
 STEP = {s[0]: s for s in STEPS}
 
@@ -404,6 +656,7 @@ def setup(a):
     c.dash_dir = first(game_path(c, 'GDASH') if c.german else None, game_path(c, 'DASH'), game_path(c, 'GDASH'))
     c.dash_cars = names(os.path.join(c.dash_dir, '*DH.FSH'), 6) if c.dash_dir else []
     c.cd = a.cd or os.environ.get('NFSSE_CD')
+    c.realesrgan, c.upscale_model = a.realesrgan, a.upscale_model
     c.carspecs = None
     c.tmp = None
     return c
@@ -456,6 +709,8 @@ def main(argv=None):
     ap.add_argument('--cd')
     ap.add_argument('--variants', default='T,R')
     ap.add_argument('--german', action='store_true')
+    ap.add_argument('--realesrgan')
+    ap.add_argument('--upscale-model', default=UPSCALE_MODEL)
     a = ap.parse_args(argv)
     c = setup(a)
     if a.only:
@@ -526,6 +781,9 @@ def build(c, steps):
                            '(or NFSSE_CD), or put SIMDATA/CARSPECS into the game folder')
                 elif kind == 'analysis':
                     msg = 'needs tracks/%s/%s_road.json in --out first (step road)' % (unit, unit)
+                elif name == 'upscale':
+                    msg = ('MANUAL: needs tracks/%s/%s.glb in --out and the program realesrgan-ncnn-vulkan '
+                           '(--realesrgan, REALESRGAN or PATH; see ASSETS.md)' % (unit, unit))
                 else:
                     msg = 'MANUAL: no source found (%s)' % source
                 print('  %-9s %s' % (unit, msg))
@@ -582,7 +840,7 @@ def selfcheck(c, steps, tally, errors):
             elif kind == 'auto' and all(u[3] is None for u in miss):
                 state = 'MANUAL (%d missing)' % len(miss)
                 manual += len(miss)
-            elif kind == 'analysis':
+            elif kind in ('analysis', 'optional'):
                 state = 'optional'
             else:
                 state = 'MISSING %d' % (len(us) - have)

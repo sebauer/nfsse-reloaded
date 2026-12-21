@@ -295,6 +295,7 @@ func _ready() -> void:
 	_font_upright = FontVariation.new(); _font_upright.base_font = _font.base_font; _font_upright.variation_embolden = FONT_BOLD
 	hint = load_art()
 	if "--nomap" in OS.get_cmdline_user_args(): map_on = false
+	if "--nohud" in OS.get_cmdline_user_args(): visible = false   # the HUD off at startup, as F8 (screenshots)
 
 static func _bar_font(path: String, bold: float) -> FontVariation:
 	var f := FontVariation.new(); f.base_font = load(path); f.variation_embolden = bold
