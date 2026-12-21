@@ -6,6 +6,9 @@ addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick o
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
 static reading, not checked by emulation or in the game.
 
+The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have their own list,
+[REIMAGINED_TODO.md](REIMAGINED_TODO.md), and their playbook, [docs/REIMAGINED.md](docs/REIMAGINED.md).
+
 ## Physics
 
 - [ ] Analyse the road grip bonus on banks (`CarModel._track_bonus`, EXE 0x4071c): on banked corners (TR4 nodes
