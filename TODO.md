@@ -716,6 +716,9 @@ static reading, not checked by emulation or in the game.
   speed blur (part C) below were removed again: code, panel rows, flags and the addons; history in git.
   RESTORED 2026-12-18 at the owner's request: the speed blur in its depth-aware form (the speedfx rework below,
   branch speedblur; docs/LIGHTING.md 1.11.6). The motion blur (part B, 1.11.5) stays removed.
+  REMOVED AGAIN 2026-12-21 (owner: "raus mit dem Speed Blur"): the speed blur left a sharp patch of road around the own
+  car and smeared the opponents beside it; it does not suit a racing game with other cars close by. Code, panel rows,
+  flags and docs removed (docs/LIGHTING.md 1.11.6 keeps a stub); history in git. The notes below are history.
   2026-12-15 (part B, replaced the same day, dropped 2026-12-17): the own per-pixel motion blur (McGuire's filter, motion_blur.gd) failed
   in the game (nothing visible at 1, tile artefacts and a growing sharp zone at 10) and was replaced by sphynx-owner's
   "Godot Motion Blur" addon v1.1.2 + "Easy Compositor" v1.0.6 (MIT, unmodified in addons/; docs/LIGHTING.md 1.11.5):

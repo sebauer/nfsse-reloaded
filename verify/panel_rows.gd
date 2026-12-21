@@ -8,7 +8,7 @@ extends SceneTree
 # PASS: at least EXPECTED_ROWS rows (raise it when rows are added on purpose: a lower count = a row lost), every row
 # except the car / track / race controls at the top inside a tab page and a group (FoldableContainer), and every tab
 # page has rows.
-const EXPECTED_ROWS := 142
+const EXPECTED_ROWS := 134
 var main: Node
 var f := 0
 

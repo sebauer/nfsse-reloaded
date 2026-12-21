@@ -788,7 +788,7 @@ func _build_world() -> void:
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	inspect = InspectCam.new(); inspect.name = "inspect"; add_child(inspect); inspect.parse_args(OS.get_cmdline_user_args())
 	cam.cull_mask &= ~Cockpit.PROBE_LAYERS        # the cockpit light probe is seen by its own camera only
-	post.attach_camera(cam)                        # Reloaded: road reflections, speed blur, sun glare, vignette (post_fx.gd)
+	post.attach_camera(cam)                        # Reloaded: road reflections, sun glare, vignette (post_fx.gd)
 	# the listener of every car's 3D sounds (car_sound.gd), placed per drawn frame in _place_listener; its velocity
 	# for their Doppler shift, per drawn frame as it moves
 	listener = AudioListener3D.new(); listener.name = "listener"
@@ -1530,9 +1530,8 @@ func _build_ui() -> void:
 	var g_cockpit := _group("Lighting", "Cockpit")
 	var g_light_adv := _group("Lighting", "Advanced: light tuning", true)
 	var g_look := _group("Post FX", "Look & exposure")
-	var g_blur := _group("Post FX", "Speed blur")
 	var g_glare := _group("Post FX", "Sun glare")
-	var g_post_adv := _group("Post FX", "Advanced: grading & blur tuning", true)
+	var g_post_adv := _group("Post FX", "Advanced: grading tuning", true)
 	var g_car := _group("Car", "Car look")
 	var g_paint := _group("Car", "Advanced: paint & reflections", true)
 	var g_re := _group("Reimagined", "Reimagined track")
@@ -1757,7 +1756,7 @@ func _build_ui() -> void:
 	# shadow contrast, low-sun shadow); haze and fog (scene_light.gd); track lights, light glow, far glow
 	# (track_lights.gd, track_material.gd); road gloss (track_material.gd); car lights (car_lights.gd); cockpit light
 	# (cockpit.gd); their tuning rows in "Advanced: light tuning". Post FX: look, eye adaptation, bloom, colour grade,
-	# vignette; speed blur; sun glare (post_fx.gd); the grading and blur tuning rows in "Advanced"
+	# vignette; sun glare (post_fx.gd); the grading tuning rows in "Advanced"
 	scene_light.add_sun_controls(g_sun)
 	scene_light.add_brightness_control(g_sun)
 	scene_light.add_ambient_control(g_sun)
@@ -1771,7 +1770,6 @@ func _build_ui() -> void:
 	post.add_exposure_control(g_look)
 	scene_light.add_post_controls(g_look, g_fog)
 	post.add_grade_control(g_look)
-	post.add_speed_blur_controls(g_blur, g_post_adv)
 	post.add_sun_glare_controls(g_glare)
 	post.add_aa_controls(g_quality)
 	_add_render_scale_control(g_quality)
@@ -2655,17 +2653,6 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
-	# Reloaded: the speed blur (post_fx.gd): the car's speed, off while looking back, in the crash's road camera and
-	# in the inspection camera,
-	# the own car (when drawn) kept sharp by its box on the screen and its depth
-	var sb_box := AABB()
-	var sb_x := body.global_transform
-	if body.visible:
-		if car_mesh != null and car_mesh.body_box.size != Vector3.ZERO:
-			sb_x = car_mesh.global_transform; sb_box = car_mesh.body_box
-		else: sb_box = AABB(Vector3(-1.0, 0.0, -2.4), Vector3(2.0, 1.5, 4.8))   # the box placeholder
-	post.set_speed_blur_view(car.vel.length() * 3.6,
-			0.0 if cam_view_key.y == 1 or look_back_t > 0.0 or cam_view_key.x == CrashCamera.ROAD or inspect.active or inspect.fixed else 1.0, sb_x, sb_box)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
@@ -2817,7 +2804,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
 	var bumper := back and inside
 	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
-	# post effects (post_fx.gd camera_cut: no speed blur over the jump, the sun glare snaps to the new view)
+	# post effects (post_fx.gd camera_cut: the sun glare snaps to the new view)
 	if Vector2i(mode, int(bumper)) != cam_view_key:
 		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)

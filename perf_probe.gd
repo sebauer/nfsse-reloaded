@@ -24,7 +24,7 @@ const WARM := 90                 # frames before the first state (shader compile
 ## name -> what it switches off
 const PARTS := ["grass", "scatter", "scatter far cards", "props", "props far cards", "rails", "ocean", "horizon",
 	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all modern objects", "sun shadows",
-	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "road reflections", "sun glare", "bloom", "speed blur", "car probe",
+	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "road reflections", "sun glare", "bloom", "car probe",
 	"track shading"]
 
 var main: Node
@@ -251,10 +251,6 @@ func _off(part: String) -> void:
 			var was := env.glow_enabled
 			env.glow_enabled = false
 			_undo.append(func() -> void: env.glow_enabled = was)
-		"speed blur":
-			var was := post.sb_k
-			post.sb_k = 0.0
-			_undo.append(func() -> void: post.sb_k = was)
 		"car probe":
 			var cm: CarMesh = main.car_mesh
 			if cm != null and cm.probe != null:

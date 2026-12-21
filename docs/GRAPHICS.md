@@ -786,14 +786,13 @@ without `--modern` this one.
 - Known limits: no breaking waves and no depth (a level plane, the strip's foam is a fringe); the water does not show
   the scenery mirrored (only the sky picture); the mirror and the car's probe draw it like the main view.
 
-### Anti-aliasing, ambient occlusion, eye adaptation, colour grade, speed blur
+### Anti-aliasing, ambient occlusion, eye adaptation, colour grade
 
 Reloaded only (post_fx.gd, 2026-12-15): MSAA 4x with alpha to coverage on the track's cut-out surfaces, subtle SSAO,
 an exposure curve driven by the depth into long tunnels (a short glare driving out, settled always at exposure 1, so
 the painted tunnels and sky keep their look; chosen over Godot's luminance-based auto exposure for that reason), a
-per-track colour grade and a speed blur (the racing games' view blur: the near road and roadside streak along their
-motion from the point the car drives towards, growing with the speed; speed_blur.gd, a CompositorEffect on the main
-camera; a per-pixel motion blur was tried and removed again on 2026-12-17, history in git). Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
+per-track colour grade (a per-pixel motion blur was tried and removed again on 2026-12-17, a depth-aware speed blur
+on 2026-12-21: it smeared the opponents beside the car; history in git). Why each was built this way, what was tried and rejected (SMAA, SSIL, alpha to coverage on
 the props), the measured cost and every knob: [LIGHTING.md](LIGHTING.md) 1.11 and 2.8.
 
 #### Anti-aliasing modes (2026-12-17: TAA and FSR 2 added)
@@ -821,7 +820,7 @@ How the temporal modes are wired (post_fx.gd `apply_aa`, `temporal()`):
   it moves every frame (global shader uniform `temporal_dither`, project.godot `[shader_globals]`, set in
   `PostFx._pre_draw`; `DITHER_STEP` px per frame over 64 frames) and so adds up to an even cross-fade; in the
   other modes the uniform is 0 and the pattern stands as before.
-- The CompositorEffects (road reflections, speed blur, sun glare, vignette) run after the transparent
+- The CompositorEffects (road reflections, sun glare, vignette) run after the transparent
   pass, which in Godot is BEFORE the temporal resolve: they work on the jittered frame and are resolved with it (no
   change needed). SSAO and bloom are Godot's own and unchanged. The car's
   reflection probe and the cockpit's light probe render on their own, without any of this.
@@ -1124,7 +1123,7 @@ Not to be mixed up with the panel's "Look: Classic / Modern" (`--look`, the film
 post_fx.gd, LIGHTING.md 1.11.7): that one is the picture's tone and applies with and without this switch.
 
 With the post effects (merged 2026-12-16; LIGHTING.md 1.11): the modern look is drawn through the same post chain
-as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, speed blur, sun glare). What was fitted:
+as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare). What was fitted:
 
 - **Road gloss.** The reflections of cars, lamps and tunnel lights on the road are postfx's screen-space road
   reflections also on the modern asphalt: the modern material of a road strip (`TrackSurfaces.road_strips`, the
@@ -1909,7 +1908,7 @@ stretch for every state.
 
     Godot --path . -- --track=CL1 --modern --seg=12 --speed=150 --nopanel --nodebug --nodebugmap --perf --perfsize=5120x1440
 
-RX 9070 XT, Ryzen 9850X3D, default post settings (MSAA 4x, SSAO, road reflections, sun glare, bloom, speed blur),
+RX 9070 XT, Ryzen 9850X3D, default post settings of the time (MSAA 4x, SSAO, road reflections, sun glare, bloom, speed blur; the speed blur was removed on 2026-12-21),
 start straight (segment 12) and promenade (segment 330). Another Godot (a play test) ran on the same graphics
 card during the "before" runs; the runs without the look came out the same in both rounds (3.3 ... 4.2 ms), so
 the comparison holds. Frame times come in steps (the window's presentation); the GPU column is the finer measure.

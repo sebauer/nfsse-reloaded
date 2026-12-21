@@ -28,7 +28,7 @@ const WARM := 150                # frames before the first state (shader compile
 ## name -> what it changes (_off)
 const SUSPECTS := ["grass", "wind", "dither", "cards", "plants", "scatter", "forest", "props", "horizon trees",
 	"horizon", "ocean", "rails", "glare", "ssao", "road reflections", "bloom", "volumetric fog", "sun shadows",
-	"speed blur", "particles", "car", "car probe", "sharpen off", "mip bias", "mip bias half", "msaa4", "taa",
+	"particles", "car", "car probe", "sharpen off", "mip bias", "mip bias half", "msaa4", "taa",
 	"all modern objects"]
 
 var main: Node
@@ -289,7 +289,6 @@ func _off(part: String) -> void:
 		"sun shadows":
 			var sun: DirectionalLight3D = main.scene_light.sun
 			if sun != null: _put(sun, "shadow_enabled", false)
-		"speed blur": _put(post, "sb_k", 0.0)
 		"particles":
 			if main.fx != null: _put(main.fx, "visible", false)
 		"car":
