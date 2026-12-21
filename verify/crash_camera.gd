@@ -46,12 +46,12 @@ func _init() -> void:
 		car._tick(0.0, 0.0, 0.0); cc.tick(car, road)
 		if cc.mode != 0: other += 1
 	if cc.view_key(car, road): keys += 1
-	print("modern, wrong way at 5 m/s: attitude %s, %d ticks outside mode 0, %d crashes, view key %s" % [
+	print("reimagined, wrong way at 5 m/s: attitude %s, %d ticks outside mode 0, %d crashes, view key %s" % [
 		"bad" if not CrashCamera.car_ok(car, road) else "ok", other, car.crash_count, "works" if keys == 1 else "refused"])
 	ok = ok and not CrashCamera.car_ok(car, road) and other == 0 and car.crash_count == 0 and keys == 1
 	# 5. no classic camera: full throttle drive with the spin
 	var r5 := _drive(data, road, false, 1.0)
-	print("modern, full AL1 drive at full throttle (%.1f s): %d ticks outside mode 0, %d ticks with a bad attitude, %d crashes" % r5.slice(0, 4))
+	print("reimagined, full AL1 drive at full throttle (%.1f s): %d ticks outside mode 0, %d ticks with a bad attitude, %d crashes" % r5.slice(0, 4))
 	ok = ok and (r5[1] == 0 or r5[3] > 0) and r5[2] > 0
 	if OS.get_cmdline_user_args().has("--check"):
 		print("crash_camera: %s" % ("PASS" if ok else "FAIL"))

@@ -1,9 +1,9 @@
 extends SceneTree
-# Modern look: a plant's view atlas card (ModernProps.OCTA_SHADER, docs/GRAPHICS.md "Octahedral impostors") must look
+# Reimagined: a plant's view atlas card (ReimaginedProps.OCTA_SHADER, docs/GRAPHICS.md "Octahedral impostors") must look
 # like the plant's model under the same light: else the change from model to card shows. Needs a window (it renders;
 # through the workspace's hidden-desktop runner, never two at once):
 #   Godot --path . -s res://verify/impostor_parity.gd [-- --only=<model>,<model> --out=<folder> --dist=<x radius> --lookvar=<CL1 look variant>]
-# Per model with an "octa" entry in modern/sets.json: the model and its card, each alone before a transparent
+# Per model with an "octa" entry in reimagined/sets.json: the model and its card, each alone before a transparent
 # background, same place, same turn, same camera (DIST x the bounding sphere's radius away, a little above the
 # ground), same sun (34 degrees up, from SUNS directions around the plant) and sky light, both shadowed by the card
 # facing the sun (what the game does: the model casts no sun shadow of its own). Measured per direction: the mean
@@ -15,8 +15,8 @@ const SUNS := [0.0, 90.0, 180.0, 270.0]   # degrees: 0 = behind the camera, 180 
 const DIST := 12.0
 const TOL_LUM := 0.12
 const TOL_COVER := 0.25
-var modern := ModernMaterial.new()
-var props := ModernProps.new()
+var reimagined := ReimaginedMaterial.new()
+var props := ReimaginedProps.new()
 var names: Array = []
 var vps: Array[SubViewport] = []
 var suns: Array[DirectionalLight3D] = []
@@ -46,7 +46,7 @@ func _initialize() -> void:
 		if a.begins_with("--size="): SIZE = int(a.substr(7))
 		if a.begins_with("--sun="): sun_k = float(a.substr(6))
 		if a.begins_with("--ambient="): ambient_k = float(a.substr(10))
-	var models: Dictionary = modern.sets().get("models", {})
+	var models: Dictionary = reimagined.sets().get("models", {})
 	for k: String in models:
 		if not k.begins_with("_") and (models[k] as Dictionary).has("octa") and (only.is_empty() or k in only): names.append(k)
 	for i in 2:
@@ -80,13 +80,13 @@ func _process(_d: float) -> bool:
 
 func _setup() -> void:
 	var name: String = names[at]
-	var m := props.model_mesh(modern, name)
-	var card := props.octa(modern, name)
+	var m := props.model_mesh(reimagined, name)
+	var card := props.octa(reimagined, name)
 	if m.is_empty() or card == null:
 		print("  %s: no model or no baked view atlas" % name); ok = false; sun_i = SUNS.size(); return
-	if look != "":       # a look variant's crowns (inner shadow, clump, rim: ModernProps.CROWN_CODE), on model and card
-		modern.look_now = ((ModernMaterial.load_table("CL1").get("look", {}) as Dictionary).get("variants", {}) as Dictionary).get(look, {})
-		props.refresh_fades(modern)
+	if look != "":       # a look variant's crowns (inner shadow, clump, rim: ReimaginedProps.CROWN_CODE), on model and card
+		reimagined.look_now = ((ReimaginedMaterial.load_table("CL1").get("look", {}) as Dictionary).get("variants", {}) as Dictionary).get(look, {})
+		props.refresh_fades(reimagined)
 	card = card.duplicate() as ShaderMaterial
 	card.set_shader_parameter("fade", Vector2(-2.0, -1.0))
 	var mesh: Mesh = m[0]

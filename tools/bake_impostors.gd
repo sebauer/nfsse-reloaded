@@ -1,14 +1,14 @@
 extends SceneTree
-# Bakes the far pictures of the modern look's plant models (modern_props.gd, docs/GRAPHICS.md "Modern look"). Needs a
+# Bakes the far pictures of Reimagined's plant models (reimagined_props.gd, docs/GRAPHICS.md "Reimagined"). Needs a
 # window (it renders); Python with numpy and Pillow for the atlases (tools/pack_impostors.py):
 #   Godot --path . -s res://tools/bake_impostors.gd [-- --only=<model>,<model> --front | --octa --py=<python>]
-# Two kinds, per model of modern/sets.json "models" (all of them, or --only; --front / --octa: one kind only):
+# Two kinds, per model of reimagined/sets.json "models" (all of them, or --only; --front / --octa: one kind only):
 #   1. the front card, <model file>_impostor.png: the model seen from the front, 512 x 512 with alpha, lit softly
 #      from the front and above (IMPOSTOR_SHADER, and the forest's and the far woods' cards). The picture is a square
-#      of ModernProps.IMPOSTOR_K x the model's biggest extent, centred on the point the model stands on, its lower
+#      of ReimaginedProps.IMPOSTOR_K x the model's biggest extent, centred on the point the model stands on, its lower
 #      edge at the ground.
 #   2. the view atlas of a model with an "octa" entry ({"grid": views per side, "frame": pixels per view}), for
-#      ModernProps.OCTA_SHADER: grid x grid views from the upper half of the directions around the model (a
+#      ReimaginedProps.OCTA_SHADER: grid x grid views from the upper half of the directions around the model (a
 #      hemi-octahedral map: the atlas' border is the horizon, its centre the view from above), each a square of
 #      IMPOSTOR_K x the model's bounding sphere, seen by a parallel camera. Not lit: per view the model's own
 #      material is drawn three times, with what the light needs later:
@@ -33,8 +33,8 @@ const SUPER := 1
 const OCTA_MSAA := Viewport.MSAA_DISABLED
 var o_super := 1
 const PASSES := ["a", "n", "d"]
-var modern := ModernMaterial.new()
-var props := ModernProps.new()
+var reimagined := ReimaginedMaterial.new()
+var props := ReimaginedProps.new()
 var names: Array = []
 var at := -1
 var wait := 0
@@ -62,7 +62,7 @@ func _initialize() -> void:
 		if a == "--front": octa = false
 		if a == "--octa": front = false
 		if a.begins_with("--py="): py = a.substr(5)
-	for k: String in (modern.sets().get("models", {}) as Dictionary):
+	for k: String in (reimagined.sets().get("models", {}) as Dictionary):
 		if not k.begins_with("_") and (only.is_empty() or k in only): names.append(k)
 	vp = _viewport(SIZE, 0.75, Viewport.MSAA_8X)
 	var sun := DirectionalLight3D.new(); sun.rotation_degrees = Vector3(-55, 20, 0); sun.light_energy = 0.55
@@ -86,11 +86,11 @@ func _process(_d: float) -> bool:
 	if view >= 0: return _octa_step()
 	if at >= 0 and front:
 		var img := vp.get_texture().get_image()
-		var info: Dictionary = modern.sets().models[names[at]]
-		var path := "%s/%s" % [ModernMaterial.ASSET_DIR, str(info.file).get_basename() + "_impostor.png"]
+		var info: Dictionary = reimagined.sets().models[names[at]]
+		var path := "%s/%s" % [ReimaginedMaterial.ASSET_DIR, str(info.file).get_basename() + "_impostor.png"]
 		img.save_png(ProjectSettings.globalize_path(path))
 		print("baked ", path)
-	if at >= 0 and octa and (modern.sets().models[names[at]] as Dictionary).has("octa"):
+	if at >= 0 and octa and (reimagined.sets().models[names[at]] as Dictionary).has("octa"):
 		_octa_start()
 		return false
 	return _next()
@@ -99,20 +99,20 @@ func _next() -> bool:
 	at += 1
 	if at >= names.size(): return true
 	for c in holder.get_children(): c.queue_free()
-	var m := props.model_mesh(modern, names[at])
+	var m := props.model_mesh(reimagined, names[at])
 	if m.is_empty(): return false
 	var box: AABB = m[1]; var info: Dictionary = m[2]
 	var mi := MeshInstance3D.new(); mi.mesh = m[0]; holder.add_child(mi)
 	var centre := Vector3(box.get_center().x, 0.0, box.get_center().z) * float(info.get("centre", 0.0))
 	mi.position = -centre - Vector3(0, float(info.get("sink", 0.0)), 0)
-	var l := ModernProps.IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y))
+	var l := ReimaginedProps.IMPOSTOR_K * maxf(box.size.x, maxf(box.size.z, box.end.y))
 	cam.size = l; cam.position = Vector3(0, l * 0.5, l * 2.0); cam.near = 0.1; cam.far = l * 5.0
 	wait = 6
 	return false
 
 # --- the view atlas ---
 
-## The model's material `pm` (ModernProps.PLANT_SHADER) drawing one of PASSES instead of a lit surface.
+## The model's material `pm` (ReimaginedProps.PLANT_SHADER) drawing one of PASSES instead of a lit surface.
 func _pass_material(pm: ShaderMaterial, pass_name: String) -> ShaderMaterial:
 	var code := pm.shader.code
 	var end := "\tBACKLIGHT = backlight;\n}"
@@ -134,7 +134,7 @@ func _pass_material(pm: ShaderMaterial, pass_name: String) -> ShaderMaterial:
 
 func _octa_start() -> void:
 	var name: String = names[at]
-	var m := props.model_mesh(modern, name)
+	var m := props.model_mesh(reimagined, name)
 	var info: Dictionary = m[2]
 	var o: Dictionary = info.octa
 	o_grid = int(o.get("grid", 8)); o_frame = int(o.get("frame", 256)); o_super = int(o.get("super", SUPER))
@@ -154,7 +154,7 @@ func _octa_start() -> void:
 			var c := Camera3D.new(); c.projection = Camera3D.PROJECTION_ORTHOGONAL; v.add_child(c)
 			var h := Node3D.new(); v.add_child(h)
 			ovp.append(v); ocam.append(c); ohold.append(h)
-	var side := ModernProps.IMPOSTOR_K * o_radius
+	var side := ReimaginedProps.IMPOSTOR_K * o_radius
 	for i in PASSES.size():
 		ovp[i].size = Vector2i(o_frame * o_super, o_frame * o_super)
 		for c in ohold[i].get_children(): c.queue_free()
@@ -170,10 +170,10 @@ func _octa_start() -> void:
 	_octa_aim()
 	wait = 12
 
-## The direction of view `i` (ModernProps.OCTA_SHADER's `octa_dir`: the same map) and the camera on it.
+## The direction of view `i` (ReimaginedProps.OCTA_SHADER's `octa_dir`: the same map) and the camera on it.
 func _octa_aim() -> void:
 	var e := Vector2(view % o_grid, view / o_grid) / float(o_grid - 1)
-	var d := ModernProps.octa_dir(e)
+	var d := ReimaginedProps.octa_dir(e)
 	var right := Vector3.RIGHT if absf(d.y) > 0.999 else Vector3.UP.cross(d).normalized()
 	var up := d.cross(right)
 	for c in ocam: c.global_transform = Transform3D(Basis(right, up, d), o_centre + d * 3.0 * o_radius)
@@ -189,10 +189,10 @@ func _octa_step() -> bool:
 		_octa_aim(); wait = 3
 		return false
 	view = -1
-	var info: Dictionary = modern.sets().models[names[at]]
-	var base := ProjectSettings.globalize_path("%s/%s" % [ModernMaterial.ASSET_DIR, str(info.file).get_basename() + "_octa"])
+	var info: Dictionary = reimagined.sets().models[names[at]]
+	var base := ProjectSettings.globalize_path("%s/%s" % [ReimaginedMaterial.ASSET_DIR, str(info.file).get_basename() + "_octa"])
 	var meta := {"grid": o_grid, "frame": o_frame, "super": o_super, "plain": OCTA_MSAA == Viewport.MSAA_DISABLED, "centre": [o_centre.x, o_centre.y, o_centre.z],
-		"radius": o_radius, "k": ModernProps.IMPOSTOR_K, "out": base}
+		"radius": o_radius, "k": ReimaginedProps.IMPOSTOR_K, "out": base}
 	var fm := FileAccess.open(o_dir + "/meta.json", FileAccess.WRITE); fm.store_string(JSON.stringify(meta)); fm.close()
 	var out := []
 	var code := OS.execute(py, [ProjectSettings.globalize_path("res://tools/pack_impostors.py"), o_dir], out, true)

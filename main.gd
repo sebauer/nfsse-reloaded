@@ -128,16 +128,16 @@ var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track an
 var sun: DirectionalLight3D  # = scene_light.sun
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
-var modern := ModernMaterial.new()     # Reloaded: the optional modern look (modern_material.gd, --modern)
-var modern_props := ModernProps.new()  # ... its 3D roadside props (modern_props.gd)
-var modern_ocean := ModernOcean.new()  # ... its sea (modern_ocean.gd)
-var modern_rails := ModernRails.new()  # ... its guard rails and fences (modern_rails.gd)
-var modern_scatter := ModernScatter.new()  # ... its bushes and rocks on the slopes (modern_scatter.gd)
-var modern_posts := ModernPosts.new()  # ... its delineator posts along the road's edges (modern_posts.gd)
-var modern_smooth := ModernSmooth.new()  # ... its smooth terrain normals (modern_smooth.gd)
-var modern_grass := ModernGrass.new()  # ... its grass tufts on the verges (modern_grass.gd)
-var modern_forest := ModernForest.new()  # ... its forest in place of the painted tree walls (modern_forest.gd)
-var modern_horizon := ModernHorizon.new()  # ... its distant landscape beyond the track's terrain (modern_horizon.gd)
+var reimagined := ReimaginedMaterial.new()     # Reloaded: the optional Reimagined (reimagined_material.gd, --reimagined)
+var reimagined_props := ReimaginedProps.new()  # ... its 3D roadside props (reimagined_props.gd)
+var reimagined_ocean := ReimaginedOcean.new()  # ... its sea (reimagined_ocean.gd)
+var reimagined_rails := ReimaginedRails.new()  # ... its guard rails and fences (reimagined_rails.gd)
+var reimagined_scatter := ReimaginedScatter.new()  # ... its bushes and rocks on the slopes (reimagined_scatter.gd)
+var reimagined_posts := ReimaginedPosts.new()  # ... its delineator posts along the road's edges (reimagined_posts.gd)
+var reimagined_smooth := ReimaginedSmooth.new()  # ... its smooth terrain normals (reimagined_smooth.gd)
+var reimagined_grass := ReimaginedGrass.new()  # ... its grass tufts on the verges (reimagined_grass.gd)
+var reimagined_forest := ReimaginedForest.new()  # ... its forest in place of the painted tree walls (reimagined_forest.gd)
+var reimagined_horizon := ReimaginedHorizon.new()  # ... its distant landscape beyond the track's terrain (reimagined_horizon.gd)
 var track_water := TrackWater.new()    # Reloaded: the painted sea / lake as water to the horizon (track_water.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -746,10 +746,10 @@ func _build_world() -> void:
 	we.environment = e; add_child(we); env = e
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
-	scene_light.coat_sun_changed.connect(modern.update_sun)      # modern look: the HDRI's sun follows the sun sliders (before the coat reads its turn)
+	scene_light.coat_sun_changed.connect(reimagined.update_sun)      # Reimagined: the HDRI's sun follows the sun sliders (before the coat reads its turn)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
-	scene_light.coat_sun_changed.connect(func() -> void: modern_ocean.set_sky(modern, scene_light))
-	scene_light.coat_sun_changed.connect(func() -> void: modern_horizon.set_sky(modern, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
@@ -956,7 +956,7 @@ func _load_track(i: int) -> void:
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
-	modern.begin_track(road.track_name if road != null else "", variant, post)   # modern look: the track's look variant (light, film curve)
+	reimagined.begin_track(road.track_name if road != null else "", variant, post)   # Reimagined: the track's look variant (light, film curve)
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
@@ -973,24 +973,24 @@ func _load_track(i: int) -> void:
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
 			track_mat.apply_to(model, road.track_name, variant, road)
-			modern.apply_to(model, road.track_name, variant, track_mat)     # the optional modern look (nothing while it is off)
+			reimagined.apply_to(model, road.track_name, variant, track_mat)     # the optional Reimagined (nothing while it is off)
 			track_root.add_child(model)
 			_collect_props(model)
-			modern_ocean.apply(modern, model, road.track_name, track_root)   # modern look: the sea (off: nothing)
-			track_water.apply(model, road.track_name, variant, track_root, modern.active)   # the classic look's sea / lake (off, no water, modern look: nothing)
-			modern_rails.apply(modern, model, road.track_name, road, track_root)
-			modern_smooth.apply(modern, model, road.track_name)
-			modern_grass.apply(modern, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			reimagined_ocean.apply(reimagined, model, road.track_name, track_root)   # Reimagined: the sea (off: nothing)
+			track_water.apply(model, road.track_name, variant, track_root, reimagined.active)   # the classic look's sea / lake (off, no water, Reimagined: nothing)
+			reimagined_rails.apply(reimagined, model, road.track_name, road, track_root)
+			reimagined_smooth.apply(reimagined, model, road.track_name)
+			reimagined_grass.apply(reimagined, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
 			_collect_prop_anim(anim)
-			modern_props.apply(modern, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # modern look (off: nothing)
-			modern_scatter.apply(modern, modern_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
-			modern_posts.apply(modern, modern_props, modern_rails, road, road.track_name, track_root)   # modern look: delineator posts
-			modern_horizon.apply(modern, modern_ocean, modern_props, model, road.track_name, road, track_root)   # modern look: the distant landscape
-			modern_forest.apply(modern, modern_props, modern_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
+			reimagined_props.apply(reimagined, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # Reimagined (off: nothing)
+			reimagined_scatter.apply(reimagined, reimagined_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			reimagined_posts.apply(reimagined, reimagined_props, reimagined_rails, road, road.track_name, track_root)   # Reimagined: delineator posts
+			reimagined_horizon.apply(reimagined, reimagined_ocean, reimagined_props, model, road.track_name, road, track_root)   # Reimagined: the distant landscape
+			reimagined_forest.apply(reimagined, reimagined_props, reimagined_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
 			_build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
@@ -1004,17 +1004,17 @@ func _load_track(i: int) -> void:
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
-	if road != null and modern.apply_sky(env, scene_light, road.track_name):   # modern look: an HDRI instead (off: nothing)
+	if road != null and reimagined.apply_sky(env, scene_light, road.track_name):   # Reimagined: an HDRI instead (off: nothing)
 		# ... and the car's coat mirrors that sky, not the horizon picture (CarMesh SKY_GROUND_EST)
-		CarMesh.sky_material = modern.sky.sky_material
-		CarMesh.sky_top = modern.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
-	if road == null or track_root == null or modern_horizon.nodes.is_empty() or not is_instance_valid(modern_horizon.nodes[0]) \
-			or not track_root.is_ancestor_of(modern_horizon.nodes[0]): modern_horizon.active = false   # (no model: no landscape)
-	cam.far = modern_horizon.far_plane()         # the game's 3000 m; with the modern look's distant landscape as far as that reaches
+		CarMesh.sky_material = reimagined.sky.sky_material
+		CarMesh.sky_top = reimagined.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
+	if road == null or track_root == null or reimagined_horizon.nodes.is_empty() or not is_instance_valid(reimagined_horizon.nodes[0]) \
+			or not track_root.is_ancestor_of(reimagined_horizon.nodes[0]): reimagined_horizon.active = false   # (no model: no landscape)
+	cam.far = reimagined_horizon.far_plane()         # the game's 3000 m; with Reimagined's distant landscape as far as that reaches
 	if mirror_cam != null: mirror_cam.far = cam.far
-	if scene_light.haze_far != modern_horizon.haze_k():      # ... and the track's haze is thinner then
-		scene_light.haze_far = modern_horizon.haze_k(); scene_light.apply_haze(true)
-	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; the modern sea's sky
+	if scene_light.haze_far != reimagined_horizon.haze_k():      # ... and the track's haze is thinner then
+		scene_light.haze_far = reimagined_horizon.haze_k(); scene_light.apply_haze(true)
+	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; Reimagined's sea's sky
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid
@@ -1145,7 +1145,7 @@ func _collect_prop_anim(path: String) -> void:
 	if not track_mat.sprite_emit_mats.is_empty(): track_mat.set_glow(track_mat.glow_gain)
 	_apply_prop_anim()
 
-## The prop nodes of the animated descriptions (prop_anim) as a set: ModernProps leaves them as they are.
+## The prop nodes of the animated descriptions (prop_anim) as a set: ReimaginedProps leaves them as they are.
 func _animated_prop_nodes() -> Dictionary:
 	var out := {}
 	for a in prop_anim:
@@ -1648,7 +1648,7 @@ func _build_ui() -> void:
 	lhb.toggled.connect(set_beam)
 	lhb.tooltip_text = "CL3's lighthouse turns two light beams. --nobeam"
 	g_scenery.add_child(lhb)
-	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; the modern look has its own sea); --nosea / --sea; reloads the track
+	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; Reimagined has its own sea); --nosea / --sea; reloads the track
 	var sea := CheckBox.new(); sea.text = "Sea to the horizon (CL1, CL3)"; sea.focus_mode = Control.FOCUS_NONE
 	sea.button_pressed = track_water.enabled
 	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
@@ -1776,11 +1776,11 @@ func _build_ui() -> void:
 	_add_render_scale_control(g_quality)
 	post.add_ao_control(g_quality)
 	_add_horizon_mirror_control(g_gfx_adv)
-	modern.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_grass.add_control(g_nature, func() -> int: return cam_seg)
-	modern_props.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_smooth.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	modern_horizon.add_control(g_nature, modern, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	reimagined.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	reimagined_grass.add_control(g_nature, func() -> int: return cam_seg)
+	reimagined_props.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	reimagined_smooth.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	reimagined_horizon.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_car_look_controls(g_car, g_paint)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2199,7 +2199,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Extra sky above the horizon line in the clear coat (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
 			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the clear coat (%.2f = default, 0 = off; modern HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the clear coat (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
@@ -2665,9 +2665,9 @@ func _process(dt: float) -> void:
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
-	modern_grass.update(cam_seg)                          # modern look: grass around the camera (off: nothing)
-	modern_scatter.update(cam_seg)
-	modern_horizon.update(env)                            # ... its haze follows the scene's
+	reimagined_grass.update(cam_seg)                          # Reimagined: grass around the camera (off: nothing)
+	reimagined_scatter.update(cam_seg)
+	reimagined_horizon.update(env)                            # ... its haze follows the scene's
 	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1

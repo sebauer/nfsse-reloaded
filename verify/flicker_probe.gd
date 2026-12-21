@@ -6,7 +6,7 @@
 ## still picture) and writes a heat map. States: "base" (nothing changed) and one suspect switched off / changed at a
 ## time (SUSPECTS), each after a fresh base; "base" again at the end. Needs a renderer: run it windowed through the
 ## workspace's bg_godot.ps1 (never two at once), e.g.
-##   Godot --path . -- --track=CL1 --modern --seg=8 --stand --nopanel --nodebug --nodebugmap --flicker --flickersize=2560x1440
+##   Godot --path . -- --track=CL1 --reimagined --seg=8 --stand --nopanel --nodebug --nodebugmap --flicker --flickersize=2560x1440
 ##   --flicker            every suspect of SUSPECTS in turn
 ##   --flicker=a,b,...    only these (names of SUSPECTS, "_" for a space: sun_shadows); --flicker=base: one
 ##                        measurement of the picture as it is
@@ -29,7 +29,7 @@ const WARM := 150                # frames before the first state (shader compile
 const SUSPECTS := ["grass", "wind", "dither", "cards", "plants", "scatter", "forest", "props", "horizon trees",
 	"horizon", "ocean", "rails", "glare", "ssao", "road reflections", "bloom", "volumetric fog", "sun shadows",
 	"particles", "car", "car probe", "sharpen off", "mip bias", "mip bias half", "msaa4", "taa",
-	"all modern objects"]
+	"all reimagined objects"]
 
 var main: Node
 var seg := 0
@@ -160,9 +160,9 @@ func _nodes(names: Array, ok := Callable()) -> Array[Node3D]:
 			if str(n.name).begins_with(p) and (not ok.is_valid() or ok.call(n3)): out.append(n3); break
 	return out
 
-## ModernProps' plant models and their cards (a prop whose parent holds a card "modern_far").
+## ReimaginedProps' plant models and their cards (a prop whose parent holds a card "reimagined_far").
 func _plant_props() -> Array[Node3D]:
-	return _nodes(["modern_prop", "modern_far"], func(n: Node3D) -> bool: return n.get_parent().has_node("modern_far"))
+	return _nodes(["reimagined_prop", "reimagined_far"], func(n: Node3D) -> bool: return n.get_parent().has_node("reimagined_far"))
 
 func _hide_nodes(list: Array[Node3D]) -> void:
 	var was: Array[Node3D] = []
@@ -178,7 +178,7 @@ func _hide_dyn(group: String) -> void:
 
 func _horizon(kind: int) -> Array[Node3D]:        # 0 all, 2 trees
 	var out: Array[Node3D] = []
-	for n: Node3D in main.modern_horizon.nodes:
+	for n: Node3D in main.reimagined_horizon.nodes:
 		if not is_instance_valid(n): continue
 		var mm := n as MultiMeshInstance3D
 		var town := mm != null and mm.multimesh.use_custom_data
@@ -214,7 +214,7 @@ func _materials(n: Node3D) -> Array[ShaderMaterial]:
 ## set to end before the camera (models: every pixel left out; cards: none).
 func _cards_only() -> void:
 	var list := _plant_props()
-	for g: String in ["modern_scatter", "modern_scatter_far", "modern_forest", "modern_forest_far"]: list.append_array(_group(g))
+	for g: String in ["reimagined_scatter", "reimagined_scatter_far", "reimagined_forest", "reimagined_forest_far"]: list.append_array(_group(g))
 	var seen := {}
 	var was := []
 	for n in list:
@@ -233,8 +233,8 @@ func _cards_only() -> void:
 ##   wind=<x>             the grass' wind speed (0: the blades stand)
 ##   cards=1, hide=grass  as the suspects "cards" and "grass", to combine with other knobs
 ##   card_bias=<a>/<c>    a global shader uniform (project.godot [shader_globals]) by its name
-##   g.<uniform>=...      a uniform of the grass material (ModernGrass.SHADER), e.g. g.min_px=0
-##   pm.<uniform>=...     a uniform of every plant model material (ModernProps.PLANT_SHADER), e.g. pm.specular=0
+##   g.<uniform>=...      a uniform of the grass material (ReimaginedGrass.SHADER), e.g. g.min_px=0
+##   pm.<uniform>=...     a uniform of every plant model material (ReimaginedProps.PLANT_SHADER), e.g. pm.specular=0
 func _set_values(part: String) -> void:
 	for kv: String in part.split("&", false):
 		var k := kv.get_slice("=", 0).replace(" ", "_")
@@ -242,12 +242,12 @@ func _set_values(part: String) -> void:
 		var v: Variant = f[0] if f.size() == 1 else (Vector2(f[0], f[1]) if f.size() == 2 else Vector3(f[0], f[1], f[2]))
 		var mats: Array[ShaderMaterial] = []
 		if k == "cards": _cards_only()
-		elif k == "hide": _hide_dyn("modern_" + kv.get_slice("=", 1))
+		elif k == "hide": _hide_dyn("reimagined_" + kv.get_slice("=", 1))
 		elif k == "sharp": _put(main.get_viewport(), "fsr_sharpness", f[0])
 		elif k == "wind": k = "g.wind_speed"
-		if k.begins_with("g.") and main.modern_grass._mat != null: mats.append(main.modern_grass._mat)
+		if k.begins_with("g.") and main.reimagined_grass._mat != null: mats.append(main.reimagined_grass._mat)
 		elif k.begins_with("pm."):
-			for key: String in main.modern_props._plant_mats: mats.append_array(main.modern_props._plant_mats[key])
+			for key: String in main.reimagined_props._plant_mats: mats.append_array(main.reimagined_props._plant_mats[key])
 		elif not k in ["cards", "hide", "sharp"]:
 			RenderingServer.global_shader_parameter_set(k, v)
 			_undo.append((main.post as PostFx).apply_aa)          # (PostFx sets the globals it owns)
@@ -263,24 +263,24 @@ func _off(part: String) -> void:
 	var vp: Viewport = main.get_viewport()
 	if "=" in part: _set_values(part); return
 	match part:
-		"grass": _hide_dyn("modern_grass")
+		"grass": _hide_dyn("reimagined_grass")
 		"wind":
-			var gm: ShaderMaterial = main.modern_grass._mat
+			var gm: ShaderMaterial = main.reimagined_grass._mat
 			if gm != null:
 				gm.set_shader_parameter("wind_speed", 0.0)
-				_undo.append(func() -> void: gm.set_shader_parameter("wind_speed", ModernGrass.WIND))
+				_undo.append(func() -> void: gm.set_shader_parameter("wind_speed", ReimaginedGrass.WIND))
 		"dither": _put(post, "dither_hold", true)
 		"cards": _cards_only()
 		"plants":
-			_hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far")
-			_hide_nodes(_group("modern_forest")); _hide_nodes(_group("modern_forest_far")); _hide_nodes(_plant_props())
-		"scatter": _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far")
-		"forest": _hide_nodes(_group("modern_forest")); _hide_nodes(_group("modern_forest_far"))
-		"props": _hide_nodes(_nodes(["modern_prop", "modern_far"]))
+			_hide_dyn("reimagined_scatter"); _hide_dyn("reimagined_scatter_far")
+			_hide_nodes(_group("reimagined_forest")); _hide_nodes(_group("reimagined_forest_far")); _hide_nodes(_plant_props())
+		"scatter": _hide_dyn("reimagined_scatter"); _hide_dyn("reimagined_scatter_far")
+		"forest": _hide_nodes(_group("reimagined_forest")); _hide_nodes(_group("reimagined_forest_far"))
+		"props": _hide_nodes(_nodes(["reimagined_prop", "reimagined_far"]))
 		"horizon trees": _hide_nodes(_horizon(2))
 		"horizon": _hide_nodes(_horizon(0))
-		"ocean": _hide_nodes(_group("modern_ocean"))
-		"rails": _hide_nodes(_group("modern_rail"))
+		"ocean": _hide_nodes(_group("reimagined_ocean"))
+		"rails": _hide_nodes(_group("reimagined_rail"))
 		"glare": _put(post, "gl_k", 0.0)
 		"ssao": _put(env, "ssao_enabled", false)
 		"road reflections": _put(post.road_refl, "enabled", false)
@@ -308,9 +308,9 @@ func _off(part: String) -> void:
 			post.aa_index = 2 if part == "msaa4" else PostFx.AA_TAA
 			post.apply_aa()
 			_undo.append(func() -> void: post.aa_index = was; post.apply_aa())
-		"all modern objects":
-			_hide_dyn("modern_grass"); _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far")
-			_hide_nodes(_group("modern_forest")); _hide_nodes(_group("modern_forest_far"))
-			_hide_nodes(_nodes(["modern_prop", "modern_far"])); _hide_nodes(_group("modern_rail"))
-			_hide_nodes(_group("modern_ocean")); _hide_nodes(_horizon(0))
+		"all reimagined objects":
+			_hide_dyn("reimagined_grass"); _hide_dyn("reimagined_scatter"); _hide_dyn("reimagined_scatter_far")
+			_hide_nodes(_group("reimagined_forest")); _hide_nodes(_group("reimagined_forest_far"))
+			_hide_nodes(_nodes(["reimagined_prop", "reimagined_far"])); _hide_nodes(_group("reimagined_rail"))
+			_hide_nodes(_group("reimagined_ocean")); _hide_nodes(_horizon(0))
 		_: print("FLICKER unknown state ", part)

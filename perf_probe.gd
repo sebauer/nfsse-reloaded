@@ -1,8 +1,8 @@
-## Render cost probe (Reloaded only, a measuring tool: docs/GRAPHICS.md "Modern look" - "Cost"). main.gd makes one
+## Render cost probe (Reloaded only, a measuring tool: docs/GRAPHICS.md "Reimagined" - "Cost"). main.gd makes one
 ## with `--perf` and calls step() every drawn frame; it switches parts of the picture off one at a time, measures
 ## each state over the same frames and prints a table, then quits. (The forest alone: compare a run with
 ## --noforest; the part "forest" hides its plants but the painted walls stay away.)
-##   Godot --path . --resolution 5120x1440 -- --track=CL1 --modern --seg=12 --stand --nopanel --nodebug --nodebugmap --perf
+##   Godot --path . --resolution 5120x1440 -- --track=CL1 --reimagined --seg=12 --stand --nopanel --nodebug --nodebugmap --perf
 ##   --perf            the sweep: every part of PARTS off in turn ("base" = nothing off)
 ##   --perf=a,b,...    only these parts (names of PARTS); --perf=base: nothing switched, one measurement
 ##   --perfsize=WxH    the window's size in pixels (borderless), e.g. 5120x1440; the size really drawn is printed
@@ -23,7 +23,7 @@ const SETTLE := 30               # frames after a switch that are not counted
 const WARM := 90                 # frames before the first state (shader compiles, the scatter's chunks)
 ## name -> what it switches off
 const PARTS := ["grass", "scatter", "scatter far cards", "props", "props far cards", "rails", "ocean", "horizon",
-	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all modern objects", "sun shadows",
+	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all reimagined objects", "sun shadows",
 	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "road reflections", "sun glare", "bloom", "car probe",
 	"track shading"]
 
@@ -91,7 +91,7 @@ func step(dt: float) -> void:
 			print("PERF window %d x %d, 3D scale %.2f, %s, segment %d, %d frames per state" % [vs.x, vs.y,
 				main.get_viewport().scaling_3d_scale, "driving %.0f km/h" % (speed * 3.6) if driving else "standing", seg, frames])
 		if _f >= WARM:
-			print("PERF grass blades %d, scatter %s" % [main.modern_grass.blades, main.modern_scatter.count])
+			print("PERF grass blades %d, scatter %s" % [main.reimagined_grass.blades, main.reimagined_scatter.count])
 			_next()
 		return
 	_keep_hidden()
@@ -194,7 +194,7 @@ func _hide_dyn(prefix: String) -> void:
 
 func _horizon(kind: int) -> Array[Node3D]:        # 0 all, 1 land, 2 trees, 3 town
 	var out: Array[Node3D] = []
-	for n: Node3D in main.modern_horizon.nodes:
+	for n: Node3D in main.reimagined_horizon.nodes:
 		if not is_instance_valid(n): continue
 		var mm := n as MultiMeshInstance3D
 		var town := mm != null and mm.multimesh.use_custom_data
@@ -206,31 +206,31 @@ func _off(part: String) -> void:
 	var env: Environment = main.env
 	var vp: Viewport = main.get_viewport()
 	match part:
-		"grass": _hide_dyn("modern_grass")
-		"scatter": _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far")
-		"scatter far cards": _hide_dyn("modern_scatter_far")
-		"props": _hide_nodes(_nodes(["modern_prop", "modern_far"]))
-		"props far cards": _hide_nodes(_nodes(["modern_far"]))
-		"rails": _hide_nodes(_group("modern_rail"))
-		"ocean": _hide_nodes(_group("modern_ocean"))
+		"grass": _hide_dyn("reimagined_grass")
+		"scatter": _hide_dyn("reimagined_scatter"); _hide_dyn("reimagined_scatter_far")
+		"scatter far cards": _hide_dyn("reimagined_scatter_far")
+		"props": _hide_nodes(_nodes(["reimagined_prop", "reimagined_far"]))
+		"props far cards": _hide_nodes(_nodes(["reimagined_far"]))
+		"rails": _hide_nodes(_group("reimagined_rail"))
+		"ocean": _hide_nodes(_group("reimagined_ocean"))
 		"horizon": _hide_nodes(_horizon(0))
 		"horizon land": _hide_nodes(_horizon(1))
 		"horizon trees": _hide_nodes(_horizon(2))
 		"horizon town": _hide_nodes(_horizon(3))
-		"forest": _hide_nodes(_group("modern_forest"))
-		"forest far cards": _hide_nodes(_group("modern_forest_far"))
-		"all modern objects":
-			_hide_dyn("modern_grass"); _hide_dyn("modern_scatter"); _hide_dyn("modern_scatter_far"); _hide_nodes(_group("modern_forest"))
-			_hide_nodes(_nodes(["modern_prop", "modern_far"])); _hide_nodes(_group("modern_rail")); _hide_nodes(_group("modern_ocean")); _hide_nodes(_horizon(0))
+		"forest": _hide_nodes(_group("reimagined_forest"))
+		"forest far cards": _hide_nodes(_group("reimagined_forest_far"))
+		"all reimagined objects":
+			_hide_dyn("reimagined_grass"); _hide_dyn("reimagined_scatter"); _hide_dyn("reimagined_scatter_far"); _hide_nodes(_group("reimagined_forest"))
+			_hide_nodes(_nodes(["reimagined_prop", "reimagined_far"])); _hide_nodes(_group("reimagined_rail")); _hide_nodes(_group("reimagined_ocean")); _hide_nodes(_horizon(0))
 		"sun shadows":
 			var sun: DirectionalLight3D = main.scene_light.sun
 			if sun != null and sun.shadow_enabled:
 				sun.shadow_enabled = false
 				_undo.append(func() -> void: sun.shadow_enabled = true)
-		"shadows of props": _no_shadow(_nodes(["modern_prop", "modern_far"])); _no_shadow(_group("modern_rail"))
+		"shadows of props": _no_shadow(_nodes(["reimagined_prop", "reimagined_far"])); _no_shadow(_group("reimagined_rail"))
 		"shadows of scatter":
-			_no_shadow(_group("modern_scatter")); _no_shadow(_group("modern_scatter_far"))
-		"shadows of forest": _no_shadow(_group("modern_forest"))
+			_no_shadow(_group("reimagined_scatter")); _no_shadow(_group("reimagined_scatter_far"))
+		"shadows of forest": _no_shadow(_group("reimagined_forest"))
 		"msaa":
 			var was := vp.msaa_3d
 			vp.msaa_3d = Viewport.MSAA_DISABLED
