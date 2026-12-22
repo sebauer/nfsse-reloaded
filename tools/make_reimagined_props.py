@@ -30,7 +30,7 @@ after `reduce`, on the folder that holds the models (default assets/reimagined/p
   - <props folder>/leaf_alpha.json: per model file and alpha-tested material the alpha threshold of every mip
     level that keeps the cut-out's coverage (measured over the texels the mesh's triangles really show: the
     mip levels average the alpha down, and with one fixed threshold the far leaves thin out or fill up). A model
-    with "far_fill" in reimagined/sets.json keeps its far leaves fuller than its near ones (alpha_levels).
+    with "far_fill" in data/reimagined/sets.json keeps its far leaves fuller than its near ones (alpha_levels).
     ReimaginedProps reads it (PLANT_SHADER `alpha_mip`).
 """
 import json
@@ -66,7 +66,7 @@ PRESETS = {
     'rock_a': {'node': 'rock_moss_set_01_rock01', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
     'rock_b': {'node': 'rock_moss_set_01_rock03', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
     'rock_c': {'node': 'rock_moss_set_01_rock04', 'parts': {'rock_moss_set_01': (1.0, 1.0, 'big', 0, 0.09)}},
-    # The middle level of detail of the two heavy plants (reimagined/sets.json "lod"), made from the reduced model itself
+    # The middle level of detail of the two heavy plants (data/reimagined/sets.json "lod"), made from the reduced model itself
     # (reduce assets/reimagined/props/<...>/<model>.gltf <model>_lod1 <a scratch folder>, then <model>_lod1.gltf + .bin
     # beside the model: the textures are the model's): a quarter of the leaf clusters at twice the size (the same leaf
     # area), the thickest branches, the trunk on a coarse grid. Drawn from some 30 m on, where the model's leaf
@@ -613,8 +613,8 @@ def mips(folder):
     from PIL import Image
     files = sorted(os.path.join(r, f) for r, _d, fs in os.walk(folder) for f in fs if f.endswith('.gltf'))
     table = {}
-    fill = {}          # model file -> reimagined/sets.json "far_fill"
-    sets = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'reimagined', 'sets.json')
+    fill = {}          # model file -> data/reimagined/sets.json "far_fill"
+    sets = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'reimagined', 'sets.json')
     if os.path.exists(sets):
         with open(sets, encoding='utf-8') as fh:
             for name, e in json.load(fh).get('models', {}).items():

@@ -20,7 +20,7 @@ extends SceneTree
 # invisible walls, and the land behind those walls starts at their foot too (they count as walls above).
 # Sand only at the sea: every terrain material the table calls "sand" reaches down to within SAND_LOW m of the sea level
 # (a beach; the hilltops' dry crackle once was "sand" and drew a pale beach on the hills).
-# Prints PASS / FAIL; needs a track with a table in reimagined/ (CL1).
+# Prints PASS / FAIL; needs a track with a table in data/reimagined/ (CL1).
 var main: Node
 var f := 0
 var off := {}

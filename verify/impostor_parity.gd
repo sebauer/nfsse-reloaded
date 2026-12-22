@@ -3,7 +3,7 @@ extends SceneTree
 # like the plant's model under the same light: else the change from model to card shows. Needs a window (it renders;
 # through the workspace's hidden-desktop runner, never two at once):
 #   Godot --path . -s res://verify/impostor_parity.gd [-- --only=<model>,<model> --out=<folder> --dist=<x radius> --lookvar=<CL1 look variant>]
-# Per model with an "octa" entry in reimagined/sets.json: the model and its card, each alone before a transparent
+# Per model with an "octa" entry in data/reimagined/sets.json: the model and its card, each alone before a transparent
 # background, same place, same turn, same camera (DIST x the bounding sphere's radius away, a little above the
 # ground), same sun (34 degrees up, from SUNS directions around the plant) and sky light, both shadowed by the card
 # facing the sun (what the game does: the model casts no sun shadow of its own). Measured per direction: the mean

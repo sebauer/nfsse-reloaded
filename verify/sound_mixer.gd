@@ -105,8 +105,8 @@ func _initialize() -> void:
 	_check("defaults", defaults, "Road Noise default %.2f dB (70 %%), others 0 dB; --vol-road-noise=40 parsed %s, --vol-opponents=50 %s, reset to 70 / 100 %%; Opponents bus %d x" % [
 			road_db, road_cli, opp_cli, buses_once])
 	var car := CarModel.new(); car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	car.set_track(road)
 	var me := CarSound.new(); root.add_child(me); me.car = car; me.load_car("DVIPER")
 	var opp := CarSound.new(false); root.add_child(opp); opp.car = car; opp.load_car("DVIPER")

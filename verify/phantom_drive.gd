@@ -24,7 +24,7 @@ func _init() -> void:
 		if a == "--unwrap": unwrap = true
 		if a == "--quiet": quiet = true
 	for t in tracks:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null: print("%s: no road json" % t); continue
 		if unwrap: _unwrap(road)
 		for lat_t in lats:
@@ -41,7 +41,7 @@ func _drive(road: TrackRoad, t: String, lat_t: float, laps: int, vmax: float, qu
 	var car := CarModel.new()
 	car.steer_input = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.set_track(road)
 	var lap := 0; var tick := 0; var last_seg := car.segment; var stuck := 0; var best_prog := 0
 	var counts := {"wall": 0, "wall_crash": 0, "prop": 0, "roll_pull": 0, "unexplained": 0}

@@ -6,7 +6,7 @@ func _init() -> void:
 	for cn in ["DVIPER", "P911", "LDIABL"]:
 		var car := CarModel.new()
 		car.start_in_gear = true
-		car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cn)))
+		car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cn))))
 		var m := CarMesh.create(cn)
 		var dt := 1.0 / 60.0
 		var s := ""

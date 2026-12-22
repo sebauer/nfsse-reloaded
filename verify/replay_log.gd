@@ -21,7 +21,7 @@ extends SceneTree
 # --mark: which marker (1 = the first '#mark'; default the last; no marker: the end of the log); --window default 5,5.
 # A missing track or car export prints "replay_log: SKIP (missing ...)".
 
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 const POS_TOL := 0.01          # m: beyond this (or V_TOL, or another plan kind) the replay has diverged
 const V_TOL := 0.01            # m/s
 const FAITH_POS := 0.05        # m: the window counts as reproduced while the AI stays within this ...
@@ -82,10 +82,10 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	var pcar := str(setup.get("player_car", ""))
 	var ocar := str(st.kv.get("car", ""))
 	var miss := PackedStringArray()
-	var road_path := "res://tracks/%s/%s_road.json" % [trk, trk]
-	if not FileAccess.file_exists(road_path): miss.append("tracks/%s" % trk)
+	var road_path := GamePaths.road_json(trk)
+	if not FileAccess.file_exists(road_path): miss.append("gamedata/tracks/%s" % trk)
 	for c in [pcar, ocar]:
-		if not FileAccess.file_exists("res://cars/%s.json" % c): miss.append("cars/%s.json" % c)
+		if not FileAccess.file_exists(GamePaths.car_json(c)): miss.append("gamedata/cars/%s.json" % c)
 	if not miss.is_empty():
 		print("replay_log: SKIP (missing %s)" % ", ".join(miss)); return 0
 	# the race
@@ -99,14 +99,14 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	AiDriver.rb_grip_behind = float(kv.get("rb_grip_behind", AiDriver.RB_GRIP_BEHIND))
 	AiDriver.rb_power_behind = float(kv.get("rb_power_behind", AiDriver.RB_POWER_BEHIND))
 	var player := CarModel.new()
-	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % pcar)))
+	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
 	player.set_track(road); player.driver = true
 	player.reset()                                    # the player's grid place, standing: its state at the race start
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
 	o.car_id = ocar; o.strength = float(st.kv.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
 	o.player = player; o.rubber = st.kv.get("rubber", "1") == "1"; o.defend = st.kv.get("defend", "1") == "1"
-	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % ocar)))
+	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.kv.grid))
 	var gs := road.start(CarModel.START_NODE, road.grid_lateral(TrackRoad.GRID_OPPONENT_SLOT, CarModel.START_NODE))

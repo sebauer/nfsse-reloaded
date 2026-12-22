@@ -1,19 +1,19 @@
 extends SceneTree
-# Car material maps (materials/<CAR>.json, car_mesh.gd "Car materials"): for every car in cars/ with an exported
+# Car material maps (data/materials/<CAR>.json, car_mesh.gd "Car materials"): for every car in gamedata/cars/ with an exported
 # model the map must exist and be valid (CarMesh.check_material_map), have an entry with the right size for every
 # body texture of the high-poly model (the only one drawn; the key is the PNG's name, see toolkit/nfsse/car_materials.py), and the
 # built CarMesh must give every body material a class-id texture of its texture's size with ids 0 ... 5; switching
 # "Car materials" off must put the unlit shaders back; set_daylight 0 / 1 must switch the tunnel look fully on / exactly off;
 # set_lights must hand the lit shaders the reflected track lights (LIGHT_GLSL) and 0 lights must switch them off again.
-# Fine class maps (materials/fine/<CAR>.json, CarMesh.FINE_DIR): every texture entry of more than one class has one,
+# Fine class maps (data/materials/fine/<CAR>.json, CarMesh.FINE_DIR): every texture entry of more than one class has one,
 # made from the map as it is (its "src" = the MD5 of the entry's raster; after an edit with tools/material_editor run
-# `python toolkit/nfsse/car_materials.py fine --no-low cars/model/<CAR> materials/<CAR>.json materials/fine/<CAR>.json`),
+# `python toolkit/nfsse/car_materials.py fine --no-low gamedata/cars/model/<CAR> data/materials/<CAR>.json data/materials/fine/<CAR>.json`),
 # with ids 0 ... 5, and the built car uses it (its class texture is the fine map's size, a whole multiple of the picture).
 # Prints the class shares per car (at the class textures' resolution), the textures with a fine map and the map's source.
 #   Godot --headless --path . -s res://verify/car_materials.gd -- --check
 func _initialize() -> void:
 	var ok := true; var n := 0
-	var cars := DirAccess.get_files_at("res://cars")
+	var cars := DirAccess.get_files_at(GamePaths.CARS)
 	for f in cars:
 		if not f.ends_with(".json"): continue
 		var car := f.get_basename()

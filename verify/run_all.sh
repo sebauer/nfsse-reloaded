@@ -4,7 +4,7 @@
 #   (race simulation on: the game's take-over; off, the default: reset to the start past either end), race start
 #   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once),
 #   horizon (every track with a horizon picture sets the sky, picture placed across the horizon line),
-#   car material maps (materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
+#   car material maps (data/materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
 #   chase camera between ticks (no 30 Hz jitter, look back rigid in the car frame),
 #   crash camera (crash: mode 13 and back through 10, view key refused meanwhile; a clean AL1 drive never switches),
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps; the tunnel reverb's wet level),
@@ -49,8 +49,8 @@ GODOT=${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}
 [ -n "$NFSSE_GAME" ] || { echo "error: set NFSSE_GAME to your NFS SE game folder (read only)" >&2; exit 2; }
 export NFSSE_GAME
 PYTHON=${PYTHON:-$HERE/emu/out/venv/bin/python}
-[ -e "$ROOT/cars/DVIPER.json" ] || { echo "cars missing (export the cars first, see README.md)"; exit 2; }
-[ -e "$ROOT/tracks/AL1/AL1_road.json" ] || { echo "tracks/AL1 missing (convert the track first)"; exit 2; }
+[ -e "$ROOT/gamedata/cars/DVIPER.json" ] || { echo "gamedata/cars missing (export the cars first, see README.md)"; exit 2; }
+[ -e "$ROOT/gamedata/tracks/AL1/AL1_road.json" ] || { echo "gamedata/tracks/AL1 missing (convert the track first)"; exit 2; }
 # a fresh checkout has no class cache yet: CarModel / TrackRoad are unknown until the project is imported once
 [ -d "$ROOT/.godot" ] || "$GODOT" --headless --path "$ROOT" --import >/dev/null 2>&1
 fail=0
@@ -73,9 +73,9 @@ run car_materials.gd --check
 run material_editor.gd --check
 run camera_jitter.gd --check
 run crash_camera.gd --check
-[ -e "$ROOT/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
-[ -e "$ROOT/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
-ls "$ROOT"/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
+[ -e "$ROOT/gamedata/tracks/TR1/TR1_road.json" ] && run tunnel_light.gd --track=TR1 --check
+[ -e "$ROOT/gamedata/tracks/AL3/AL3_road.json" ] && [ -e "$ROOT/gamedata/tracks/TR6/TR6_road.json" ] && run tunnel_fade.gd --check
+ls "$ROOT"/gamedata/tracks/*/*_anim.json >/dev/null 2>&1 && run prop_anim.gd --check
 run ai_drive.gd --check
 run ai_start.gd --check
 run ai_line.gd --check
@@ -87,7 +87,7 @@ run ai_spin.gd --check
 run race_setup.gd
 run race_setup.gd --track=AL1
 run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
-[ -e "$ROOT/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
+[ -e "$ROOT/gamedata/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/gamedata/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
 run sound_mixer.gd --vol-ambient=50
 run pause.gd --track=AL1 --opponent=DVIPER --race
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then

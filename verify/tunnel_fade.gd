@@ -35,7 +35,7 @@ func _tunnel(road: TrackRoad) -> Array:
 	return [] if first < 0 else [first, last]
 
 func _wind(track: String, speed: float, fade: float, fade_ticks: int, pad: int) -> bool:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
 	var tn := _tunnel(road)
 	if tn.is_empty():
 		print("ERROR: no tunnel on ", track); return false
@@ -71,7 +71,7 @@ func _wind(track: String, speed: float, fade: float, fade_ticks: int, pad: int) 
 	return jumps_off == 2 and ramp_in == fade_ticks and ramp_out == fade_ticks and max_step_on < 10 and rev_ok
 
 func _tr6_shot(speed: float, fade: float, fade_ticks: int, pad: int) -> bool:
-	var road := TrackRoad.load_json("res://tracks/TR6/TR6_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("TR6"))
 	var tn := _tunnel(road)
 	if tn.is_empty():
 		print("ERROR: no tunnel on TR6"); return false
@@ -107,7 +107,7 @@ func _tr6_shot(speed: float, fade: float, fade_ticks: int, pad: int) -> bool:
 ## which rand() is fed so that the TR6 tunnel one-shot starts (volume 126, centred), else so that it does not.
 func _run(road: TrackRoad, segs: Array, speed: float, smooth: bool, fade: float, shots: Array) -> Array:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.set_track(road)
 	var snd := CarSound.new()
 	root.add_child(snd)

@@ -11,7 +11,7 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.auto_shift = cfg.auto; car.mode_m = cfg.rally
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.steer_input = false; car.ramp_pedals = false
 	if int(cfg.rpm0) > 0: car.rpm = int(cfg.rpm0)
 	var out := ""

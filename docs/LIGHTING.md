@@ -32,12 +32,12 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
    ▼  apply():           env ambient (energy, LS.ambient_color), sun (energy, LS.sun_color), mirror env
                          ambient, car coat glint (car_sun)
  track surfaces  TrackMaterial: TRACK_SHADER (Burley diffuse, roughness 1, no specular; headlights: own term, 1.8)
-   │  + TRACK_EMISSION on the textures listed in lights/emissive_<T>.json × "Light glow"
+   │  + TRACK_EMISSION on the textures listed in data/lights/emissive_<T>.json × "Light glow"
    │  roadside props (StandardMaterial3D): emission texture for the "sprites" of emissive_<T>.json
    │                   (animated: one per frame; static bitmaps and 3D models: one per material)
    ▼
  pool lights     track_lights.gd: POOL_SIZE OmniLight3D at the lamps of
-   │             lights/{tunnels,street,fire,edge,signs,towers,foundry}_<T>.json
+   │             data/lights/{tunnels,street,fire,edge,signs,towers,foundry}_<T>.json
    │  energy = class energy × "Light strength" × outside/tunnel gain × file gain × pool fade × distance fade
    │           × flicker × animation frame gain;  colour = group rgb or the frame's (frame_rgb)
    │           off with "Track lights" / --nolights
@@ -240,7 +240,7 @@ a face gets at most about 10 × the sun of a level face, so a 2 ... 6° sun (who
 no longer burns sun-facing walls white; every sun above about 20° is unchanged. Since
 2026-12-16 the road strips themselves (not shoulders, walls, terrain) get the road variant with a weak gloss and a
 roughness tag for the road reflections, section 1.11.8; every other surface is unchanged. Textures listed in
-`lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`):
+`data/lights/emissive_<T>.json` get the emissive variant (`TRACK_EMISSION`):
 
     mask     = smoothstep(threshold.lo, threshold.hi, sRGB luminance of the texel) × (inside uv box ? 1 : 0)
     EMISSION = texel colour × tint × mask × strength × "Light glow"
@@ -295,7 +295,7 @@ on in TR3, TR4, TR7 and every T variant, off on the day scenes CL1, CY1-3, TR2 (
     E = class.energy
       × TrackLights.strength                              ("Light strength", --lightstrength)
       × lerp(class.outside or OUTSIDE_GAIN, 1, tunnel)     (camera's tunnel amount 0 ... 1)
-      × file gain                                         ("gain" of the lights/<kind>_<T>.json, default 1.0)
+      × file gain                                         ("gain" of the data/lights/<kind>_<T>.json, default 1.0)
       × pool fade weight                                  (0 ... 1 over FADE_TIME)
       × (1 - smoothstep(fade_near(), fade_far(), distance camera -> light))   (FADE_NEAR / FADE_FAR × "Light distance")
       × flicker (fire: 1 - flicker × (0.5 + 0.25 sin t + 0.25 sin(2.37 t + 1.3)), t = clock × flicker_hz × 2π + phase)
@@ -840,7 +840,7 @@ gaps (a clearing, a higher sun), maybe a finer froxel grid (project setting).
 
 The game has up to three more texture sets per track (toolkit docs/FORMATS.md "Track texture families"): `T01`, the
 evening / weather variant of the track menu, `R01`, the rally cheat's (road without lines), `M01`, the mirror cheat's
-(not supported: TODO.md). `build_assets.py` (step `variants`) exports T and R into `tracks/<T>/var/<V>/` (textures by
+(not supported: TODO.md). `build_assets.py` (step `variants`) exports T and R into `gamedata/tracks/<T>/var/<V>/` (textures by
 glb material name + `map.json`, horizon, animated-prop frames); the game panel's "Variant" selector beside the track
 selector (or `--variant=T|R`) reloads the track with them (main.gd `_apply_variant`, before `_fix_alpha_materials` /
 `TrackMaterial.apply_to`, so alpha scissor, emissive masks and far-glow peaks follow the variant's textures). What changes
@@ -940,7 +940,7 @@ shadows by distance (`shadow_lod`, performance): on only while the opponent's la
 light, unshadowed. So the player's car does shadow the beams of an opponent behind it. Godot culls the spots (and
 their shadow maps) outside the view anyway.
 
-**Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `lights/cars.json`
+**Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `data/lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
 the own body never stands in its beams; aimed straight ahead (level with the body). Colour `HEAD_COLOR` warm white,
 `spot_range` = "Headlight range" (65 m), `spot_angle` `HEAD_ANGLE` 40° (flat `HEAD_ANGLE_ATT` 4: the shape comes from
@@ -1117,7 +1117,7 @@ scattering of the spots (`HEAD_VOL_FOG` 0.15, TR3 only) is unchanged and adds to
 
 **Third brake lights** (2026-12-06): the export has one palette index (254) for every brake texel, and in the game
 all of them light only when braking. Reloaded's tail lights would light the whole mask, so the high spoiler / rear
-edge lines of DVIPER, ANSX, MRX7 and TSUPRA glowed as tail lights. `lights/cars.json` lists them per car (hand-made,
+edge lines of DVIPER, ANSX, MRX7 and TSUPRA glowed as tail lights. `data/lights/cars.json` lists them per car (hand-made,
 not by position on the model): `"brake_only": [{"texture": "rsid", "rect": [x0, y0, x1, y1], "what": ...}]`.
 `car_mesh.gd` `brake_mask` splits each 254 mask into 8-connected components in texture space; a component whose
 bounding box lies inside a rect goes into the mask's green channel. `LAMP_GLSL`: tail_rgb × (tail_glow × r -
@@ -1135,7 +1135,7 @@ energy = `REAR_TAIL` 0.5 × "Tail light glow" × amount × (1 - brake) + `REAR_B
 (smooth with the brake fade). It is cheap (no shadow), so `setup(mesh, false)` for other cars keeps it and drops the
 headlight spots.
 
-**Lamp positions** (`lights/cars.json`, format `nfsse-car-lights/1`, our own measurements, no EA data): per car `front`
+**Lamp positions** (`data/lights/cars.json`, format `nfsse-car-lights/1`, our own measurements, no EA data): per car `front`
 {pos = left lamp (x > 0) in metres in the car frame (y up, z forward), r = lens radius, cls = the material class the
 lens glows on, rule, how = auto / override} and `tail` {pos, rule tail_mask, how auto}, plus a `note`.
 `verify/car_lights.gd` measures them from the high body model and the material map: auto = the texels of class
@@ -1264,7 +1264,7 @@ without a beam, its lantern panes painted with the sky. `Lighthouse` (built by m
 tower's vertical axis:
 
 - **Lantern position from the model:** `Lighthouse.find_lantern` takes the prop's triangles whose UV covers the centre of
-  the lantern windows' UV box (`window`, the box of lights/emissive_CL3.json: u 0.27 ... 0.68, v 0.09 ... 0.19) and
+  the lantern windows' UV box (`window`, the box of data/lights/emissive_CL3.json: u 0.27 ... 0.68, v 0.09 ... 0.19) and
   interpolates the painted point (height); x / z = the mean of the lantern faces' vertices (the axis). CL3: Reloaded
   (-304.6, -303.0, 6489.4), 38.3 m above the prop's base (prop height 42.6 m), about 28 m above the road at 1300 and
   36 m at 1350.
@@ -1279,7 +1279,7 @@ tower's vertical axis:
   it would add the fog colour; the own exp() keeps the beam visible in the mist and lets it fade with distance.
 - **Flash:** a camera-facing glow (`FLASH_SHADER`, 4 m in front of the lantern, `flash_size` across, depth test on)
   of brightness `flash` × smoothstep(cos `flash_deg`, 1, |beam · direction to the camera|) (horizontal), × the same
-  fog fade; per view, so the mirror sees its own. The faint lantern glow of lights/emissive_CL3.json (0.8) stays as the base.
+  fog fade; per view, so the mirror sees its own. The faint lantern glow of data/lights/emissive_CL3.json (0.8) stays as the base.
 - **Light on the ground:** one SpotLight3D per beam, no shadow, no specular, no volumetric fog energy, `spot_range`,
   `spot_angle`, aimed `spot_tilt` below the beam (the cone's centre meets flat ground about 90 m out); own nodes, the
   pool lights are untouched.
@@ -1661,7 +1661,7 @@ game into the constants or data files.
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
-| Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
+| Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `gamedata/tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
 | "Ambient" slider | `ambient_k`, `AMBIENT_K_MAX`, `add_ambient_control` | 1.0 | 0 ... 1.5 (step 0.05) | ambient × k | before brightness and contrast; also darkens L | panel, `--ambient=<k>` | label |
 | "Brightness" slider | `brightness_k`, `BRIGHTNESS_K_MIN/_MAX`, `add_brightness_control` | 1.0 | 0.3 ... 1.5 | sun and ambient × k (contrast kept) | × `LIGHT_SCENE.brightness` | panel, `--brightness=<k>` | label, `verify/shadow_contrast.gd` |
 | "Shadow contrast" slider | `shadow_contrast`, `add_shadow_contrast_control` | 0.0 | -1 ... 1 | c > 0 darker shadows, c < 0 weaker, L constant | + `LIGHT_SCENE.contrast`, clamped; c > 0 raises sun energy (coat glint grows, up to 1.5) | panel, `--shadowcontrast=<c>` | label, `verify/shadow_contrast.gd` |
@@ -1677,7 +1677,7 @@ game into the constants or data files.
 | Sun angle | `SUN_SOFT_ANGLE_DEG`, `SUN_ANGLE_MAX_DEG` | 0° (was 0.39° until 2026-12-05: PCSS cost, TR7 hall 44 vs 146 FPS) | 0 ... 1° (step 0.01) | softening with caster distance | corrected per frame for a Godot bug (`sun_softness`, called by main.gd `_process` after the camera; `SUN_SOFT_REF_M` 100 m, `_MIN_M` 5, `_MAX_DEG` 20) | panel "Sun angle", `--sunangle=<deg>` | - |
 | Tonemapper | `build` (Classic), post_fx.gd `apply_look` | Look "Modern": AgX, exposure 1.25 (1.11.7); "Classic": linear, exposure 1 | - | Classic: HDR clips at 1; Modern: rolls off above 1; above `GLOW_HDR_THRESHOLD` (× the look's exposure) it also blooms (2.5) | emissive strength > 1 shows as bloom and in the probe; the eye adaptation (2.8) moves the exposure for a moment at long tunnel portals and returns it to the look's base | panel "Look" and its sliders (2.8) | `lookA_*` screenshot pairs |
 
-### 2.2 Emissive painted lights (track_material.gd + lights/emissive_<T>.json)
+### 2.2 Emissive painted lights (track_material.gd + data/lights/emissive_<T>.json)
 
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
@@ -1707,7 +1707,7 @@ Values per track: section 3.3.
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
 | "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
 | Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
-| Kinds | `KINDS` | tunnels, street, fire, edge, signs, towers, foundry | - | which `lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
+| Kinds | `KINDS` | tunnels, street, fire, edge, signs, towers, foundry | - | which `data/lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
 | Street lamps by day / night | `STREET_KIND`, `street_on`, `load_track` | on only where `LIGHT_SCENE` "dark" | - | street_<T>.json loaded only in a dark scene (night tracks, T variants) | the same flag as the headlights' Auto; to light them on a day scene give it "dark" (also turns the headlights on) or change `street_on` | `LIGHT_SCENE` | `verify/track_lights.gd` section 0 |
 | Classes | `CLASSES` l.51-87 | section 3.2 | per field below | per lamp type | - | constant | `verify/track_lights.gd` |
 | class `energy` | `CLASSES` | 0.8 ... 10 | ≥ 0 | light on surfaces | does NOT change the car reflection (radiance uses `E / energy`) | constant | screenshot `--stand` |
@@ -1719,7 +1719,7 @@ Values per track: section 3.3.
 | class `size` | `CLASSES` | 0.3 ... 1.2 m | > 0 | radius of the lamp's reflection sphere | - | constant | `verify/track_lights.gd` (size > 0) |
 | class `radiance` | `CLASSES` | 5 ... 10 | ≥ 0 | brightness of the reflection at full class energy | × colour × `E / energy` | constant | `verify/track_lights.gd` (radiance bound) |
 | class `length` | `CLASSES` (optional) | 0 | ≥ 0 | tube length; carried to `lr_cl.w` but NOT used by the shader yet | - | constant | - |
-| File `gain` | `lights/<kind>_<T>.json` top level | 1.0 if missing | ≥ 0 | × energy of all lamps of the file (the track's lamp gain: day 0.5, night 1.0) | also scales the car reflection | JSON | `verify/track_lights.gd` |
+| File `gain` | `data/lights/<kind>_<T>.json` top level | 1.0 if missing | ≥ 0 | × energy of all lamps of the file (the track's lamp gain: day 0.5, night 1.0) | also scales the car reflection | JSON | `verify/track_lights.gd` |
 | Group `rgb` | JSON group | per group | 0 ... 255 | light and reflection colour | - | JSON | - |
 | Group `anim` | JSON group (fire, signs, foundry) | e.g. delay 16, frame_gain 5 values | - | energy per sprite frame (0 = off in that frame) | must match `<T>_anim.json` | JSON | `verify/track_lights.gd` (anim) |
 | Group `anim.frame_rgb` | JSON group (optional; TR4 Cash Cabaret) | missing = `rgb` | one [r, g, b] per frame | light and reflection colour per frame (`anim_color`) | same clock as `frame_gain` | JSON | `verify/track_lights.gd` (anim: colour per clock, shining lights' colour) |
@@ -1781,7 +1781,7 @@ Values per track: section 3.3.
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
+| Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `data/reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
 | Fog zones | `LIGHT_SCENE.fog_zones` | none (TR3 and TR3 T / R; CL3, CL3 T; AL2, AL22 (`AL2_FOG_ZONES`) and their T (`AL2_T_FOG_ZONES`); CL1 (`CL1_FOG_ZONES`, R inherits) and CL1 T (`CL1_T_FOG_ZONES`)) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
@@ -1846,8 +1846,8 @@ Values per track: section 3.3.
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
-| Third brake lights | `lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
-| Lamp positions | `lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+| Third brake lights | `data/lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
+| Lamp positions | `data/lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
 
 ### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
 
@@ -2022,7 +2022,7 @@ positions) and is not loaded at run time; its `head_*` fields are partly wrong (
 | TR7 | signs_TR7 | chevron ×2 (left / right chevron) | 25 + 25 | 245,237,154 | 1.0 | slot 40, delay 18, frame_gain [1, 0] / [0, 1] |
 | CY1 | signs_CY1 | led_sign | 2 | 195,172,13 | 1.0 | static (slot 7) |
 
-Emissive entries (`lights/emissive_<T>.json`; what each texture is: GRAPHICS.md "Emissive painted lights"):
+Emissive entries (`data/lights/emissive_<T>.json`; what each texture is: GRAPHICS.md "Emissive painted lights"):
 
 | Track | Texture | Threshold | uv box | Strength |
 |---|---|---|---|---|
@@ -2115,7 +2115,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05).
 
 TR3 zone fog (2026-12-10, first guess from screenshots; the start of the mist moved up to the town sign after the
-author's test; road heights from `tracks/TR3/TR3_road.json`, 1024 nodes,
+author's test; road heights from `gamedata/tracks/TR3/TR3_road.json`, 1024 nodes,
 closed, about 6 m per segment):
 
 | Segments | Height (m) | What | Fog |
@@ -2368,7 +2368,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 - **CY2 big tunnel untuned (2026-12-07):** `"tunnel_ambient"` 0.5 and the lamps' gain 2.5 (class `tunnel_wall`) are
   first guesses; at seg 717 the difference to before is modest (darker walls, brighter lamp pools; the road stays
   fairly bright, the car shadows from the lamps are faint). Knobs: `LIGHT_SCENE["CY2"]["tunnel_ambient"]`, `gain` in
-  `lights/tunnels_CY2.json`, the `tunnel_wall` class (shared with TR3 / TR6).
+  `data/lights/tunnels_CY2.json`, the `tunnel_wall` class (shared with TR3 / TR6).
 - **Headlights Auto by node mode:** the tunnel modes and CL3's forest roof (mode 8) switch them; another covered
   stretch (TR7's hall, mode 17) does not, nor would a tunnel run of open-mode nodes. CL3's forest is not checked in
   the game yet (drive CL3 428-635).
@@ -2416,7 +2416,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   outside follow the same factor.
 - **Variants:** T and R are selectable (1.7); M (mirror) is not (TODO.md). The T light (presets, sun per track, haze
   colours) is an untuned starting point; only TR6's lamp colour has a per-variant override, the other lamp colours in
-  `lights/` are the standard textures' (the T textures hardly change the other lamps).
+  `data/lights/` are the standard textures' (the T textures hardly change the other lamps).
 - **Night mode:** none. TR4 is a night track but the sun still casts clear shadows. Workaround today: Shadow contrast
   -1 and a large Sun angle (TODO.md "Night mode per track").
 - **Car lights** (1.8, 2026-12-06, to be checked in the game): every opponent has its own spots, beam shadows only
@@ -2467,14 +2467,14 @@ reflection stays as it is) and / or lower `attenuation` (reaches farther) and ra
 road: if the lamp is high or far to the side, range ≥ distance lamp -> road + some metres). For tunnel classes that
 look too dim outside a tunnel, set `"outside": 1.0` or raise `OUTSIDE_GAIN`.
 
-**Lamps stronger on one track only:** the file's `"gain"` in `lights/<kind>_<T>.json` (scales surfaces AND the car
+**Lamps stronger on one track only:** the file's `"gain"` in `data/lights/<kind>_<T>.json` (scales surfaces AND the car
 reflection). Day tracks use 0.5, night tracks 1.0.
 
 **Lamp reflection on the car brighter / bigger:** class `radiance` (brightness) and `size` (disc radius); softer
 glare: `LIGHT_MIN_ALPHA`; overall: "Lamp reflections" (`LAMP_REFLECT`, the owner's limit: not brighter, 1.4). More lamps reflected: `CarMesh.LIGHT_MAX` (also sizes
 the GLSL arrays).
 
-**Painted lamps glow more / less:** `strength` in `lights/emissive_<T>.json` (mainly visible in the car's
+**Painted lamps glow more / less:** `strength` in `data/lights/emissive_<T>.json` (mainly visible in the car's
 reflection), `threshold` lo down to include more texels; check with `--glowview`. All at once: "Light glow" / `--glow=<k>`.
 
 **Darker shadows, sunlit ground unchanged:** "Shadow contrast" > 0 (`--shadowcontrast=0.5`); per track: `"contrast"` in
@@ -2502,12 +2502,12 @@ tunnels count: `TUNNEL_SHORT_M` / `TUNNEL_LONG_M`.
 **Lamps visibly light up in the distance (low ambient):** "Light distance" up (`--lightdistance=1.4` or `=210`);
 bake it into `FADE_NEAR` / `FADE_FAR` and re-measure the pool peaks (section 3.4) with `verify/track_lights.gd`.
 
-**Add a new light source:** a group in an existing kind's file (or a new `lights/<kind>_<T>.json` plus the kind in
+**Add a new light source:** a group in an existing kind's file (or a new `data/lights/<kind>_<T>.json` plus the kind in
 `KINDS`), a class in `CLASSES` with all fields including `size` and `radiance` (else the reflection is 0), measured
 positions (GRAPHICS.md describes how each kind was measured), a check in `verify/track_lights.gd`, a row in sections
 3.2 / 3.3 here. Blinking / running / colour-cycling sprites: an `"anim"` with `frame_gain` (0 = off) and optionally
 `frame_rgb`; a running light = one group per spot position, each on in its frame (TR4 neon strips). Make the sprite
-glow too: a `"sprites"` entry in `lights/emissive_<T>.json` (`"descr"` for an animated description, `"material"` = the
+glow too: a `"sprites"` entry in `data/lights/emissive_<T>.json` (`"descr"` for an animated description, `"material"` = the
 glb material name for a static bitmap or a 3D model's texture; preview the mask on the exported texture first).
 
 **Softer / harder sun shadows:** "Soft shadows", softness and "Sun angle" sliders (`--softness`, `--sunangle`,
@@ -2530,7 +2530,7 @@ to the picture's colour where the scenery meets it (the sampled colours are in s
 `HAZE_SAMPLE_ABOVE` / `_BELOW`. Misty TR3: haze plus "Brightness" < 1 and "Shadow contrast" < 0.
 Fog that changes along the track (a misty valley, a clear summit): `"fog_zones"` in the track's `LIGHT_SCENE` entry
 (section 1.6 "Zone fog"): find the segments with the debug text (F3, "Segment n/count") or the road heights in
-`tracks/<T>/<T>_road.json`, give each zone a `haze` and a `fade` long enough not to notice (30 ... 40 segments), run
+`gamedata/tracks/<T>/<T>_road.json`, give each zone a `haze` and a `fade` long enough not to notice (30 ... 40 segments), run
 `verify/fog_zones.gd`, screenshot inside each zone and on a fade.
 
 **Headlights brighter / farther / softer:** "Headlight strength" / "Headlight range" (`--headlightstrength=1.5`,
@@ -2539,7 +2539,7 @@ barriers by `HEAD_CAP`); a longer bright stretch: `FAR` / `FAR_K`; wider: `SPREA
 / `SPREAD_WIDE`; a softer cut-off: `CUT_SOFT_DEG`. Headlights on a track by day: `"dark": true` in its `LIGHT_SCENE`
 entry (or "Headlights" On). Tail / brake lights: "Tail light glow" / "Brake light glow" (`--tailglow`, `--brakeglow`),
 bake `TAIL_GLOW` / `BRAKE_GLOW` (keep tail between 1.3 and the brake value) and `REAR_TAIL` / `REAR_BRAKE`. A car's lamp
-in the wrong place: a hand rule in its `front.rule` in `lights/cars.json` (class, texture, rect or uv, 1.8), then
+in the wrong place: a hand rule in its `front.rule` in `data/lights/cars.json` (class, texture, rect or uv, 1.8), then
 `verify/car_lights.gd -- --write`. Auto switching too eagerly / too late in
 tunnels: "Headlights on delay" / "Headlights off delay" (`--headlightondelay=1.0`, `--headlightoffdelay=2.0`, 0 ... 3 s);
 bake it: `HEAD_AUTO_ON_S` / `HEAD_AUTO_OFF_S`.

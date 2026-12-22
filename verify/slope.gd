@@ -3,8 +3,8 @@ extends SceneTree
 func _init() -> void:
 	var car := CarModel.new()
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	car.set_track(road)
 	var lo := 0.0; var ls := 0; var hi := 0.0; var hs := 0
 	for seg in range(0, road.count - 1, 4):

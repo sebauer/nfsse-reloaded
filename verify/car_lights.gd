@@ -1,8 +1,8 @@
 extends SceneTree
-# Car lights (car_lights.gd, lights/cars.json, scene_light.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
+# Car lights (car_lights.gd, data/lights/cars.json, scene_light.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
 #   Godot --headless --path . -s res://verify/car_lights.gd [-- --track=TR4]
-#   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures lights/cars.json, see below)
-#     1. Lamps: for every car of cars/ with an exported model, lights/cars.json has an entry and it is our measurement
+#   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures data/lights/cars.json, see below)
+#     1. Lamps: for every car of gamedata/cars/ with an exported model, data/lights/cars.json has an entry and it is our measurement
 #        (measure(): the left / right centroids of the front lens texels and of the tail mask texels (palette index
 #        254) of the high model, sampled over its triangles; front lens = the entry's rule: class "light" (auto) or
 #        another class, both within FRONT_ZONE m of the body's front end, optionally only the texels of one "texture"
@@ -10,7 +10,7 @@ extends SceneTree
 #        of a texture (the lamp painted there, front-most hit on the left)): stored position = measured within 1 cm, the right lamp the left
 #        one mirrored within SYM m; front lamps in the front quarter of the body, tail lamps in the rear quarter, both
 #        inside the body's width and height, the two lamps at least 0.4 m apart.
-#     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
+#     2. When: every T variant (gamedata/tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
 #        not; LIGHT_SCENE "head" (headlight factor) 0.5 on every T variant, 1 on every standard track (TR3, TR4, TR7
 #        included); CarLights.target: On 1, Off 0, Auto 1 when dark, else Auto's tunnel switch (CarLights.auto_step,
 #        checked by verify/head_auto.gd).
@@ -26,14 +26,14 @@ extends SceneTree
 #     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
 #        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
 #        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
-#     3b. Third brake lights (lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
+#     3b. Third brake lights (data/lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
 #        texels (tail mask green, inside the 254 mask), the others none; lights on without brake: those texels dark
 #        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
 #     3c. Glare and fog cones (DVIPER): one glare quad and one fog cone per head lamp (at the lamp, mirrored; layer
 #        CarLights.GLARE_LAYER, no shadows); lights off: none shown; lights on: both (haze 0.004); "Headlight glare" 0:
 #        no glare and no lens glow; "Beam in fog" 0 or haze 0: no cone (the glare stays); the cone grows with the haze
 #        density (0.0006 < 0.0025 < 0.010); the lens glow does not change with "Headlight strength".
-#     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
+#     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes data/lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
 const SYM := 0.03             # m: left and right lamp measured separately, mirrored
@@ -75,7 +75,7 @@ func _finish() -> void:
 ## The cars with an exported model.
 func _cars() -> Array[String]:
 	var out: Array[String] = []
-	for fn in DirAccess.get_files_at("res://cars"):
+	for fn in DirAccess.get_files_at(GamePaths.CARS):
 		if fn.ends_with(".json") and not CarMesh._load_json(fn.get_basename()).is_empty(): out.append(fn.get_basename())
 	return out
 
@@ -209,10 +209,10 @@ func _one_line(v: Variant) -> String:
 
 func _check_lamps() -> void:
 	var cars := CarLights.data()
-	_expect(not cars.is_empty(), "lights/cars.json missing or empty")
+	_expect(not cars.is_empty(), "data/lights/cars.json missing or empty")
 	for car in _cars():
 		var e: Dictionary = cars.get(car, {})
-		_expect(not e.is_empty(), "%s: no entry in lights/cars.json" % car)
+		_expect(not e.is_empty(), "%s: no entry in data/lights/cars.json" % car)
 		if e.is_empty(): continue
 		var fr: Dictionary = e.get("front", {}); var tl: Dictionary = e.get("tail", {})
 		var m := measure(car, fr.get("rule", {}))
@@ -285,14 +285,14 @@ func _write() -> void:
 ## --- 2. when ---------------------------------------------------------------------------------------------------
 
 func _check_when() -> void:
-	for t in DirAccess.get_directories_at("res://tracks"):
+	for t in DirAccess.get_directories_at(GamePaths.TRACKS):
 		var std_dark: bool = SceneLight.light_scene(t, "").get("dark", false)
 		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
 		_expect(float(SceneLight.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "T")):
 			_expect(SceneLight.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
 			_expect(float(SceneLight.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "R")):
 			_expect(SceneLight.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
 	var m0 := CarLights.mode
 	CarLights.mode = CarLights.ON; _expect(CarLights.target(false, 0.0) == 1.0, "On: target not 1")
@@ -311,7 +311,7 @@ func _emis(m: ShaderMaterial, which: String) -> float:
 
 ## --- 3b. third brake lights -------------------------------------------------------------------------------------
 
-## The cars with "brake_only" in lights/cars.json (DVIPER, ANSX, MRX7, TSUPRA): the tail mask has brake-only texels
+## The cars with "brake_only" in data/lights/cars.json (DVIPER, ANSX, MRX7, TSUPRA): the tail mask has brake-only texels
 ## (green), each a whole 254 component inside a listed rect, the others none; with the tail lights on and no brake
 ## they get no glow (tail_glow - tail_only = 0), braking they glow like the rest (tail_only 0).
 func _check_brake_only() -> void:

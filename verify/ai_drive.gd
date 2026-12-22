@@ -54,12 +54,12 @@ func _init() -> void:
 		if a.begins_with("--car="): car_id = a.substr(6).to_upper()
 		if a.begins_with("--strength="): strength = float(a.substr(11))
 		if a.begins_with("--laps="): laps = int(a.substr(7))
-	if not FileAccess.file_exists("res://cars/%s.json" % car_id):
-		print("SKIP ai_drive (missing cars/%s.json)" % car_id)
-		if args.has("--check"): print("ai_drive: FAIL (missing cars/%s.json)" % car_id)
+	if not FileAccess.file_exists(GamePaths.car_json(car_id)):
+		print("SKIP ai_drive (missing gamedata/cars/%s.json)" % car_id)
+		if args.has("--check"): print("ai_drive: FAIL (missing gamedata/cars/%s.json)" % car_id)
 		quit(1)
 		return
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(car_id)))
 	behind = args.has("--behind")
 	if behind: AiDriver.rb_reset()
 	if args.has("--all"):
@@ -87,17 +87,17 @@ func _init() -> void:
 ## --all: every track x every car, totals.
 func _all(strength: float, args: PackedStringArray) -> void:
 	var tracks: Array[String] = []
-	for d in DirAccess.get_directories_at("res://tracks"):
-		if d != "AL22" and FileAccess.file_exists("res://tracks/%s/%s_road.json" % [d, d]): tracks.append(d)
+	for d in DirAccess.get_directories_at(GamePaths.TRACKS):
+		if d != "AL22" and FileAccess.file_exists(GamePaths.road_json(d)): tracks.append(d)
 	var cars: Array[String] = []
-	for f in DirAccess.get_files_at("res://cars"):
+	for f in DirAccess.get_files_at(GamePaths.CARS):
 		if f.ends_with(".json") and f != "TRAFFC.json": cars.append(f.get_basename())
 	for a in args:
 		if a.begins_with("--cars="): cars.assign(a.substr(7).to_upper().split(","))
 	var ok := true
 	_tot = {"t": 0.0, "walls": 0, "sh": 0, "rec": 0, "flips_max": 0, "flips": 0, "ref_max": 0.0, "ref_at": "", "runs": 0, "failed": [], "runin": []}
 	for car_id in cars:
-		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(car_id)))
 		for track in tracks:
 			var good := _run(track, pbs, strength, 1, false)
 			if not good: _tot.failed.append("%s %s" % [track, car_id])
@@ -115,19 +115,19 @@ var _tot := {}                     # --all: totals over the runs
 
 ## A track / car a check needs: null / false with a SKIP line when it is not exported (the caller fails).
 func _need_road(track: String, what: String) -> TrackRoad:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
-	if road == null: print("SKIP %s (missing tracks/%s/%s_road.json)" % [what, track, track])
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
+	if road == null: print("SKIP %s (missing gamedata/tracks/%s/%s_road.json)" % [what, track, track])
 	return road
 
 func _need_car(car_id: String, what: String) -> bool:
-	if FileAccess.file_exists("res://cars/%s.json" % car_id): return true
-	print("SKIP %s (missing cars/%s.json)" % [what, car_id])
+	if FileAccess.file_exists(GamePaths.car_json(car_id)): return true
+	print("SKIP %s (missing gamedata/cars/%s.json)" % [what, car_id])
 	return false
 
 func _crest() -> bool:
 	var road := _need_road("AL1", "crest AL1 CZR1")
 	if road == null or not _need_car("CZR1", "crest AL1 CZR1"): return false
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("CZR1")))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
@@ -148,7 +148,7 @@ func _crest() -> bool:
 func _crest_corner(strength: float) -> bool:
 	var road := _need_road("AL1", "crest corner AL1 CZR1")
 	if road == null or not _need_car("CZR1", "crest corner AL1 CZR1"): return false
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/CZR1.json"))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("CZR1")))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
 	var ai := AiDriver.new()
@@ -174,7 +174,7 @@ func _crest_apex(strength: float) -> bool:
 		if not _need_car(cid, "crest apex AL2 %s" % cid):
 			ok = false
 			continue
-		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cid))
+		var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cid)))
 		var car := CarModel.new()
 		car.load_pbs(pbs); car.set_track(road); Opponent.grid(car, road, 0.5)
 		var ai := AiDriver.new()
@@ -194,9 +194,9 @@ func _crest_apex(strength: float) -> bool:
 	return ok
 
 func _run(track: String, pbs: Dictionary, strength: float, laps: int, trace: bool) -> bool:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
 	if road == null:
-		print("SKIP %s %s (missing tracks/%s/%s_road.json)" % [track, pbs.get("_name", "?"), track, track])
+		print("SKIP %s %s (missing gamedata/tracks/%s/%s_road.json)" % [track, pbs.get("_name", "?"), track, track])
 		return false
 	var car := CarModel.new()
 	car.load_pbs(pbs)

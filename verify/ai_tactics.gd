@@ -116,15 +116,15 @@ func _init() -> void:
 		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
 		if a.begins_with("--settle="): settle = int(a.substr(9))
-	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
+	pbs = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
 	var ok := true
 	for trk: String in ["CY1", "AL1", "AL2"]:
-		if not FileAccess.file_exists("res://tracks/%s/%s_road.json" % [trk, trk]): print("ai_tactics: SKIP %s (missing)" % trk); continue
-		road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+		if not FileAccess.file_exists(GamePaths.road_json(trk)): print("ai_tactics: SKIP %s (missing)" % trk); continue
+		road = TrackRoad.load_json(GamePaths.road_json(trk))
 		if only in ["", "pass"]:
 			for n: int in [40, 300]:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only in ["", "outcome"]: _outcome_all()
 	if only == "outcome1": _outcome(OUTCOME[0], 5.0)
 	if only == "pit":
@@ -167,7 +167,7 @@ func _init() -> void:
 	if only in ["real", "real-s"]: _real("s", "AL1")
 	if only in ["real", "real-pass"]:
 		for n: int in [40, 300]: _real("pass%d" % n, "AL2")
-		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+		road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only == "slow":
 		# [what, AI from node, its speed, cars: [m ahead (centres), m right of the racing line, speed (0: standing, brake held)]]
 		_slow("AL1 220 at 45 m/s, a car at 20 m/s on the AI's line", 220, 45.0, [[150.0, 0.0, 20.0]])
@@ -181,10 +181,10 @@ func _init() -> void:
 		# its own pace; and the same car where the road shows it from afar. [track, the car's node, what]
 		for c: Array in [["AL1", 357, "behind a crest on a straight (a standing car there is in sight from 48 m)"], ["AL1", 1588, "behind a crest on a straight (48 m)"],
 				["AL2", 688, "behind a crest on a straight (54 m)"], ["AL1", 405, "on an open rise (in sight from more than 300 m)"]]:
-			road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [c[0], c[0]])
+			road = TrackRoad.load_json(GamePaths.road_json(c[0]))
 			for vc: float in [0.0, 15.0]:
 				_slow("%s, %s car at node %d %s" % [c[0], "a standing" if vc == 0.0 else "a 15 m/s", c[1], c[2]], int(c[1]) - 50, 0.0, [[300.0, 0.0, vc]])
-		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+		road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
@@ -473,7 +473,7 @@ func _lean_real(into: float) -> void:
 ## to 6 m/s below the speed at full throttle, its acceleration over the 0.4 s around the speed.
 func _accel_model() -> void:
 	for name: String in ["F512TR", "LDIABL", "CZR1"]:
-		var p: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % name))
+		var p: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(name)))
 		p["_name"] = name
 		var cal := AiDriver.calibrate(p)
 		var vt := float(cal.vtop)
@@ -733,7 +733,7 @@ const REAL_STARTS := [[0.0, 0.0, 0.0], [7.0, 0.0, 0.0], [-7.0, 0.0, 0.0], [0.0, 
 ## in when the AI comes; s: a slower car on the inside line of a corner; pass40 / pass300: a car at 92 % pace on the
 ## line, AL2), each from REAL_STARTS. Median and worst.
 func _real(kind: String, trk: String, kdt := 0.6) -> void:
-	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+	road = TrackRoad.load_json(GamePaths.road_json(trk))
 	var rows: Array = []
 	var vs := {}
 	var side_at := [0, 0, 0, 0]; var side_capped := 0

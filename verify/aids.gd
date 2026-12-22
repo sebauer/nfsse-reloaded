@@ -17,7 +17,7 @@ func _init() -> void:
 	car.mode_m = cfg.get("rally", false)
 	car.abs_option = cfg.get("abs", false)
 	car.tc_option = cfg.get("tc", false)
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cfg.car)))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cfg.car))))
 	car.steer_input = true; car.steer_analog = false
 	car.exe_analog_pedals = true    # TEST ONLY: analog brake values take the game's analog axis 0x48a80 as in the EXE
 	var out := ""

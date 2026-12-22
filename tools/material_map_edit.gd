@@ -1,5 +1,5 @@
 ## The data side of the material map editor (tools/material_editor.gd): one car's material map
-## (materials/<CAR>.json, toolkit/docs/FORMATS.md "Car material maps") as one class id per texel per body texture,
+## (data/materials/<CAR>.json, toolkit/docs/FORMATS.md "Car material maps") as one class id per texel per body texture,
 ## exactly as CarMesh.class_image rasterises it, and the save that bakes edited textures back into the JSON.
 ## Save: every texture whose ids differ from the last saved state is written as one full-resolution `grid` at the
 ## texture's size (no `regions`; `default` = its most frequent class; a texture of one class only keeps just
@@ -14,7 +14,7 @@ const LETTERS := "pgtcrl"                # CarMesh.class_image's grid letters, M
 const SOURCE_TAG := " + editor"
 
 var car := ""
-var path := ""                           # res://materials/<CAR>.json
+var path := ""                           # res://data/materials/<CAR>.json
 var text := ""                           # the file's text as last loaded / saved ("" = no map yet)
 var js := {}                             # its parsed content ({} = no map)
 var keys: Array[String] = []             # the editable textures: the map's keys, then the model's body textures
@@ -24,7 +24,7 @@ var ids := {}                            # key -> PackedByteArray, w × h class 
 var saved := {}                          # key -> PackedByteArray, the ids as last loaded / saved
 var backed_up := false                   # the .bak copy has been made in this session
 
-## The cars with an exported model (cars/model/<CAR>/<CAR>.json with a high-poly model), sorted.
+## The cars with an exported model (gamedata/cars/model/<CAR>/<CAR>.json with a high-poly model), sorted.
 static func list_cars() -> PackedStringArray:
 	var out := PackedStringArray()
 	for d in DirAccess.get_directories_at(CarMesh.MODEL_DIR):
@@ -196,7 +196,7 @@ func save(to := "") -> String:
 		text = out; js = JSON.parse_string(out)
 		for k in keys: saved[k] = (ids[k] as PackedByteArray).duplicate()
 		# the fine class maps (CarMesh.FINE_DIR) of the edited textures no longer match: they fall back to this raster
-		print("%s saved; make its fine class map again: python toolkit/nfsse/car_materials.py fine --no-low cars/model/%s %s %s/%s.json"
+		print("%s saved; make its fine class map again: python toolkit/nfsse/car_materials.py fine --no-low gamedata/cars/model/%s %s %s/%s.json"
 				% [path, car, path.trim_prefix("res://"), CarMesh.FINE_DIR.trim_prefix("res://"), car])
 	return ""
 

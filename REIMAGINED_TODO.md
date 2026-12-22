@@ -6,7 +6,7 @@ rules: [docs/REIMAGINED.md](docs/REIMAGINED.md) (the playbook). General Reloaded
 ## General
 
 - [x] Rename "modern" → "reimagined" everywhere: `--reimagined` (`--modern` kept as a deprecated alias), panel entry,
-  `reimagined_*.gd`, `reimagined/` tables, `assets/reimagined/`, verify scripts, docs/GRAPHICS.md section, README
+  `reimagined_*.gd`, `data/reimagined/` tables, `assets/reimagined/`, verify scripts, docs/GRAPHICS.md section, README
   bullet (decided 2026-12-18, done 2026-12-21).
 - [ ] Car paint: the owner re-tunes coat, sky in coat, coat limit and flakes in game after the merge with main (his
   earlier main tuning was discarded because it compensated the double reflections).
