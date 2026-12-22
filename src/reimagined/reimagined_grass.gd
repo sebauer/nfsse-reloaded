@@ -3,7 +3,7 @@
 ## vertex shader.
 ##
 ## The blade shader is adapted from GodotGrass by Ethan Truong (2Retr0), https://github.com/2Retr0/GodotGrass, MIT
-## licence (reimagined/LICENSE-GodotGrass.txt): its blade shaping (per-blade hashes, clump noise for height, turn and
+## licence (data/reimagined/LICENSE-GodotGrass.txt): its blade shaping (per-blade hashes, clump noise for height, turn and
 ## bend), its wind (two scrolling noise fields: direction and strength, so gusts travel across the field as waves,
 ## with the turbulence running up the blade) and its view-space thickening of blades seen edge-on. Ours: the
 ## placement on the track's terrain, the level of detail and the lighting.
@@ -27,7 +27,7 @@
 ## ground: no edge. A blade is never narrower than MIN_PX pixels at its root: thinner ones flicker under FSR 2
 ## (docs/GRAPHICS.md "Flicker of a still picture").
 ##
-## Where: as the terrain's table says (reimagined/<T>.json "materials"): class "grass", and the grass part of a
+## Where: as the terrain's table says (data/reimagined/<T>.json "materials"): class "grass", and the grass part of a
 ## two-layer material ("b": "grass": where the game texture's mask says grass, as the terrain shader blends it).
 ## Never on asphalt, gravel, rock, sand or the sea, never inside the road's verges (+ ROAD_CLEAR), not on faces
 ## steeper than MIN_UP, up to REACH from the centre line.
@@ -62,7 +62,7 @@ const JOBS := 2                  # chunks planted at a time in worker threads
 const PER_FRAME := 3             # cells of a finished chunk made per frame
 
 const SHADER := """
-// Grass blades. Adapted from GodotGrass (c) 2024 Ethan Truong, MIT licence (reimagined/LICENSE-GodotGrass.txt),
+// Grass blades. Adapted from GodotGrass (c) 2024 Ethan Truong, MIT licence (data/reimagined/LICENSE-GodotGrass.txt),
 // https://github.com/2Retr0/GodotGrass assets/shaders/spatial/grass.gdshader: see reimagined_grass.gd.
 shader_type spatial;
 render_mode cull_disabled, world_vertex_coords;
@@ -179,7 +179,7 @@ void fragment() {
 """
 
 ## The ground's colour factors the blades share with the Reimagined terrain: the look variant's tint of the class
-## "grass" and the class' macro colour (reimagined/sets.json "macro"; ReimaginedMaterial.MACRO_CODE).
+## "grass" and the class' macro colour (data/reimagined/sets.json "macro"; ReimaginedMaterial.MACRO_CODE).
 func _set_ground(reimagined: ReimaginedMaterial) -> void:
 	_mat.set_shader_parameter("ground_mul", reimagined.class_mul("grass"))
 	var gv: Dictionary = reimagined.look_now.get("grass", {})     # the look variant's blade colours (SHADER fresh_k, dry_k, blade_back)

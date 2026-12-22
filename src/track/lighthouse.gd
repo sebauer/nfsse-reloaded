@@ -5,7 +5,7 @@ extends Node3D
 ## Two beams back to back turn about the tower's vertical axis: a visible additive cone each (BEAM_SHADER), a weak
 ## SpotLight3D each that sweeps the ground, and a flash at the lantern while a beam faces the viewing camera
 ## (FLASH_SHADER, per view: the mirror sees its own flash). The lantern's place comes from the prop model: the point
-## the texture's lantern windows (LIGHT_SCENE "window", the UV box of lights/emissive_<T>.json) are painted on.
+## the texture's lantern windows (LIGHT_SCENE "window", the UV box of data/lights/emissive_<T>.json) are painted on.
 ## docs/LIGHTING.md 1.10 "Lighthouse beam".
 
 ## LIGHT_SCENE "lighthouse" keys and defaults: period s per turn, color (linear), length m, radius m at the far end,

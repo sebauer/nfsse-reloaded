@@ -191,7 +191,7 @@ func _crest() -> void:
 func _shoulder(track: String, want: int) -> void:
 	print("%s shoulder:" % track)
 	var road := TrackRoad.load_json(GamePaths.road_json(track))
-	if road == null: _expect(false, "tracks/%s exported" % track); return
+	if road == null: _expect(false, "gamedata/tracks/%s exported" % track); return
 	var m := _marks(road)
 	var start := 300.0; var seg_len := (road.pos[301] - road.pos[300]).length()
 	var off := 0
@@ -248,7 +248,7 @@ static func off_look(m: SkidMarks, seg0: int) -> int:
 func _per_wheel(track: String, want: int, mode: String) -> void:
 	print("%s per wheel, centre %s:" % [track, mode])
 	var road := TrackRoad.load_json(GamePaths.road_json(track))
-	if road == null: _expect(false, "tracks/%s exported" % track); return
+	if road == null: _expect(false, "gamedata/tracks/%s exported" % track); return
 	var m := _marks(road)
 	var f := 300.0; var seg_len := (road.pos[301] - road.pos[300]).length()
 	var placed := 0; var game := 0; var edges := PackedFloat32Array(); var verges := PackedFloat32Array()
@@ -332,7 +332,7 @@ func _transition(track: String, from: int, to: int) -> void:
 	var names := ["asphalt", "dirt", "snow"]
 	print("%s transition %s -> %s:" % [track, names[from], names[to]])
 	var road := TrackRoad.load_json(GamePaths.road_json(track))
-	if road == null: _expect(false, "tracks/%s exported" % track); return
+	if road == null: _expect(false, "gamedata/tracks/%s exported" % track); return
 	var m := _marks(road)
 	var seg_len := (road.pos[301] - road.pos[300]).length()
 	var on_road := 3.0; var off: float = road.verge_r[300] + 2.5
@@ -449,7 +449,7 @@ func _oscillate() -> void:
 func _terrain(track: String, s0: int, s1: int, side: float, centres: Array, want: int) -> void:
 	print("%s terrain, segments %d ... %d %s:" % [track, s0, s1, "right" if side > 0.0 else "left"])
 	var road := TrackRoad.load_json(GamePaths.road_json(track))
-	if road == null: _expect(false, "tracks/%s exported" % track); return
+	if road == null: _expect(false, "gamedata/tracks/%s exported" % track); return
 	var m := _marks(road)
 	var seg_len := (road.pos[s0 + 1] - road.pos[s0]).length()
 	var frames := floori((s1 - s0) * seg_len / 0.8)
@@ -614,7 +614,7 @@ func _rolling(track: String, want: int) -> void:
 	var names := ["asphalt", "dirt", "snow"]
 	print("%s rolling tracks (%s):" % [track, names[want]])
 	var road := TrackRoad.load_json(GamePaths.road_json(track))
-	if road == null: _expect(false, "tracks/%s exported" % track); return
+	if road == null: _expect(false, "gamedata/tracks/%s exported" % track); return
 	var m := _marks(road)
 	var seg_len := (road.pos[301] - road.pos[300]).length()
 	var out: float = road.verge_r[300] + 2.5

@@ -1,7 +1,7 @@
 ## Reimagined, scattered plants and rocks on the slopes (Reloaded only, EXPERIMENTAL, follows
 ## ReimaginedMaterial.enabled: --reimagined; docs/GRAPHICS.md "Reimagined"): single bushes and rocks standing on the terrain
-## away from the road, so that a slope is not a flat picture. Table "scatter" of reimagined/<T>.json: per kind
-##   {"models": [names of reimagined/sets.json "models"], "per_m2": density, "size": [from, to] (m: a bush's height, a
+## away from the road, so that a slope is not a flat picture. Table "scatter" of data/reimagined/<T>.json: per kind
+##   {"models": [names of data/reimagined/sets.json "models"], "per_m2": density, "size": [from, to] (m: a bush's height, a
 ##    rock's width), "on": [material classes it may stand on: "grass", "rock"], "min_up": how level the ground must be, "size_by": "height" | "width" (default: "width" for the kind "rock")}.
 ## Where: on the terrain triangles of materials the track's table gives one of those classes ("grass": class grass,
 ## or another ground with a grass layer; "rock": rock with a grass layer: the bare cliffs and the bare sand of the

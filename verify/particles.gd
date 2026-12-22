@@ -109,7 +109,7 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 	fx.end(key)
 	return sums
 
-## A logged grain's flight (fx/grain_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
+## A logged grain's flight (assets/fx/grain_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
 ## plane; at the landing point the terrain lookup: [found, |plane - terrain| m, |base plane - terrain| m].
 func _grain_land(e: Dictionary, surf: TrackSurfaces) -> Array:
 	var p: Vector3 = e.p

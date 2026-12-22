@@ -1,6 +1,6 @@
 extends SceneTree
 # Animated roadside props (main.gd _collect_prop_anim, the game's rule 0x595f6: slot = texture + (clock / delay) %
-# frames, 60 Hz race clock; verify/emu/prop_anim.py checks the EXE side). For every track in tracks/ with a glb and
+# frames, 60 Hz race clock; verify/emu/prop_anim.py checks the EXE side). For every track in gamedata/tracks/ with a glb and
 # <T>_anim.json (toolkit/nfsse/fam.py anim) it loads the track in main.gd and lists the animated descriptions; checks:
 # every placed animated description is animated (all frames loaded, the frame size = the glb texture's, frame 0 =
 # the glb's texture within MAX_DIFF per channel), every prop plane and its sun_shadow copy carry the description's
@@ -82,7 +82,7 @@ func _process(_d: float) -> bool:
 	print("prop_anim: %s" % ("PASS" if ok and glow_ok else "FAIL"))
 	return true
 
-## Static glowing props (track_material.gd static_sprite_emission, "sprites" entries with "material" in lights/emissive_<T>.json),
+## Static glowing props (track_material.gd static_sprite_emission, "sprites" entries with "material" in data/lights/emissive_<T>.json),
 ## every track with a glb: each listed material is found on a roadside prop and glows (emission texture of its own
 ## size, operator multiply, energy = strength × "Light glow"); no other prop material glows except the glb materials
 ## of the animated glowing descriptions; a track without entries has no glowing prop material at all.

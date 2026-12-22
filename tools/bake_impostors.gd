@@ -2,7 +2,7 @@ extends SceneTree
 # Bakes the far pictures of Reimagined's plant models (reimagined_props.gd, docs/GRAPHICS.md "Reimagined"). Needs a
 # window (it renders); Python with numpy and Pillow for the atlases (tools/pack_impostors.py):
 #   Godot --path . -s res://tools/bake_impostors.gd [-- --only=<model>,<model> --front | --octa --py=<python>]
-# Two kinds, per model of reimagined/sets.json "models" (all of them, or --only; --front / --octa: one kind only):
+# Two kinds, per model of data/reimagined/sets.json "models" (all of them, or --only; --front / --octa: one kind only):
 #   1. the front card, <model file>_impostor.png: the model seen from the front, 512 x 512 with alpha, lit softly
 #      from the front and above (IMPOSTOR_SHADER, and the forest's and the far woods' cards). The picture is a square
 #      of ReimaginedProps.IMPOSTOR_K x the model's biggest extent, centred on the point the model stands on, its lower

@@ -5,7 +5,7 @@ At the HUD's size the serifs are about as wide as the offset of the white highli
 looked frayed; the game's small bitmap digits hardly show them either. The serifs are cut by a morphological opening
 of the outline (shrink by RADIUS, grow again with sharp corners); the bolder weight is built in as well, because
 Godot's embolden breaks the sharp inner corners of these outlines.
-Needs fonttools and shapely: python3 fonts/make_hud_font.py. The result is under the SIL OFL 1.1 like its source.
+Needs fonttools and shapely: python3 assets/fonts/make_hud_font.py. The result is under the SIL OFL 1.1 like its source.
 """
 import math
 import os

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Rebuild every asset NFSSE Reloaded derives from the original game data (cars/, tracks/), in a fixed order.
+"""Rebuild every asset NFSSE Reloaded derives from the original game data (gamedata/cars/, gamedata/tracks/), in a fixed
+order.
 
 What each step makes, from which original file and for whom: ASSETS.md. The steps call the exporters of the toolkit
 (toolkit/nfsse/<tool>.py, run as scripts); no other program is needed (but the optional step upscale: realesrgan-ncnn-vulkan).
@@ -7,7 +8,8 @@ What each step makes, from which original file and for whom: ASSETS.md. The step
     python3 build_assets.py --game <game folder> [options]        (from the repository root; Windows: python)
 
   --game DIR         the NFS SE game folder, read only; it must hold SIMDATA/ (or NFSSE_GAME)
-  --out DIR          output root (default: the repository root, i.e. its cars/ and tracks/)
+  --out DIR          output root (default: gamedata/ in the repository, i.e. gamedata/cars/ and gamedata/tracks/;
+                     the paths below are relative to it)
   --only S,S,...     only these steps (see --list); default: all default steps
   --cars C,C,...     only these cars (pbs, bnk, dash, cfm, materials); e.g. DVIPER,CZR1
   --tracks T,T,...   only these tracks (road, horizon, glb, anim, variants, collision, anomalies); e.g. AL1,TR7
@@ -41,6 +43,8 @@ import sys
 import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+GAMEDATA = os.path.join(ROOT, 'gamedata')      # default output root (ignored by git)
+DATA = os.path.join(ROOT, 'data')              # our own tables: materials/, lights/, reimagined/
 TOOLKIT = os.path.join(ROOT, 'toolkit')
 TOOLS = os.path.join(TOOLKIT, 'nfsse')
 MANIFEST = 'build_manifest.json'
@@ -167,7 +171,7 @@ def units_hud(c):
 
 
 def units_materials(c):
-    # car material maps: own work, tracked in the repo (materials/<CAR>.json), never generated here; checked only
+    # car material maps: own work, tracked in the repo (data/materials/<CAR>.json), never generated here; checked only
     for car in c.dash_cars:
         if c.cars and car not in c.cars:
             continue
@@ -325,16 +329,16 @@ def glb_textures(path):
 
 
 def upscale_names(t):
-    """the glb materials of track t the step upscales: those reimagined/<T>.json maps, without the emissive painted
-    lights of lights/emissive_<T>.json (they keep the game's texture in Reimagined anyway)"""
+    """the glb materials of track t the step upscales: those data/reimagined/<T>.json maps, without the emissive painted
+    lights of data/lights/emissive_<T>.json (they keep the game's texture in Reimagined anyway)"""
     try:
-        with open(os.path.join(ROOT, 'reimagined', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(DATA, 'reimagined', t + '.json'), encoding='utf-8') as f:
             want = list(json.load(f).get('materials', {}))
     except (OSError, ValueError):
         return []
     emis = set()
     try:
-        with open(os.path.join(ROOT, 'lights', 'emissive_%s.json' % t), encoding='utf-8') as f:
+        with open(os.path.join(DATA, 'lights', 'emissive_%s.json' % t), encoding='utf-8') as f:
             for e in json.load(f).get('entries', []):
                 n = str(e.get('texture', ''))
                 emis.add(n if n.startswith(('background/', 'foreground/')) else 'background/' + n)
@@ -427,9 +431,9 @@ def sign_board_box(a):
 
 def upscale_art_names(t):
     """{glb material: uv box or None (a sign: found in the picture)} of the prop sprites of track t whose artwork the
-    Reimagined puts on 3D objects (reimagined/<T>.json "props": signs, the street lamps' banners)"""
+    Reimagined puts on 3D objects (data/reimagined/<T>.json "props": signs, the street lamps' banners)"""
     try:
-        with open(os.path.join(ROOT, 'reimagined', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(DATA, 'reimagined', t + '.json'), encoding='utf-8') as f:
             props = json.load(f).get('props', {})
     except (OSError, ValueError):
         return {}
@@ -511,7 +515,7 @@ def units_upscale(c):
         glb = os.path.join(c.out, 'tracks', t, t + '.glb')
         want = upscale_names(t)
         if not want:
-            continue            # no reimagined/<T>.json: nothing uses upscaled textures of this track
+            continue            # no data/reimagined/<T>.json: nothing uses upscaled textures of this track
         ok = exe and os.path.exists(glb)
 
         def go(st, t=t, glb=glb, want=want):
@@ -563,7 +567,7 @@ STEPS = [
     ('hud', True, 'auto', units_hud, 'maskhi.py', 'SIMDATA/MISC/MASKHI.FSH',
      'cars/hud/', 'hud.gd'),
     ('materials', True, 'tracked', units_materials, 'car_materials.py check (when present)',
-     'own work (from cars/model/<CAR>/)', 'materials/<CAR>.json (in the repo)', 'car_mesh.gd'),
+     'own work (from cars/model/<CAR>/)', 'data/materials/<CAR>.json (in the repo)', 'car_mesh.gd'),
     ('crash', True, 'gap', units_crash, 'none (no PDN exporter yet)', 'SIMDATA/CARFAMS/<CAR>.PDN',
      '"crash" entry of cars/<CAR>.json', 'car_model.gd _crash_setup'),
     ('road', True, 'auto', units_road, 'tri.py export', 'SIMDATA/MISC/<T>.TRI',
@@ -584,7 +588,7 @@ STEPS = [
     ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
      'analysis/<T>_anomalies.txt', 'reading (phantom collision, TODO.md)'),
     ('upscale', False, 'optional', units_upscale, 'realesrgan-ncnn-vulkan (not part of the repo)',
-     'tracks/<T>/<T>.glb (the textures reimagined/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
+     'tracks/<T>/<T>.glb (the textures data/reimagined/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
      'reimagined_material.gd (Reimagined, --reimagined)'),
 ]
 STEP = {s[0]: s for s in STEPS}
@@ -622,17 +626,17 @@ def install(st, out, force):
 
 
 def materials_check(c, car):
-    m = os.path.join(ROOT, 'materials', car + '.json')
+    m = os.path.join(DATA, 'materials', car + '.json')
     tool_p = os.path.join(TOOLS, 'car_materials.py')
     if not os.path.exists(m):
-        return 'missing', 'no materials/%s.json (own work, tracked; see ASSETS.md)' % car
+        return 'missing', 'no data/materials/%s.json (own work, tracked; see ASSETS.md)' % car
     if not os.path.exists(tool_p):
-        return 'present', 'materials/%s.json present (toolkit has no car_materials.py to check it)' % car
+        return 'present', 'data/materials/%s.json present (toolkit has no car_materials.py to check it)' % car
     model = os.path.join(c.out, 'cars', 'model', car)
     args = ['check', '--no-low', m] + ([model] if os.path.isdir(model) else [])
     try:
         tool(c, 'car_materials.py', *args)
-        return 'present', 'materials/%s.json checked' % car
+        return 'present', 'data/materials/%s.json checked' % car
     except RuntimeError as e:
         return 'error', str(e).splitlines()[0]
 
@@ -645,7 +649,7 @@ def setup(a):
     c.game = os.path.abspath(game)
     if not os.path.isdir(os.path.join(c.game, 'SIMDATA')):
         sys.exit('error: no SIMDATA/ in the game folder ' + c.game)
-    c.out = os.path.abspath(a.out or ROOT)
+    c.out = os.path.abspath(a.out or GAMEDATA)
     c.force, c.dry, c.german = a.force, a.dry_run, a.german
     c.variants = [x.strip().upper() for x in a.variants.split(',') if x.strip()]
     bad = [x for x in c.variants if x not in VARIANTS]
@@ -689,7 +693,7 @@ def list_steps(c, steps):
         us = list(units(c))
         have = sum(1 for u in us if u[1] and os.path.exists(os.path.join(c.out, u[1])))
         if name == 'materials':
-            have = sum(1 for u in us if os.path.exists(os.path.join(ROOT, 'materials', u[0] + '.json')))
+            have = sum(1 for u in us if os.path.exists(os.path.join(DATA, 'materials', u[0] + '.json')))
         print('%-10s %-8s %s%s' % (n, kind, '' if default else '(only with --only) ', toolname))
         print('           from %s\n           to   %s\n           for  %s' % (source, output, consumer))
         print('           units %d, present %d: %s\n' % (len(us), have, ' '.join(u[0] for u in us)))
@@ -828,7 +832,7 @@ def selfcheck(c, steps, tally, errors):
         kind = STEP[name][2]
         us = list(STEP[name][3](c))
         if kind == 'tracked':
-            have = sum(1 for u in us if os.path.exists(os.path.join(ROOT, 'materials', u[0] + '.json')))
+            have = sum(1 for u in us if os.path.exists(os.path.join(DATA, 'materials', u[0] + '.json')))
             state = 'ok' if have == len(us) else 'INCOMPLETE (own work, see ASSETS.md)'
         elif kind == 'gap':
             have, state = 0, 'GAP (no exporter; fallback values in car_model.gd)'
@@ -848,8 +852,8 @@ def selfcheck(c, steps, tally, errors):
         print('  %-10s %3d / %-3d %-40s %s' % (name, have, len(us), state, ('this run: ' + counts) if counts else ''))
     if manual:
         print('\n  MANUAL steps are not errors: provide the missing input or do the step by hand as printed above.')
-    if c.out == ROOT and not c.dry:
-        print('\n  Godot extracts the glb textures into tracks/<T>/<T>_<name>.png on the next import '
+    if c.out == GAMEDATA and not c.dry:
+        print('\n  Godot extracts the glb textures into gamedata/tracks/<T>/<T>_<name>.png on the next import '
               '(open the editor or run Godot --headless --path . --import).')
     print('\n%s' % ('ERRORS: %d' % errors if errors else 'done'))
     return 1 if errors else 0

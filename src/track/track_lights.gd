@@ -1,7 +1,7 @@
 ## Reloaded only (the game draws everything unlit; its lamps are painted into the textures, toolkit/docs/EXE.md
 ## "Lights in the tracks"): real Godot lights at the lamps the game paints, at the bulbs hanging in TR3's barn
 ## (roadside sprites, prop slot 34) and at the lamps under the steel trusses of TR7's foundry hall (prop slot 22).
-## Data: res://lights/tunnels_<T>.json (our own measurements of where the lamps are, not EA data; format in
+## Data: res://data/lights/tunnels_<T>.json (our own measurements of where the lamps are, not EA data; format in
 ## docs/GRAPHICS.md "Tunnel lights"), groups of lamps with a light class and a colour.
 ## Tunnels without painted lamps get no lights (they stay dark).
 ##
@@ -53,7 +53,7 @@ class_name TrackLights
 extends Node3D
 
 const POOL_SIZE := 96             # >= the peak of lamps ranked within FADE_NEAR on every track, see docs/LIGHTING.md 3.4
-const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # lights/<kind>_<T>.json
+const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # data/lights/<kind>_<T>.json
 const STREET_KIND := "street"     # the kind that burns only in a dark scene (street_on)
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -122,7 +122,7 @@ const CLASSES := {
 	"fairy_tree": {"energy": 1.5, "range": 10.0, "attenuation": 1.0, "inset": 0.0, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.6, "radiance": 3.0},
 	# tower_neon: TR4's magenta obelisks (towers_TR4.json), about 14 m outside the road edge, 0 ... 12 m above the road;
-	# weak (the painted strips glow through lights/emissive_TR4.json), the range just reaches the road edge.
+	# weak (the painted strips glow through data/lights/emissive_TR4.json), the range just reaches the road edge.
 	"tower_neon": {"energy": 2.5, "range": 22.0, "attenuation": 1.0, "inset": 0.5, "flicker": 0.0, "flicker_hz": 0.0, "outside": 1.0,
 			"size": 0.6, "radiance": 4.0},
 	# signs_<T>.json besides TR4's: chevron: TR7's curve chevron signs (5 x 3 m, 6 m up, 11 ... 24 m from the road), one
@@ -237,7 +237,7 @@ func _ready() -> void:
 	shadow_w.resize(POOL_SIZE); shadow_lamp.resize(POOL_SIZE); shadow_lamp.fill(-1); shadow_score.resize(POOL_SIZE)
 	pool_vol.resize(POOL_SIZE); pool_vol.fill(1.0)        # Godot's default light_volumetric_fog_energy
 
-## Loads the lamps of `r`'s track (none for the test ground or a track without lights/ files). `v`: the texture
+## Loads the lamps of `r`'s track (none for the test ground or a track without data/lights/ files). `v`: the texture
 ## variant (main.gd variant: "", "T", "R"); a group's "variant_rgb" {"<V>": [r, g, b]} replaces its "rgb" there (TR6 T:
 ## the mine lamps are painted white instead of cyan). Street lamps only where street_on (a dark scene).
 func load_track(r: TrackRoad, v: String = "") -> void:

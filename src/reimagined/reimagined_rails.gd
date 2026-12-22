@@ -1,6 +1,6 @@
 ## Reimagined, guard rails and fences (Reloaded only, EXPERIMENTAL, follows ReimaginedMaterial.enabled: --reimagined;
 ## docs/GRAPHICS.md "Reimagined"): the game draws a guard rail or a chain-link fence as a row of upright polygons with
-## a picture of it. With the table "rails" of reimagined/<T>.json (glb material name -> {"kind": "guardrail" | "fence"})
+## a picture of it. With the table "rails" of data/reimagined/<T>.json (glb material name -> {"kind": "guardrail" | "fence"})
 ## those polygons are not drawn (their nodes stay, only their render layers go) and a real object is built along the
 ## same line:
 ##   guardrail  a W-beam rail (its true profile swept along the line) of weathered galvanised steel on square timber

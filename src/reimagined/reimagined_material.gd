@@ -4,9 +4,9 @@
 ## sky instead of the horizon picture. Switch: --reimagined and the game panel's "Reimagined track" row (add_control); with it
 ## off nothing here touches the scene, so the picture is exactly the old one.
 ##
-## Per track a mapping table reimagined/<T>.json (only CL1 so far): glb material name -> material class (reimagined/sets.json:
+## Per track a mapping table data/reimagined/<T>.json (only CL1 so far): glb material name -> material class (data/reimagined/sets.json:
 ## the PBR set, its tile size, projection). Materials not listed keep the game's texture and TrackMaterial's shader
-## (signs, painted scenery, cut-out fences); so do emissive painted lights (lights/emissive_<T>.json) and every
+## (signs, painted scenery, cut-out fences); so do emissive painted lights (data/lights/emissive_<T>.json) and every
 ## material with alpha, whatever the table says. Nothing but the drawn material changes: the meshes, the material
 ## names and TrackSurfaces (which reads the glb file itself) are untouched, so grip, skid marks, dust and sound do not
 ## depend on the switch (verify/reimagined_surfaces.gd).
@@ -95,7 +95,7 @@ uniform float orig_bump = 0.015;
 uniform float tint = 0.8;
 uniform float tint_lod = 3.5;
 uniform vec4 fixed_col : source_color = vec4(0.0);   // a > 0: the set is tinted to this colour instead of the game texture's
-uniform vec3 a_mul = vec3(1.0);     // look variant: x the colour of layer A's class (reimagined/<T>.json "look" "tints")
+uniform vec3 a_mul = vec3(1.0);     // look variant: x the colour of layer A's class (data/reimagined/<T>.json "look" "tints")
 uniform vec3 b_mul = vec3(1.0);     // ... of layer B's
 uniform vec4 unify = vec4(0.0);    // layer A (sets.json "unify", _unify): rgb = the colour its texture's mean goes to, a = share of the texels' own hue kept (0 = off)
 uniform vec3 unify_m = vec3(1.0);  // ... the texture's own mean (linear)
@@ -408,7 +408,7 @@ const DETAIL_LAYER := 1 << 12
 
 var enabled := false                  # --reimagined / the panel's "Reimagined track" (--modern: deprecated alias)
 var photo := PHOTO_DEFAULT            # the panel's "Original <-> photo" (--reimaginedmix=<0..1>)
-var upscaled := true                  # the panel's "Upscaled textures" (--noupscale): use tracks/<T>/upscale/ when it exists
+var upscaled := true                  # the panel's "Upscaled textures" (--noupscale): use gamedata/tracks/<T>/upscale/ when it exists
 var up_count := 0                     # how many of the current track's Reimagined materials show an upscaled texture
 var _up := {}                         # "<track>": {"scale", "tex": {glb material name: ImageTexture}} (upscale_textures)
 var active := false                   # the current track has a table and the look is on (apply_to)
@@ -420,9 +420,9 @@ var sky_sun_el := 0.8                 # ... and its elevation (rad; sets.json "s
 var scene_light: SceneLight           # for update_sun
 var look_var := ""                    # --lookvar=<name> / the panel's "Look variant" ("" = the track's default)
 var look_name := ""                   # the look variant in use on the current track ("" = none)
-var look_now := {}                    # ... its entry of reimagined/<T>.json "look" "variants" (begin_track)
+var look_now := {}                    # ... its entry of data/reimagined/<T>.json "look" "variants" (begin_track)
 var _look_opt: OptionButton
-var _sets := {}                       # reimagined/sets.json
+var _sets := {}                       # data/reimagined/sets.json
 var _tex := {}                        # path -> Texture2D
 var _noise: ImageTexture
 const UNIFY_HUE := 0.5            # unify: share of the game texels' own hue (around their texture's mean) that stays
@@ -437,7 +437,7 @@ func _init() -> void:
 		if a == "--noupscale": upscaled = false
 		if a.begins_with("--lookvar="): look_var = a.substr(10)
 
-## reimagined/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
+## data/reimagined/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
 static func load_table(track: String) -> Dictionary:
 	var path := "%s/%s.json" % [GamePaths.REIMAGINED, track]
 	if not FileAccess.file_exists(path): return {}
@@ -482,7 +482,7 @@ func noise() -> ImageTexture:
 static func light_code() -> String:
 	return CarLights.track_light_consts() + TrackMaterial.sun_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE
 
-## Look variants (reimagined/<track>.json "look": {"default": name, "variants": {name: entry}}; docs/GRAPHICS.md "Look
+## Look variants (data/reimagined/<track>.json "look": {"default": name, "variants": {name: entry}}; docs/GRAPHICS.md "Look
 ## variants"): one coherent set of sky, light, colour and sea for the track, picked by --lookvar=<name> or the panel's
 ## "Look variant" (else the table's "default"). An entry's parts, all optional:
 ##   "sky"    over the table's "sky" (hdri, exposure, knee, sat, tint, gamma: apply_sky);
@@ -546,7 +546,7 @@ static func sky_grade(sat: float, t: Vector3) -> Basis:
 	var l := Vector3(0.2126, 0.7152, 0.0722) * (1.0 - sat)
 	return Basis(Vector3(l.x + sat, l.x, l.x) * t, Vector3(l.y, l.y + sat, l.y) * t, Vector3(l.z, l.z, l.z + sat) * t)
 
-## Replaces TrackMaterial's material on every surface whose glb material is in reimagined/<track>.json "materials"
+## Replaces TrackMaterial's material on every surface whose glb material is in data/reimagined/<track>.json "materials"
 ## (after TrackMaterial.apply_to; the roadside props prop_<i> are left alone as there). One Reimagined material per
 ## track material, kept on it as meta "reimagined_mat" (a reload of the cached glb finds it; a texture variant has its
 ## own track materials). Does nothing while the look is off or the track has no table. `tmat`: the Reimagined materials
@@ -656,7 +656,7 @@ static func tex_mean(mm: ShaderMaterial) -> Vector3:
 func class_mean(cls: String, def := Vector3.ZERO) -> Vector3:
 	return _class_mean.get(cls, def)
 
-## tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
+## gamedata/tracks/<track>/upscale/ (build_assets.py step "upscale": the game's textures x4 by glb material name, map.json):
 ## {"scale", "tex": {glb material name: ImageTexture with mipmaps}, "art": {sprite material name: {"tex", "box"}}},
 ## {} without the folder. Read from the files (the
 ## folder has a .gdignore, like the variants'), kept for the session.
@@ -772,7 +772,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 		m.set_shader_parameter("wear", Vector3(w[0], w[1], w[2]))
 	return m
 
-## The HDRI of reimagined/<track>.json "sky" as the environment's sky instead of the horizon picture (main.gd calls it
+## The HDRI of data/reimagined/<track>.json "sky" as the environment's sky instead of the horizon picture (main.gd calls it
 ## after _set_horizon; false and nothing changed while the look is off or the track names none). The haze takes the
 ## HDRI's colour at its horizon, so the far scenery still blends into the sky.
 func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
@@ -870,7 +870,7 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var cb := CheckBox.new(); cb.text = "Reimagined track (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = enabled
-	cb.tooltip_text = "Road and terrain with photographed PBR materials, painted lines from the shader and an HDRI sky\ninstead of the game's textures and horizon picture. Prototype: only CL1 has a material table (reimagined/CL1.json).\nReloads the track. --reimagined"
+	cb.tooltip_text = "Road and terrain with photographed PBR materials, painted lines from the shader and an HDRI sky\ninstead of the game's textures and horizon picture. Prototype: only CL1 has a material table (data/reimagined/CL1.json).\nReloads the track. --reimagined"
 	cb.toggled.connect(func(on: bool) -> void:
 		enabled = on
 		reload.call())
@@ -878,7 +878,7 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var ub := CheckBox.new(); ub.text = "Upscaled textures (if built)"; ub.focus_mode = Control.FOCUS_NONE
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: ub.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	ub.button_pressed = upscaled
-	ub.tooltip_text = "Reimagined: show the game's textures upscaled x4 (tracks/<T>/upscale/, made by\nbuild_assets.py --only upscale with realesrgan-ncnn-vulkan) where they exist. Off: the game's own texels.\nReloads the track."
+	ub.tooltip_text = "Reimagined: show the game's textures upscaled x4 (gamedata/tracks/<T>/upscale/, made by\nbuild_assets.py --only upscale with realesrgan-ncnn-vulkan) where they exist. Off: the game's own texels.\nReloads the track."
 	ub.toggled.connect(func(on: bool) -> void:
 		upscaled = on
 		if enabled: reload.call())
@@ -898,7 +898,7 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	ll.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
 	_look_opt = OptionButton.new(); _look_opt.focus_mode = Control.FOCUS_NONE
 	_look_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_look_opt.tooltip_text = "Reimagined: sky, light, colour and sea as one set (reimagined/<track>.json \"look\"; --lookvar=<name>).\nReloads the track."
+	_look_opt.tooltip_text = "Reimagined: sky, light, colour and sea as one set (data/reimagined/<track>.json \"look\"; --lookvar=<name>).\nReloads the track."
 	ll.tooltip_text = _look_opt.tooltip_text; ll.mouse_filter = Control.MOUSE_FILTER_PASS
 	_look_opt.item_selected.connect(func(i: int) -> void:
 		look_var = str(_look_opt.get_item_metadata(i))

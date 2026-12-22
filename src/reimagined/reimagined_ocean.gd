@@ -1,7 +1,7 @@
 ## Reimagined, the sea (Reloaded only, EXPERIMENTAL, follows ReimaginedMaterial.enabled: --reimagined; docs/GRAPHICS.md
 ## "Reimagined"): the game paints the sea into one terrain strip of a track (CL1: the outermost strip on the right,
 ## texture 8/C000: sand, shore rocks, then blue water with painted waves) and the world ends there. With the table
-## entry "ocean" of reimagined/<T>.json
+## entry "ocean" of data/reimagined/<T>.json
 ##   - that strip gets WATER_SHADER (variant SHORE): its sand and rocks stay the game's picture, the water part of
 ##     it becomes real water (moving wave normals, the sky mirrored by Fresnel, a foam fringe at the rocks);
 ##   - one big level plane with the same shader lies at the strip's height and reaches 3.2 km beyond the track on
@@ -32,7 +32,7 @@ const SHALLOW := Color(0.10, 0.40, 0.42)   # ... near the shore
 const WAVE := 0.5               # wave steepness near the camera (0 = a mirror)
 const ROUGH := 0.07             # roughness of the water surface (the sun's glitter, how sharp the sky's picture is)
 const FOAM := 0.7               # strength of the foam fringe along the shore rocks
-## The sea's knobs and their defaults; a look variant's "ocean" entry (reimagined/<T>.json "look", ReimaginedMaterial
+## The sea's knobs and their defaults; a look variant's "ocean" entry (data/reimagined/<T>.json "look", ReimaginedMaterial
 ## .begin_track) lays its own over them. docs/GRAPHICS.md "Look variants" has the table.
 const KNOBS := {
 	"deep": [0.03, 0.15, 0.24],     # DEEP
@@ -199,7 +199,7 @@ var rect := Rect2()             # world x, z the plane (and its fine mask) cover
 var mats: Array[ShaderMaterial] = []   # the plane's and the strip's water materials of the current track
 var plane: MeshInstance3D
 
-## Puts the water on the strip named by reimagined/<track>.json "ocean" ({"material": glb material name, "shore": [v0,
+## Puts the water on the strip named by data/reimagined/<track>.json "ocean" ({"material": glb material name, "shore": [v0,
 ## v1]}) and adds the plane under `parent`. Nothing while the look is off or the track has no entry.
 func apply(reimagined: ReimaginedMaterial, model: Node3D, track: String, parent: Node3D) -> void:
 	mats.clear(); plane = null; active = false; far_plane = null; strips = []; coast = PackedVector2Array()

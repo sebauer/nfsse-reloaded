@@ -12,11 +12,11 @@
 ##   exterior HUD 0x314e4 both blit that buffer to the screen; the M key toggles it (see the map notes below).
 ##
 ## Reloaded draws the bar and the map itself (antialiased, at the window's resolution) in the style of the game's
-## bitmaps: lines, dots and the map's board, and all text with the font Copperplate CC Bold (fonts/, SIL OFL 1.1), the
+## bitmaps: lines, dots and the map's board, and all text with the font Copperplate CC Bold (assets/fonts/, SIL OFL 1.1), the
 ## same design as the game's digits. Only these are still the game's art: the bar's five icons, the start lights
 ## and the tachometer. They come from the game's HUD archive, exported with
-## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud` (EA data, ignored by git):
-## res://cars/hud/hud.json plus one PNG per shape, positions on the 640x480 screen.
+## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH gamedata/cars/hud` (EA data, ignored by git):
+## res://gamedata/cars/hud/hud.json plus one PNG per shape, positions on the 640x480 screen.
 ##
 ## Layout: the 640x480 positions scaled like the cockpit art (as large as the window allows, centred
 ## vertically); on a window wider than 4:3 the bar's groups, the tachometer and the map are spread over the
@@ -43,7 +43,7 @@ const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn wh
 ## moves it by that header: nfsse/hud.py centres it). Reloaded draws the box itself at that place and size, measured on
 ## the bitmap: black, a 1-pixel yellow frame 1 pixel inside the edge, the dark granite from 4 pixels in, the text in the
 ## bar's font, weight and colour but upright as on the bitmap (_font_upright, YELLOW), with the bitmap's black drop
-## shadow instead of the bar's highlight. No EA art: the same with or without cars/hud.
+## shadow instead of the bar's highlight. No EA art: the same with or without gamedata/cars/hud.
 const PAUSE_AT := Vector2(205, 186)
 const PAUSE_SIZE := Vector2(200, 72)
 const PAUSE_FRAME := 1.0                  # the yellow frame's inset (and width: 1 pixel)
@@ -99,7 +99,7 @@ const DOT_R_YEL := 2.3
 ## and "LAP" have no highlight. Fitted to the game's digits (least squares over the pixels of red*, yel*, gry*).
 const FONT_PATH := GamePaths.FONTS + "/CopperplateCC-Bold.otf"
 ## Glyphs with the highlight come from a version of the font without serifs, its weight (FONT_BOLD) built in
-## (fonts/make_hud_font.py): the serifs are about as wide as the highlight's offset and looked frayed with it.
+## (assets/fonts/make_hud_font.py): the serifs are about as wide as the highlight's offset and looked frayed with it.
 const FONT_DIGITS_PATH := GamePaths.FONTS + "/CopperplateHud.ttf"
 const FONT_SLANT := 0.172
 const FONT_BOLD := 0.28
@@ -307,7 +307,7 @@ func load_art() -> String:
 	info = {}; tex.clear(); _icons.clear(); pause_lang = "en"
 	var path := HUD_DIR + "/hud.json"
 	if not FileAccess.file_exists(path):
-		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH cars/hud" % \
+		return "No game HUD (%s missing):\npython3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH gamedata/cars/hud" % \
 				ProjectSettings.globalize_path(path)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if typeof(data) != TYPE_DICTIONARY: return "Cannot read HUD JSON: " + path

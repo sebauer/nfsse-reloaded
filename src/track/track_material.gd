@@ -1,6 +1,6 @@
 ## Track material (Reloaded): the shader on every surface of the track model (TRACK_SHADER: the same look as the glb's
 ## StandardMaterial3D in the main view and in the car's scenery probe, the car headlights' light() term), the emissive
-## painted lights of the track textures and glowing sprites (lights/emissive_<T>.json), their far glow (peak mip
+## painted lights of the track textures and glowing sprites (data/lights/emissive_<T>.json), their far glow (peak mip
 ## chains), the road's gloss (ROAD_*: sheen in light(), the tag for road_reflections.gd) and the game panel's "Light
 ## glow" / "Far glow" / "Road gloss" rows. Every knob: docs/LIGHTING.md; why: docs/GRAPHICS.md
 ## "Emissive painted lights".
@@ -36,7 +36,7 @@ const FAR_GLOW_MAX := 2.0
 ## coverage, which smooths the cut edges of trees and fences under MSAA), 4 = the road's roughness tag (ROAD_FRAGMENT
 ## or ""), 5 = the emission (TRACK_EMISSION or ""), 6 = the headlight constants (CarLights.track_light_consts); TRACK_LIGHT's
 ## own placeholder = the road's gloss on the sun and the pool lights (ROAD_SPECULAR or ""). Materials without an entry in
-## lights/emissive_<T>.json get the plain variant; only the road strips (TrackSurfaces.road_strips) the road one.
+## data/lights/emissive_<T>.json get the plain variant; only the road strips (TrackSurfaces.road_strips) the road one.
 ## light() (TRACK_LIGHT, appended): every light but the car's headlights gets Godot's own diffuse_burley (copied, the same pixels as the
 ## render_mode before 2026-12-06; the render_mode line only documents it now); the headlights (marked by their
 ## light_specular) get a Lambert term with a floor and a cap on the incidence, see docs/LIGHTING.md 1.8. The sun's
@@ -136,7 +136,7 @@ static func sun_light_consts() -> String:
 	return "\nconst float SUN_FACE_CAP = %.6f;\nconst float SUN_FACE_KNEE = %.6f;\n" % [SUN_FACE_CAP, SUN_FACE_KNEE]
 
 ## Emissive painted lights (Reloaded only; docs/GRAPHICS.md "Emissive painted lights"): the bright texels of the
-## textures listed in lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
+## textures listed in data/lights/emissive_<T>.json glow. mask = smoothstep(lo, hi) of the texel's sRGB luminance, only inside
 ## the uv box (u0, v0, u1, v1 of the texture tile: fract(UV)); emission = texel colour × tint × mask × strength × the
 ## panel's "Light glow" gain. Strength above 1 is HDR: the main view clips at 1 (linear tonemapper), the car's scenery
 ## probe keeps it, so paint and glass reflect the lamps brightly. mask_view (--glowview) shows the mask in magenta.
@@ -244,7 +244,7 @@ var road_labels: Array[Label] = []
 ## one ShaderMaterial per glb material, texture variant and road / not road (kept on the glb material as meta
 ## "track_mat_<V>" / "track_mat_<V>_road", so a second load of the cached glb finds it; `variant` = main.gd variant;
 ## main.gd _apply_variant has put the glb materials back on the meshes).
-## Materials listed in lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
+## Materials listed in data/lights/emissive_<track>.json get the emissive variant (TRACK_EMISSION) with their entry's
 ## values; they are collected in emissive_mats for the "Light glow" gain (set_glow). The road strips (`road`'s
 ## TrackSurfaces.road_strips, by the mesh name terrain_chunk_<chunk>_<strip>_...) get the road variant (ROAD_*):
 ## collected in road_mats for the "Road gloss" (set_road_gloss).
@@ -320,7 +320,7 @@ func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null
 	set_glow(glow_gain)
 	set_road_gloss(road_gloss)
 
-## lights/emissive_<track>.json: {"entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?, "comment"}]}.
+## data/lights/emissive_<track>.json: {"entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?, "comment"}]}.
 ## "texture" is the glb material name ("background/0/12A0") or the FAM id ("0/12A0" = background/0/12A0).
 ## Returns material name -> entry; {} without a file.
 static func load_emissive(track: String) -> Dictionary:
@@ -335,7 +335,7 @@ static func load_emissive(track: String) -> Dictionary:
 		out[t] = e
 	return out
 
-## lights/emissive_<track>.json "sprites": [{"descr" | "material", "threshold": [lo, hi], "strength", "saturation"?, "uv"?,
+## data/lights/emissive_<track>.json "sprites": [{"descr" | "material", "threshold": [lo, hi], "strength", "saturation"?, "uv"?,
 ## "comment"}]. Entries with "descr": animated descriptions; returns description -> entry; {} without a file or list.
 static func load_sprite_emissive(track: String) -> Dictionary:
 	var out := {}
@@ -473,7 +473,7 @@ func set_glow(k: float) -> void:
 	for ms: Array in sprite_emit_mats:
 		(ms[0] as BaseMaterial3D).emission_energy_multiplier = float(ms[1]) * k
 
-## Static glowing props (Reloaded only): "sprites" entries of lights/emissive_<T>.json with a "material" (the glb
+## Static glowing props (Reloaded only): "sprites" entries of data/lights/emissive_<T>.json with a "material" (the glb
 ## material name, e.g. "foreground/0/3200" for a bitmap slot or "props/2/0/assets/ANT" for a 3D model's texture; the
 ## naming differs per track) instead of a "descr": that material of the roadside props (prop_<i>, bitmaps and models)
 ## gets the emission texture of its own picture (sprite_emission: the same mask as for the animated sprites),
@@ -508,7 +508,7 @@ func static_sprite_emission(track_root: Node, track: String, variant: String) ->
 			sprite_emit_mats.append([bm, float(e.get("strength", 1.0))])
 
 ## Game panel, light group below "Light strength" (Reloaded only): "Light glow" slider 0 ... 2, default 1, --glow=<k>:
-## the gain of the emissive painted lights (lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
+## the gain of the emissive painted lights (data/lights/emissive_<T>.json, TRACK_EMISSION); 0 = the look without them.
 ## --glowview shows their mask in magenta. Then "Far glow" (same box) and the road rows (`road_box`, null: `box`).
 func add_glow_control(box: VBoxContainer, road_box: VBoxContainer = null) -> void:
 	var args := OS.get_cmdline_user_args()

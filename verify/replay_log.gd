@@ -83,9 +83,9 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	var ocar := str(st.kv.get("car", ""))
 	var miss := PackedStringArray()
 	var road_path := GamePaths.road_json(trk)
-	if not FileAccess.file_exists(road_path): miss.append("tracks/%s" % trk)
+	if not FileAccess.file_exists(road_path): miss.append("gamedata/tracks/%s" % trk)
 	for c in [pcar, ocar]:
-		if not FileAccess.file_exists(GamePaths.car_json(c)): miss.append("cars/%s.json" % c)
+		if not FileAccess.file_exists(GamePaths.car_json(c)): miss.append("gamedata/cars/%s.json" % c)
 	if not miss.is_empty():
 		print("replay_log: SKIP (missing %s)" % ", ".join(miss)); return 0
 	# the race

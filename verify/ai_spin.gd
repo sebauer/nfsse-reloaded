@@ -47,7 +47,7 @@ func _init() -> void:
 	for a in args:
 		if a.begins_with("--case="): only = a.substr(7)
 	var ok := road != null
-	if not ok: print("ai_spin: tracks/AL1 missing")
+	if not ok: print("ai_spin: gamedata/tracks/AL1 missing")
 	else:
 		if only in ["", "a"]:
 			ok = _case_a("a 180 deg standing, straight", A_NODE, NAN, 180.0, false) and ok

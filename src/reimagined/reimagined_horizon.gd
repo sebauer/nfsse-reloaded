@@ -3,10 +3,10 @@
 ## terrain strips, some 50 ... 150 m beside the road; what lies beyond is the horizon picture, which Reimagined
 ## replaces by a sky. Here the land goes on: a terrain mesh from the track's own edge out to `reach` (15 km), with
 ## hills, a mountain skyline, far tree cards and (where the track's table places one) a town of simple tower blocks,
-## all fading into the sky by distance (aerial perspective). Table entry "horizon" of reimagined/<T>.json (see CL1.json).
+## all fading into the sky by distance (aerial perspective). Table entry "horizon" of data/reimagined/<T>.json (see CL1.json).
 ##
 ## Where the mountains stand: silhouette() reads the skyline's elevation per heading out of the game's horizon
-## picture (tracks/<T>/<T>_horizon.png + .json, mapped as main.gd HORIZON_SHADER maps it) and the far ridge is raised
+## picture (gamedata/tracks/<T>/<T>_horizon.png + .json, mapped as main.gd HORIZON_SHADER maps it) and the far ridge is raised
 ## to it; a table "profile" ([[heading, elevation], ...] in degrees, the game's heading: 0 = +z, growing towards the game's +x = Reloaded's -x)
 ## adds to it, or stands alone where the picture shows no land at all (the coastal tracks: sea and sky all round).
 ##
@@ -1216,7 +1216,7 @@ func _material(reimagined: ReimaginedMaterial, track: String) -> ShaderMaterial:
 	mats.append(m)
 	return m
 
-## Far trees (table "trees": {"models": [names of reimagined/sets.json "models" with a baked picture], "per_km2": density
+## Far trees (table "trees": {"models": [names of data/reimagined/sets.json "models" with a baked picture], "per_km2": density
 ## inside the woods, "size": [from, to] m, "reach": m from the track}): cards on the near grid where the shader's
 ## wood mask is (the same noise, read here from the same texture), not on steep ground, the beach or the track, and
 ## right behind the track's painted tree walls (_skirt's _edge_trees). {"bufs": {model name: MultiMesh buffer},

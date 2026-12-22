@@ -25,7 +25,7 @@ var lights: CarLights              # its car lights (rebuilt with the car; setup
 var road: TrackRoad
 var race_start: RaceStart
 var strength := AiDriver.STRENGTH_DEFAULT   # AiDriver.strength: share of the car's measured limits used (--strength=, race setup)
-var car_id := ""                   # the car's file name in cars/ (as --opponent=), for the race setup
+var car_id := ""                   # the car's file name in gamedata/cars/ (as --opponent=), for the race setup
 var rubber := true                 # rubber band (AiDriver.rubber) when there is a player; race setup, --norubber
 var player: CarModel               # the player's car (main.gd); null = no rubber band
 var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)

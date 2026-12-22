@@ -3,7 +3,7 @@
 ## empty where every current racing game has posts, signs and rocks every few metres. Visual only: no collision (a
 ## car on the shoulder drives through them), not in the game's data, nothing changes with the look off.
 ##
-## Table "posts" of reimagined/<T>.json (none: no posts): on each side (`sides`), one post every `spacing` m of road,
+## Table "posts" of data/reimagined/<T>.json (none: no posts): on each side (`sides`), one post every `spacing` m of road,
 ## closer in bends (the bend's radius × `curve_k`, at least `min_spacing` m), `offset` m beyond the road's edge
 ## (TrackRoad verge_l / verge_r), standing on the terrain there (ReimaginedProps.terrain_at) and only where that is level
 ## ground of one of the classes `on` (CL1: the gravel shoulder and grass; not the promenade's concrete, the beach,

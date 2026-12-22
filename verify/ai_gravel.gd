@@ -29,7 +29,7 @@ func _init() -> void:
 	for a in args:
 		if a.begins_with("--case="): only = a.substr(7)
 	var ok := road != null
-	if not ok: print("ai_gravel: tracks/AL1 missing")
+	if not ok: print("ai_gravel: gamedata/tracks/AL1 missing")
 	else:
 		for kmh: float in SPEEDS:
 			if only in ["", "straight"]: ok = _case("straight", 214, kmh) and ok

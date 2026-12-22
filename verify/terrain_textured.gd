@@ -1,7 +1,7 @@
 extends SceneTree
 # Every terrain strip and fence of every track glb has a textured material (the strips the game does not draw are
 # left out by toolkit track_glb.py; before, the converter's glb drew them white), and the meshes of
-# tracks/<T>/<T>_overlaps.json (terrain pieces, fences and props over the terrain of a far road part) exist, each
+# gamedata/tracks/<T>/<T>_overlaps.json (terrain pieces, fences and props over the terrain of a far road part) exist, each
 # is shown at its own chunk and hidden at its partners' chunks, and two listed meshes that are each other's partners
 # are never shown together at any camera node (TrackOverlaps; CL3 and AL2 have lists, the expected counts below).
 #   Godot --headless --path . -s res://verify/terrain_textured.gd

@@ -1,5 +1,5 @@
 extends SceneTree
-# Texture variants (main.gd _apply_variant, Variant selector; tracks/<T>/var/<V>/ from build_assets.py, step variants).
+# Texture variants (main.gd _apply_variant, Variant selector; gamedata/tracks/<T>/var/<V>/ from build_assets.py, step variants).
 # Loads the track standard, then each variant it has, then standard again (and once more after the last variant),
 # and checks per glb material name on the loaded model (track surfaces: the ShaderMaterial's albedo_tex; roadside
 # props: the material's albedo texture):
@@ -121,7 +121,7 @@ func _process(_d: float) -> bool:
 			print("no track loaded: run with -- --track=<T>"); return true
 		var codes: Array = main.get("variant_codes")
 		if codes.size() < 2:
-			print("%s has no variants in tracks/<T>/var/ (build_assets.py --only variants)" % (main.get("road") as TrackRoad).track_name)
+			print("%s has no variants in gamedata/tracks/<T>/var/ (build_assets.py --only variants)" % (main.get("road") as TrackRoad).track_name)
 			return true
 		_select("")
 		for v: String in codes:

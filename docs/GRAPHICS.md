@@ -221,7 +221,7 @@ and lit walls. Tunnels without painted lamps get none and stay dark (the author'
 The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painted but hang as roadside sprites
 (below).
 
-- Data: `lights/tunnels_<T>.json` (committed: our own measurement, not EA data), minified JSON
+- Data: `data/lights/tunnels_<T>.json` (committed: our own measurement, not EA data), minified JSON
   `{"track", "kind": "tunnel", "groups": [{"label", "texture" | "prop", "class", "rgb", "colour", "lamps": [[node, x, y, z], ...]}]}`,
   positions in raw TRI axes in metres (2 decimals; Reloaded = (-x, y, z) like `TrackRoad`). A texture tile covers
   2 nodes, so the lamps repeat every 2 nodes (about 12 m). Checked with `verify/track_lights.gd`: the first lamp of
@@ -248,7 +248,7 @@ The exceptions are TR3's barn and TR7's foundry hall: their lamps are not painte
   (the bulb's centre, texture rows 74-80 of 82) + 0.04 m along the right vector (column 72 of 144). The bulb is at
   8.3 m above the road, the truss crossbeam at 9.2 ... 9.7 m (rows 54-61). `verify/track_lights.gd` checks every
   bulb against its sprite, the road centre and the roof, and that the light (after the inset) hangs at least 1 m
-  under the crossbeam. Step 2 (street lamps from `lights/props_<T>.json`) must skip slot 34 of TR3: it is lit here.
+  under the crossbeam. Step 2 (street lamps from `data/lights/props_<T>.json`) must skip slot 34 of TR3: it is lit here.
 - TR7's foundry hall (nodes 1011-62 over the wrap, node mode 17: no tunnel by its mode, but roofed 32.9 m above the
   road from about 50 m left to 28 m right): nothing painted; a roadside sprite (prop slot 22, "steel truss with 2
   hanging lamps", 100 x 10 m, 194 x 24 px, rotation 0, 6 placed at nodes 7, 17, 25, 35, 47, 1022, foot 22 m above
@@ -301,16 +301,16 @@ hangs under every lamp's lens, wherever the game places one. Only in a dark scen
 "on real day tracks the street lamps must be off"): `TrackLights.street_on` = `SceneLight` `LIGHT_SCENE` "dark" of
 the track and variant, the flag that also turns the headlights on in Auto. On: TR3, TR4, TR7 (and their R variants)
 and every T variant; off (not loaded): CL1, CY1-3, TR2 standard and R. A variant switch reloads the lamps. The day
-tracks have no lens glow of their own (no street entry in `lights/emissive_<T>.json`; only TR3's lantern glass
+tracks have no lens glow of their own (no street entry in `data/lights/emissive_<T>.json`; only TR3's lantern glass
 glows, and TR3 is dark). `verify/track_lights.gd` section 0 checks it.
 
-- Data: `lights/street_<T>.json` (committed, our own measurement), the format of the tunnel files plus a file-level
+- Data: `data/lights/street_<T>.json` (committed, our own measurement), the format of the tunnel files plus a file-level
   `"gain"` and, per group, `"prop"` (the sprite slot) and `"uv"` (the lens in the sprite texture: u from the quad's
   uv-0 corner, v down; `"uv_note"` says which texels); lamp = `[node, x, y, z, prop index]` in raw TRI axes, the
   lens itself, read off the glb quad `prop_<i>` (corners by their uv, bilinear at u, v). So the light sits on the
   lens the converter draws, whatever the sprite's rotation (CY's 43 / 164 / 213 and TR3's 32 included; the
   research formula foot + (u - 0.5) × W across the road gives the same for rotation 0 / 128). The `head_*` fields
-  of `lights/props_<T>.json` (an automated pass, 0.3 m for CY1 / CY2 / TR7) are not used.
+  of `data/lights/props_<T>.json` (an automated pass, 0.3 m for CY1 / CY2 / TR7) are not used.
 - The lens (u, v) from the sprite pixels (the amber / brightest texels of the texture the glb uses; 2026-12-05):
 
   | Track | Slot | Sprite | Lens u, v | Lens above the foot | Placed | Class | Colour |
@@ -326,7 +326,7 @@ glows, and TR3 is dark). `verify/track_lights.gd` section 0 checks it.
 
   Colours: the lens texels' mean, scaled to 255 and mixed a quarter towards white (a lamp's light is paler than its
   painted lens); TR3's lantern glass is grey in the texture, so the research's warm incandescent. Not lit here:
-  TR3 slot 34 (the barn bulbs) and TR7 slot 22 (the truss lamps), both in `lights/tunnels_<T>.json`.
+  TR3 slot 34 (the barn bulbs) and TR7 slot 22 (the truss lamps), both in `data/lights/tunnels_<T>.json`.
 - Classes (`track_lights.gd` `CLASSES`, all `"outside": 1.0`: street lamps do not take `OUTSIDE_GAIN`):
 
   | Class | Energy | Range | Attenuation | Inset | Size | Radiance | For |
@@ -347,7 +347,7 @@ glows, and TR3 is dark). `verify/track_lights.gd` section 0 checks it.
   (night / dusk; TR6 has no street lamps), TR3 1.0 (2026-12-05: its lanterns are gas lamps that glow all around,
   Sebastian wanted them "a whole lot more intense", most of all in the misty forest at 859-955; class street_warm
   puts the light into the glass, inset 0, range 22 m, and the glass itself glows with strength 8 and a warm tint,
-  bright enough to bloom: `lights/emissive_TR3.json` "sprites", LIGHTING.md 3.3). A track without street lamps (AL1-3, CL2, CL3, TR1, TR5, TR6) has no
+  bright enough to bloom: `data/lights/emissive_TR3.json` "sprites", LIGHTING.md 3.3). A track without street lamps (AL1-3, CL2, CL3, TR1, TR5, TR6) has no
   file. The owner tunes the gains in the files and the classes in `CLASSES`; "Light strength" scales everything.
 - Knocked over: a lamp with a prop index goes dark while `TrackRoad.knocked[i]` is set (it leaves the pool's set
   and fades out over `FADE_TIME`, its reflection with it) and comes back when the race restarts.
@@ -374,12 +374,12 @@ Reloaded only, part of the pool lights (switch "Track lights", strength, pool as
 animated 29-33: 5 flame frames × 16 / 60 s, 98 placed at nodes 440-832 on both sides 12 ... 14 m from the node; the
 only fire barrels in the game) each get a flickering pool light in the flame.
 
-- Data: `lights/fire_TR4.json` (committed, own measurement), the street lamp format plus the group's `"anim"`:
+- Data: `data/lights/fire_TR4.json` (committed, own measurement), the street lamp format plus the group's `"anim"`:
   `{"delay": 16, "frame_gain": [0.788, 0.706, 0.794, 1.0, 0.79]}`. The light sits in the flame core, uv (0.496,
   0.243) of the 50 x 120 sprite (the bright texels of all five frames: columns 7-41, centre row 29; per frame v
   0.222 ... 0.259), read off the glb quad: 2.27 m above the sprite's foot, 0.4 m above the drum's rim (row 45),
   so not the brief's 1.8 m, which would put it inside the drum. `frame_gain` = each frame's flame luminance (sum
-  over the flame texels of `tracks/TR4/TR4_anim_29..33.png`) over the brightest frame's (frame 3, the tall flame).
+  over the flame texels of `gamedata/tracks/TR4/TR4_anim_29..33.png`) over the brightest frame's (frame 3, the tall flame).
 - Class `fire_barrel`: energy 6.0, range 20 m (the barrels stand 12 ... 14 m to the side of the node, 6 ... 7 m from
   the road edge behind the fence; with a 12 ... 14 m range Godot's range window left almost nothing on the road),
   attenuation 1.0, inset 0, colour (255,170,60) orange-yellow,
@@ -403,7 +403,7 @@ tube runs on top of the barrier at the road edge (painted into the barrier textu
 0/GA00; they glow, "Emissive painted lights"). Real lights now sit on the tube, one every 4 nodes (about 24 m) per
 side, staggered (left at nodes ≡ 0, right at ≡ 2 mod 4), so the road edge gets a light pool every 12 m.
 
-- Data: `lights/edge_TR4.json` (committed, own measurement): the tunnel format (lamp = `[node, x, y, z]`, raw TRI
+- Data: `data/lights/edge_TR4.json` (committed, own measurement): the tunnel format (lamp = `[node, x, y, z]`, raw TRI
   axes) plus `"gain"` and `"tube"` (the measured textures with the tube's centre row as v, the node runs per side,
   the height). Measured on the glb: the tube's centre line is the iso-line v = row (12A0 / 17A0: rows 17-24 of 56,
   v 0.375; GA00: rows 2-10 of 41, v 0.1585; v tiled, every whole-number offset) on every triangle of those
@@ -437,12 +437,12 @@ Reloaded only, part of the pool lights (switch "Track lights", strength, pool as
 (EXE.md "Lights in the tracks", research table) became pool lights where they can reach the road; the rest only glow
 ("Emissive painted lights", "Glowing sprites").
 
-- Data: `lights/signs_TR4.json` (committed, own measurement), the fire format (`"prop"` = slot = the animated
+- Data: `data/lights/signs_TR4.json` (committed, own measurement), the fire format (`"prop"` = slot = the animated
   description, `"uv"`, `"anim"`, lamp = `[node, x, y, z, prop index]` read off the glb quad `prop_<i>` at uv) plus an
   optional `"frame_rgb"` in `"anim"`: the light's colour per frame (`TrackLights.anim_color`, set on the pool light
   every frame and used for the car reflection; without it the group's `rgb`). A lamp whose frame gain is 0 keeps its
   pool light (energy 0, invisible), so blinking does not fade in and out over `FADE_TIME`.
-- Positions and frames measured on the sprite textures (`tracks/TR4/TR4_anim_<slot>.png`, `TR4_0500.png`) and on
+- Positions and frames measured on the sprite textures (`gamedata/tracks/TR4/TR4_anim_<slot>.png`, `TR4_0500.png`) and on
   the glb; for every placed prop the distance from the lamp to the road surface (between the verges) and whether
   the line from the lamp to the road crosses a track surface:
 
@@ -482,9 +482,9 @@ transparent tile; the chunks of nodes 180-436 and 928-1012, both sides, so an ob
 0.6 × min(r, b)): only 12C0 among the track surfaces (06B0 has 50 stray texels; the rest are sprites); the 3D models'
 textures (`TR4_frn1*.png`, `TR4_side.png`, `TR4_top1.png`) have none.
 
-- Glow: `lights/emissive_TR4.json` entry 0/12C0 (threshold 0.15 ... 0.22 on the sRGB luminance inside the uv box u
+- Glow: `data/lights/emissive_TR4.json` entry 0/12C0 (threshold 0.15 ... 0.22 on the sRGB luminance inside the uv box u
   0.08 ... 0.26, v 0.44 ... 0.8: exactly the 397 magenta texels; strength 4), so every obelisk shines.
-- Lights: `lights/towers_TR4.json` (the edge format, `"tower"`: texture, uv (0.1758, 0.625) = the obelisk's centre
+- Lights: `data/lights/towers_TR4.json` (the edge format, `"tower"`: texture, uv (0.1758, 0.625) = the obelisk's centre
   column 22.5 and the middle of the magenta rows, u tiled, and the runs). Measured on the glb: on every 0/12C0
   triangle the point at that uv (barycentric in uv), 340 points; one lamp every 4 nodes per side (left at nodes ≡ 0,
   right at ≡ 2 mod 4, like the tubes), and only where the line from the obelisk to 2.5 m above the nearest road point
@@ -507,7 +507,7 @@ those texels read off the glb quad `prop_<i>` at that uv; for a pool light the d
 line from the lamp to 2.5 m above the road crosses a track surface (the rule of "Signs and flashers (TR4)").
 Generator scripts stay outside the repo.
 
-- **TR7 foundry** (`lights/foundry_TR7.json`, kind `foundry`; hall nodes 1012 ... 64):
+- **TR7 foundry** (`data/lights/foundry_TR7.json`, kind `foundry`; hall nodes 1012 ... 64):
   - Pour streams, d29 (slots 29-31, 3 × 5 ticks), 9 at nodes 3-36 and 1016 / 1020, 34 ... 41 m left of the road: one
     light per stream (the ladle d32 hangs right above it, so one light for both) at the stream's centroid (uv 0.506,
     0.519), 8.6 m up, 28 ... 35 m from the road edge; class `molten_pour` (255,235,150), energy 8, range 30 m,
@@ -532,15 +532,15 @@ Generator scripts stay outside the repo.
     0 ... 6 texels).
 - **TR7 curve chevrons**, d40 (slots 40 / 41, 2 × 18 ticks), 25 at curves (nodes 85-985), 6 m up, 11 ... 24 m from
   the road: frame 40 lights the left chevron, 41 the right one (warm white dots on dark blue). Glow: max 0.5 ... 0.7
-  (the blue ground and the unlit dots stay dark). Light: two groups in `lights/signs_TR7.json`, one lamp per chevron at
+  (the blue ground and the unlit dots stay dark). Light: two groups in `data/lights/signs_TR7.json`, one lamp per chevron at
   the lit dots' centroid of its frame (u 0.421 / 0.590, v 0.50: the dots form a ">" so the centroid lies near the tip,
   not at the chevron's box centre), `frame_gain` [1, 0] / [0, 1]; class `chevron` (245,237,154), energy 2, range 12 m,
   inset 0.3, size 0.4. A knocked sign switches both off.
 - **TR7 antenna** (model 2 `ANT`, 65 m left): the red warning lights glow (6 texels, saturation ≥ 0.5); no light.
 - **CY1 LED sign** "EXPRESS LANES CLOSED", d7 (static), 2 at nodes 1185 / 1519 over the road edge (5 m out, 7.2 m
-  up): glow on the amber LED dots (max 0.5 ... 0.7; the grid stays dark); light in `lights/signs_CY1.json` at the dots'
+  up): glow on the amber LED dots (max 0.5 ... 0.7; the grid stays dark); light in `data/lights/signs_CY1.json` at the dots'
   centroid (0.488, 0.482), class `led_sign` (195,172,13), energy 2, range 12 m, inset 0.3, gain 1.0.
-- **TR4 shops and backdrop** (glow only, `lights/emissive_TR4.json`): Pawn Brokers d38 (13, front slot 38: magenta
+- **TR4 shops and backdrop** (glow only, `data/lights/emissive_TR4.json`): Pawn Brokers d38 (13, front slot 38: magenta
   neon, saturation ≥ 0.5), Bondsman / Bail d39 (3), Late Nite Hotel d47 (1, 44 m up), the shops' back side slot 36
   (door lamp and the brightest door streaks inside a uv box), high-rise d40 (slots 40 / 41: windows, the back's red
   glow band), skyline d42, pyramid d43 (the red fire at the tip only, steady: the game does not animate it), facade
@@ -586,10 +586,10 @@ them (thin lines of light along the car's sides on TR4).
   change from run to run). "Light glow" 0 = exactly the old look (0 differing pixels outside the car on both).
   Emission does not light other surfaces: the road next to a strip does not get brighter (its painted light pools
   stay as they are); real light comes from the pool lights ("Track lights") only.
-- Data: `lights/emissive_<T>.json` (committed, our own measurement: names, thresholds and boxes, no game pixels):
+- Data: `data/lights/emissive_<T>.json` (committed, our own measurement: names, thresholds and boxes, no game pixels):
   `{"track", "kind": "emissive", "entries": [{"texture", "threshold": [lo, hi], "strength", "tint"?, "uv"?,
   "comment"}]}`. `texture` is the glb's material name (`background/0/12A0`) or the FAM id (`0/12A0`; the converter
-  names the materials `background/<chunk>/<id>`, the FAM ids of `lights/tunnels_<T>.json` map 1:1). Loaded in
+  names the materials `background/<chunk>/<id>`, the FAM ids of `data/lights/tunnels_<T>.json` map 1:1). Loaded in
   `TrackMaterial.apply_to` (`load_emissive`); "Light glow" sets `glow_gain` on the collected materials (`set_glow`).
 
   | Track | Texture | What | Threshold | uv box | Strength |
@@ -612,7 +612,7 @@ them (thin lines of light along the car's sides on TR4).
   roadside sprites (`prop_*`, "Glowing sprites" below); the magenta pillars are track surfaces after all: the
   obelisks of 0/12C0 ("Magenta obelisks (TR4)"). Confirmed with `--glowview` on TR4 segment 402 (the barrier tubes along both road edges).
 - Glowing sprites (TR4, 2026-12-05): roadside sprites are StandardMaterial3D, not the track shader, so they get the
-  material's own emission instead: animated descriptions listed under `"sprites"` in `lights/emissive_<T>.json`
+  material's own emission instead: animated descriptions listed under `"sprites"` in `data/lights/emissive_<T>.json`
   (`{"descr", "threshold": [lo, hi], "strength", "saturation"?, "uv"?}`) get one emission texture per frame
   (`track_material.gd` `sprite_emission`: the frame × smoothstep(lo, hi, max(r, g, b)), the HSV value, because neon is
   saturated and its luminance low; × smoothstep on the HSV saturation if given; 0 outside the uv box), set on the
@@ -675,7 +675,7 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
 Reloaded only, on by default (2026-12-16, `track_water.gd`, class `TrackWater`; panel "Sea" in "Scenery &
 rendering", reloads the track; `--nosea` / `--sea`). Knobs: [LIGHTING.md](LIGHTING.md) 2.9. The classic look's
 water, not part of Reimagined: it was born there and taken over on its own. Reimagined keeps its own sea
-(`reimagined_ocean.gd`, class `ReimaginedOcean`, "Reimagined" below: driven by `--reimagined`, `reimagined/<T>.json` "ocean", the
+(`reimagined_ocean.gd`, class `ReimaginedOcean`, "Reimagined" below: driven by `--reimagined`, `data/reimagined/<T>.json` "ocean", the
 HDRI sky and the look variants, with a far plane under the distant landscape); a track drawn in Reimagined
 (CL1 with `--reimagined`) gets that one and none of this (`TrackWater.apply`'s `reimagined`), every other track and CL1
 without `--reimagined` this one.
@@ -977,7 +977,7 @@ alpha value at which as much of those texels is left as level 0 shows. A thresho
 thin leaves (interpolation flattens their peaks). No threshold goes below `FAR_MIN` 0.4 x the cutoff (a leaf may
 grow by the blur of its level, a card never opens up as a plate).
 
-`"far_fill"` (reimagined/sets.json, per model; the roadside jacaranda: 0.5): the share of the gaps between the leaves
+`"far_fill"` (data/reimagined/sets.json, per model; the roadside jacaranda: 0.5): the share of the gaps between the leaves
 that closes from mip level 1 to 4. Without mip levels the minified map was cut at random texels and FSR 2 added
 that up to a veil of the leaves' mean opacity: two leaf cards behind each other looked closed. The filtered cut is
 full or nothing per pixel: the same mean coverage, but holes, and the jacaranda's flat crown looked thinner than
@@ -1002,7 +1002,7 @@ credit), zhangjt93's "godot-imposter" (MIT, Godot 4, another kind of impostor). 
 do besides (the dissolve to the model per pixel, the sun's shadow pass, MultiMesh instances, the FSR 2 mip bias,
 the model's own crown normals), so nothing was taken over.
 
-**The atlas** (`tools/bake_impostors.gd` + `tools/pack_impostors.py`; `reimagined/sets.json` "octa": `grid`, `frame`,
+**The atlas** (`tools/bake_impostors.gd` + `tools/pack_impostors.py`; `data/reimagined/sets.json` "octa": `grid`, `frame`,
 `super`). 8 x 8 views of 256 px in a 2048 px picture, from the upper half of the directions around the model (a
 hemi-octahedral map: the atlas' border is the horizon, 28 views about 13° apart, its centre the view from above),
 each a parallel view of the model's bounding sphere x `IMPOSTOR_K` 1.05. Three pictures per model, drawn with the
@@ -1104,7 +1104,7 @@ The default stays 4.25 until the change at 1 has been judged in the game (panel 
 atlas cards cost about 0.15 ms: three maps and three views per pixel, plus the depth step); at "Plant detail
 distance" 1: 6.31 (3.5 instead of 5.6 million triangles).
 
-**Knobs:** `reimagined/sets.json` "models": `octa` (`grid`, `frame`, `super`), `near_min`, `far_fill`;
+**Knobs:** `data/reimagined/sets.json` "models": `octa` (`grid`, `frame`, `super`), `near_min`, `far_fill`;
 `tools/bake_impostors.gd` (`--only=<model>,...`, `--octa`, `--front`; run it after changing a model, its textures,
 its tint or `--crown`), `tools/make_reimagined_props.py mips` (`FAR_MIN`); `ReimaginedProps`: `LEAF_MIP_MAX`, `--noleafmips`,
 `--noocta`, `--octaparallax=<0..1>`; `PostFx.CARD_BIAS`. Not done: the forest's and the far woods' cards (their
@@ -1119,7 +1119,7 @@ deprecated alias, as is `--modernmix` for `--reimaginedmix`) or the game panel's
 work and decided departures from classic: [REIMAGINED_TODO.md](../REIMAGINED_TODO.md). The question behind it: how far do free photographed materials
 and shaders get a track of 1996 towards a current look, without anybody painting textures? Only CL1 has a table so far.
 With the switch off nothing of it touches the scene (`ReimaginedMaterial.apply_to` / `apply_sky` return at once).
-Code: `reimagined_material.gd`; tables: `reimagined/sets.json`, `reimagined/<T>.json`; files: `assets/reimagined/` (CC0, listed in
+Code: `reimagined_material.gd`; tables: `data/reimagined/sets.json`, `data/reimagined/<T>.json`; files: `assets/reimagined/` (CC0, listed in
 [ASSETS.md](../ASSETS.md) "Third-party CC0 assets").
 
 Not to be mixed up with the panel's "Look: Classic / Modern" (`--look`, the film curve and base grade of
@@ -1161,8 +1161,8 @@ as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare).
 
 What it does:
 
-- **Materials.** `reimagined/<T>.json` "materials" maps a glb material (= one game texture) to a material class of
-  `reimagined/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven or ambientCG set of albedo, normal and
+- **Materials.** `data/reimagined/<T>.json` "materials" maps a glb material (= one game texture) to a material class of
+  `data/reimagined/sets.json` (asphalt, gravel, grass, sand, rock, concrete: each a Poly Haven or ambientCG set of albedo, normal and
   AO / roughness maps, 1K; which ones: "Ground sets for the Pacific coast" below). After `TrackMaterial.apply_to` the mapped surfaces get `ReimaginedMaterial.SHADER` instead.
   It projects the set in world space (from above, or from three sides for walls and slopes), so there are no seams
   between the game's strips and no stretching on cliffs; the game's own UV is only used for the lines, the tint and
@@ -1177,7 +1177,7 @@ What it does:
   what a 128 px texture cannot hold: its fine brightness detail around 1 (`DETAIL_K`; luminance only, so no colour of
   the photo and no pattern of its own), the normal map, roughness / AO and the specular response. The game texture's
   brightness also bends the normal a little (`ORIG_BUMP`: dark cracks lie lower). In between the two colours are mixed.
-- **Ground sets for the Pacific coast** (2026-12-18; `reimagined/sets.json` "classes"). The first sets were picked for
+- **Ground sets for the Pacific coast** (2026-12-18; `data/reimagined/sets.json` "classes"). The first sets were picked for
   the tinted photo side; at "Original ↔ photo" 0.2 the picture was mostly the upscaled game texture, and that is
   what read as painted: the shoulder's brush-stroked dark gravel, streaky asphalt, slopes of one colour. Now:
   asphalt = ambientCG Asphalt031 (grey, visible aggregate, as a chip-sealed coast road; CL1's road colour 0.43
@@ -1268,7 +1268,7 @@ What it does:
 - **Upscaled game textures** (optional, 2026-12-16). With the game's texel as the visible surface its size shows
   again: 2 ... 9 cm per texel on the road, 15 cm on the terrain. `build_assets.py --only upscale` (ASSETS.md "Upscaled
   track textures") makes x4 copies of the textures a track's table maps with realesrgan-ncnn-vulkan, into
-  `tracks/<T>/upscale/`; Reimagined shows them instead where they exist (standard textures only, not the
+  `gamedata/tracks/<T>/upscale/`; Reimagined shows them instead where they exist (standard textures only, not the
   variants T / R; panel "Upscaled textures (if built)", `--noupscale`). The game's own PNGs are not replaced, so
   the look without `--reimagined`, the variants and `TrackSurfaces` never see them. The shader knows per material
   whether it got an upscaled texture: no unsharp mask then (`SHARPEN_UP` 0: the edges are sharp already, more would
@@ -1292,7 +1292,7 @@ What it does:
   part of the road texture that only loses from being magnified (9 cm per texel along the road, smeared by the mips
   further away), and where the generated paint is worn the game's line shows through, not bare asphalt. Towards 0
   the game's red reflectors in the centre line are visible again (they are part of its texture).
-- **Sky.** `reimagined/<T>.json` "sky" names an HDRI of `reimagined/sets.json` "skies"; it replaces the horizon picture
+- **Sky.** `data/reimagined/<T>.json` "sky" names an HDRI of `data/reimagined/sets.json` "skies"; it replaces the horizon picture
   (`SKY_SHADER`), turned so that its sun stands at the scene sun's heading (it follows the panel's sun sliders; the
   elevation is the picture's own: 48° against CL1's 50°). The scene keeps its linear tonemapper, fixed ambient and
   sun energy, so the HDRI is rolled off below 1 (`SKY_KNEE`) and stays out of the bloom like the horizon picture.
@@ -1304,12 +1304,12 @@ What it does:
   viewer, as there (right in the car's scenery probe too), bent by the normal maps without tangents. `SPECULAR` is
   a little above 0 here (`SKY_REFLECT`), so the ground mirrors a hint of the sky at flat angles.
 
-- **Roadside props** (2026-12-16, `reimagined_props.gd`, table "props" of `reimagined/<T>.json`: sprite material ->
+- **Roadside props** (2026-12-16, `reimagined_props.gd`, table "props" of `data/reimagined/<T>.json`: sprite material ->
   replacement). CL1 has 827 props, all flat sprites; by count: bush 230, palm 195, umbrella tree 159, parasol 54,
   pole 53, street lamp 42, road signs 55 (seven pictures), a few boards, the boat, 29 buildings. Replaced: the three
   plants (584 props), the lamps, poles and parasols (149) and the signs; the boards, the boat and the buildings
   stay (unique pictures).
-  - Plants are 3D models (`reimagined/sets.json` "models"), scaled to the sprite's height with the foot on the sprite's
+  - Plants are 3D models (`data/reimagined/sets.json` "models"), scaled to the sprite's height with the foot on the sprite's
     foot, each turned by a fixed angle per prop. Tree = Poly Haven jacaranda_tree, bush = searsia_burchellii (its
     medium plant), both cut down by `tools/make_reimagined_props.py reduce` (the originals have 3.86 million and
     210 000 triangles: a fraction of the leaf clusters and twigs is kept and scaled up, trunk and thick branches
@@ -1362,7 +1362,7 @@ What it does:
     picture has them. The lamp (rebuilt 2026-12-16, the first one was a few straight tubes and a box): a base
     plate with bolts and a conical shoe, one conical mast of 20 sides swept in a smooth quarter circle into the
     arm (`_sweep`: one skin, smooth normals, the cross-section carried along the bend), collars, a cobra head (a
-    flattened shell) and a glass bowl under it. The lamp's head and lens sit at the lens uv of `lights/street_<T>.json`, which is where
+    flattened shell) and a glass bowl under it. The lamp's head and lens sit at the lens uv of `data/lights/street_<T>.json`, which is where
     `track_lights.gd` has its light, so nothing of the lighting moves; the lens glows (emission) when the street
     lamps burn (a dark scene, e.g. variant T). The lamp's banners are cloth: one panel on each side of the pole,
     hung between two bracket arms and bellied a little, carrying the game's banner artwork (upscaled, see below).
@@ -1502,7 +1502,7 @@ What it does:
     cannot be seen. The ranges are visibility ranges on boxes with one centre (exactly one version is drawn,
     nothing is done per frame). Tried first and thrown out: one MultiMesh per square whose mesh was swapped;
     `MultiMesh.mesh =` stalls the renderer (11 ms per frame with four swaps a frame while driving).
-  - Taken from GodotGrass (`SHADER`, licence in `reimagined/LICENSE-GodotGrass.txt`): the blade shaping (per-blade
+  - Taken from GodotGrass (`SHADER`, licence in `data/reimagined/LICENSE-GodotGrass.txt`): the blade shaping (per-blade
     hashes, clump noise for height, turn and bend), the wind (two scrolling noise fields for direction and strength:
     gusts travel across the field as waves, the turbulence runs up the blade) and the view-space thickening of
     blades seen edge-on.
@@ -1606,7 +1606,7 @@ What it does:
     (`models`, `rows`, `spacing`, `size`, `near`); `reimagined_forest.gd`: the same as constants (`SPACING`, `ROWS`,
     `FIRST`, `HEIGHT`, `CANOPY`, `MODEL_DEPTH`, `DEPTH`, `THIN`, `THIN_END`, `BUSH_ROWS`, `BUSH_SPACING`,
     `BUSH_SIZE`, `BUSH_NEAR`, `BRIGHT`), `EDGE_LOW`, `EDGE_RISE`, `JITTER`, `SHADE`, `SHADE_DEEP`, `HUE`, `MIX_M`,
-    `MIX_LOOSE`, `GAIN` (x the models' colour against their cards'), `CELL`, `BLOCK`; `reimagined/sets.json` "models":
+    `MIX_LOOSE`, `GAIN` (x the models' colour against their cards'), `CELL`, `BLOCK`; `data/reimagined/sets.json` "models":
     `near` and `tint` of the six trees.
   - Open: no cypress, live oak or eucalyptus (Poly Haven has none; the firs and the three broad-leaved trees
     stand in); the broad-leaved models' leaves are big seen close up; the trees do not move in the wind;
@@ -1746,7 +1746,7 @@ What it does:
 The first Reimagined did not read as a sunny day at the sea: a whitish sky (a highveld sky with veil clouds), flat
 light (ambient 0.4 against a sun of 0.8: shadows at 40 % of the lit ground), a warm grade made for the painted
 horizon, and a matte grey-blue sea that took the pale horizon's colour from 1.1 km on. A look variant is one coherent
-set of sky, light, colour and sea for a track: `reimagined/<T>.json` "look" = `{"default": name, "variants": {name:
+set of sky, light, colour and sea for a track: `data/reimagined/<T>.json` "look" = `{"default": name, "variants": {name:
 entry}}`. Picked by `--lookvar=<name>` or the panel's "Look variant" (below "Original ↔ photo"; reloads the track),
 else the table's default. Only with `--reimagined` and the standard textures (T / R keep their own light); with the look
 off nothing of it runs. Code: `ReimaginedMaterial.begin_track` (main.gd calls it before `SceneLight.start_track`).
@@ -1950,7 +1950,7 @@ has the look).
 What keeps the game's texture: everything not in the table (on CL1: of
 the props the boards, the boat and the buildings, and every animated or
 glowing sprite; the painted bushes and trees at the edge only with `--noforest`), and whatever the table
-says, every emissive painted light (`lights/emissive_<T>.json`) and every cut-out texture (alpha).
+says, every emissive painted light (`data/lights/emissive_<T>.json`) and every cut-out texture (alpha).
 
 What it does not touch: meshes, material names, the virtual road, `TrackSurfaces` (it reads the glb file, not the
 scene), so grip, skid marks, dust and sound are the same either way; `verify/reimagined_surfaces.gd` checks that.
@@ -1958,11 +1958,11 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/rei
 | knob | where | default | effect |
 |---|---|---|---|
 | `--reimagined`, panel "Reimagined track (experimental, CL1)" | `ReimaginedMaterial.enabled`, `add_control` | off | the whole look; reloads the track |
-| class table | `reimagined/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
-| track table | `reimagined/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
-| paint colours | `reimagined/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
+| class table | `data/reimagined/sets.json` "classes": `set`, `tile` (m per repeat), `mean` (linear mean of the albedo map), `triplanar`, `normal` | per class | which files, how big, how projected, how bumpy |
+| track table | `data/reimagined/<T>.json` "materials": `class`, `b` + `mask` [mode, lo, hi], `tint`, `tint_lod`, `color`, `lines`, `wear` | per texture | what a game texture becomes |
+| paint colours | `data/reimagined/sets.json` "paint" | white 0.86 / 0.86 / 0.83, yellow 0.85 / 0.66 / 0.10 (sRGB) | the lines' colours |
 | "Original ↔ photo", `--reimaginedmix=<k>` | `ReimaginedMaterial.photo`, `PHOTO_DEFAULT`, `set_photo` | 0.2 | 0 = the game's texture + the set's detail, normal, roughness; 1 = the set's picture; applied at once |
-| "Upscaled textures (if built)", `--noupscale` | `ReimaginedMaterial.upscaled`, `upscale_textures` | on | show `tracks/<T>/upscale/` where it exists; reloads the track |
+| "Upscaled textures (if built)", `--noupscale` | `ReimaginedMaterial.upscaled`, `upscale_textures` | on | show `gamedata/tracks/<T>/upscale/` where it exists; reloads the track |
 | `DETAIL_K`, `DETAIL_K_UP` | `reimagined_material.gd` | 2.0, 1.2 | original side: × the set's fine brightness detail on the game texel (`_UP`: on an upscaled texture) |
 | `SHARPEN`, `SHARPEN_UP` | | 0.6, 0 | original side: unsharp mask on the magnified game texture; 0 = plain bilinear |
 | `ORIG_BUMP` | | 0.015 | original side: relief from the game texture's brightness (m per unit) |
@@ -1975,31 +1975,31 @@ scene), so grip, skid marks, dust and sound are the same either way; `verify/rei
 | `PAINT_ROUGHNESS` | | 0.55 | roughness of the painted lines |
 | `SKY_EXPOSURE`, track "sky" `exposure` | | 1.0 | × the HDRI |
 | `SKY_KNEE` | | 0.7 | where the HDRI's roll-off towards 1 starts |
-| "Look variant", `--lookvar=<name>` | `ReimaginedMaterial.look_var`, `begin_track`; `reimagined/<T>.json` "look" | CL1: `pch` | sky, light, colour and sea as one set ("Look variants" above); reloads the track |
-| props table | `reimagined/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `reimagined/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
+| "Look variant", `--lookvar=<name>` | `ReimaginedMaterial.look_var`, `begin_track`; `data/reimagined/<T>.json` "look" | CL1: `pch` | sky, light, colour and sea as one set ("Look variants" above); reloads the track |
+| props table | `data/reimagined/<T>.json` "props": `model` (+ `height_k`) or `sign` ("diamond" / "rect", `back_view`, `face`), `range` m; `data/reimagined/sets.json` "models": `file`, `centre`, `sink` | per sprite | which sprite becomes which model / a 3D sign |
 | `RANGE_DEFAULT`, `RANGE_MARGIN` | `reimagined_props.gd` | 300 m, 15 m | built object within, sprite beyond; the fade's length |
 | "Plant detail distance", `--lod=<k>` | `ReimaginedProps.lod_k` | 4.25 (0.5 ... 6) | × every model's `near` and `lod_from`; reloads the track. 1 halves the plants' flicker under FSR 2 ("Octahedral impostors": the table) |
 | "Plant shadows from the models", `--plantshadows=full` | `ReimaginedProps.shadows_full` | off | near plants' sun shadows from the model instead of the card; reloads the track |
-| `"thin"` | `reimagined/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
+| `"thin"` | `data/reimagined/<T>.json` "props", per sprite | CL1 umbrella tree 0.35 | share of the sprite's plants left out (only beyond the road's walls) |
 | `FADE` | `reimagined_props.gd` | 15 % of the distance, at least 8 m | length of the dissolve between two levels of a plant |
 | `--crown=<far>`, `--crownnear=<near>` | `ReimaginedProps.crown_far`, `crown_near`; `CROWN_DIST`, `CROWN_CENTRE`; sets.json "models": `crown` | 0.85, 0.5; 10 ... 50 m; 0.1 | blend of the leaves' normals to the crown's (0 = the leaves' own, as before); the far value is baked into the cards: re-bake after changing it |
 | `--noleafmips` | `ReimaginedProps.leaf_mips`, `LEAF_MIP_MAX`, `props/leaf_alpha.json` | mipmaps on, up to level 5 | the plant models' maps read without their mip levels, the leaves' threshold 0.4 x the cutoff from mip level 1 ... 4: the state before 2026-12-18 ("Leaf textures with mipmaps") |
 | `--noocta`, `--octaparallax=<0..1>` | `ReimaginedProps.octa_on`, `octa_parallax`; sets.json "models": `octa`, `near_min`, `far_fill` | on, 1 | the plants' far cards as the one front picture also where a view atlas is baked; x the atlas cards' depth correction ("Octahedral impostors") |
 | `--noleafa2c` | `ReimaginedProps.leaf_a2c` | on | the models' leaves without alpha to coverage (measuring: 0.2 ms of 2.4 at the start, 5120 x 1440) |
-| built props | `reimagined/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
-| `tint`, `near`, `lod`, `lod_from` | `reimagined/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near` (never nearer than `near_min`: the palm, 240 m), impostor card beyond; the coarser model's file and where it starts |
+| built props | `data/reimagined/<T>.json` "props": `lamp` (`pole_u`, `arm_v`, `head`, `lens`, `banner`), `pole` (`u`, `top_v`, `board`), `parasol` (`foot`, `hub`, `radius`, `lean`, `colors`) | per sprite | uv positions in the sprite's picture the parts are built from |
+| `tint`, `near`, `lod`, `lod_from` | `data/reimagined/sets.json` "models" | jacaranda leaves 0.42 / 0.5 / 0.35, bush 0.56 / 0.63 / 0.49 (all leaf tints × 0.7 on 2026-12-17 for more contrast); near: tree 80, palm 120, bush 50, slope bush 55, rocks 60 m; coarser model from: tree 30, bush 20 m | rgb factor on a model's leaves; model within `near` (never nearer than `near_min`: the palm, 240 m), impostor card beyond; the coarser model's file and where it starts |
 | `ALPHA_FAR`, `NEAR_DEFAULT`, `IMPOSTOR_K` | `reimagined_props.gd` | 0.2, 60 m, 1.05 | the card's alpha threshold at small mip levels; default near; picture size / model extent |
 | `CARD_BIAS` (`--cardbias=<x>`) | `post_fx.gd` | 1 | FSR 2 only: mip levels the plants' cards read their picture coarser (0 = as in the other modes; from 2 on the crowns turn into blobs) |
 | `SIGN_THICK`, `SIGN_POST_R`, `METAL` | | 6 mm, 3.5 cm, grey 0.62 | the sign plate, its post, the galvanised steel |
 | `POST_COLOR`, `POST_SIDES` | | grey 0.56, 10 | the sign posts and the boards' backs |
 | plant presets | `tools/make_reimagined_props.py` `PRESETS`, `palm()` | | how much of a plant is kept; the palm's shape |
-| sky table | `reimagined/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
+| sky table | `data/reimagined/sets.json` "skies": `file`, `sun_u`, `sun_elev`, `horizon` | | the sun's place in the picture, the haze colour |
 | "Distant landscape" (tab Reimagined), `--nohorizon` | `ReimaginedHorizon.enabled`, table "horizon" | on | the land beyond the track's terrain (above); reloads the track |
 | `HAZE_K`, table `haze` | `reimagined_horizon.gd`, `SceneLight.haze_far` | 0.3 | × the track's own haze density while the landscape shows (1 = the scene's haze as without it) |
 | `--nohorizoncache` | `ReimaginedHorizon.cache` | cache on | build the landscape on every load |
-| table "trees": `per_km2`, `behind_walls` | `reimagined/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall that is still drawn (`WALL_TREES` 3 without) |
+| table "trees": `per_km2`, `behind_walls` | `data/reimagined/<T>.json` "horizon" | CL1: 1100, 1 | far tree cards per km² of wood; per 6 m right behind a painted tree wall that is still drawn (`WALL_TREES` 3 without) |
 | `--noforest` | `ReimaginedForest.enabled` | on | the painted tree walls stay, no forest ("Forest" above) |
-| table "forest": `density` | `reimagined/<T>.json` | CL1: 1 | x the forest's plants per m² (spacings / √density); the other entries: "Forest" above |
+| table "forest": `density` | `data/reimagined/<T>.json` | CL1: 1 | x the forest's plants per m² (spacings / √density); the other entries: "Forest" above |
 | `TRI_MIN` | `reimagined_material.gd` `SHADER` | 0.03 | a side of the three-sided projection that would count less is not read |
 | `--perf`, `--perfsize=`, `--perfframes=` | `perf_probe.gd` | | the render cost probe ("Cost" below) |
 
@@ -2113,12 +2113,12 @@ Not in the game (modernisation). The game draws the car unlit; NFSSE Reloaded li
 sun shadows of the track and of the car itself, ambient, tunnel light) and gives each part of it its own material.
 
 - Material maps: the models are split only by texture, and paint, windows, black trim and lamps are painted into
-  the same pictures, so `materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
+  the same pictures, so `data/materials/<CAR>.json` (in the repository: no game pixels, only class letters and UV
   shapes) gives every texel a class: paint, glass, trim (black plastic, grilles, underside), chrome (chrome,
   headlights), rubber, light (lamp lenses). Format: toolkit/docs/FORMATS.md "Car material maps". At load each
   texture's entry is rasterised into a class-id texture of the texture's size (nearest), or, where
-  `materials/fine/<CAR>.json` has a fine map made from exactly that raster, the fine one (below). Written by
-  `python3 toolkit/nfsse/car_materials.py suggest --no-low cars/model/<CAR> materials/<CAR>.json` (colour heuristic: near
+  `data/materials/fine/<CAR>.json` has a fine map made from exactly that raster, the fine one (below). Written by
+  `python3 toolkit/nfsse/car_materials.py suggest --no-low gamedata/cars/model/<CAR> data/materials/<CAR>.json` (colour heuristic: near
   black = trim, grey = glass (darker grey = trim), bright grey = chrome, saturated red/orange/yellow away from the
   paint colour and the tail-light texels = light, the rest paint; white, silver and black cars by the grey value of
   the paint) and corrected by hand: `regions` (rectangles or polygons in UV or, with `"px": true`, in texels) are
@@ -2134,9 +2134,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   (the heuristic read their dark middles as trim, which split the rear window into three parts). A car without a map
   is drawn as paint everywhere (lit, with the paint values).
 - Fine class maps (2026-12-18; TODO "Car material maps in a higher resolution"): one class per game texel made
-  every paint / trim / glass / chrome border a texel stair-step in gloss and reflection. `materials/fine/<CAR>.json`
-  (`python toolkit/nfsse/car_materials.py fine --no-low cars/model/<CAR> materials/<CAR>.json
-  materials/fine/<CAR>.json`, format and method in FORMATS.md) holds, per texture of more than one class, the classes at
+  every paint / trim / glass / chrome border a texel stair-step in gloss and reflection. `data/materials/fine/<CAR>.json`
+  (`python toolkit/nfsse/car_materials.py fine --no-low gamedata/cars/model/<CAR> data/materials/<CAR>.json
+  data/materials/fine/<CAR>.json`, format and method in FORMATS.md) holds, per texture of more than one class, the classes at
   4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed, pulled towards the
   picture's colour edges; regions rasterised as vectors; every texel keeps its class, the shares per texture within
   0.5 %). `CarMesh.class_texture` uploads it with a mip chain of nearest-picked ids (a mean of ids would be another
@@ -2160,7 +2160,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   exactly what `class_image` rasterises. Saving (Ctrl+S) bakes every edited texture into one full-resolution `grid` at
   the texture's size (its `regions` are dropped, `default` = its most frequent class); untouched textures and the
   top-level keys stay byte for byte, `source` gets " + editor" once, the result is checked against the editor's
-  classes before it is written, and the old file goes to `materials/<CAR>.json.bak` (git-ignored) before the first
+  classes before it is written, and the old file goes to `data/materials/<CAR>.json.bak` (git-ignored) before the first
   save of a session. Code: `tools/material_editor.gd` (UI), `tools/material_map_edit.gd` (load, bake, save; the
   only change in `car_mesh.gd` is the key -> material table `mat_keys`). `--selftest` runs scripted edits headless.
 - Shaders: `BODY_LIT_SHADER` / `TYRE_LIT_SHADER` use Godot's standard lighting (sun, its shadows with the
@@ -2461,7 +2461,7 @@ Auto / On / Off. Brake lights glow strongly on every track.
   Panel "Headlight glare" and "Beam in fog", both apart from "Headlight strength" (the light on the road).
 - **Red road light:** a shadowless SpotLight3D behind the car aimed 30° down, 0.5 with the tail lights, 2.5 braking,
   faded together with the brake (0.12 s).
-- **Lamp positions** (`lights/cars.json`, measured by `verify/car_lights.gd` from the high body model and the
+- **Lamp positions** (`data/lights/cars.json`, measured by `verify/car_lights.gd` from the high body model and the
   material maps; `-- --write` regenerates): left lamp in metres (car frame, y up, z forward), lens radius, class.
 
 | Car | Front lamp (m) | Source | Class, r | Tail lamp (m) | Note |
@@ -2476,7 +2476,7 @@ Auto / On / Off. Brake lights glow strongly on every track.
 | TRAFFC | 0.908, 0.772, 1.763 | override (uv of topp) | glass, 0.12 | 0.761, 1.212, -2.219 | headlight cluster painted on topp; light texels = side markers |
 | TSUPRA | 0.560, 0.678, 1.948 | override (light of topv, rect) | light, 0.24 | 0.388, 0.847, -2.212 | the headlamp units; the rect keeps the radius short of the amber bumper indicators |
 
-Traffic and cop models in `cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
+Traffic and cop models in `gamedata/cars/model` are not drawn yet (no opponents / traffic, no material maps). Every knob,
 the beam pattern and the budget: docs/LIGHTING.md 1.8 and 2.6; check: `verify/car_lights.gd` (and `-- --track=TR4`).
 
 ## Particle effects
@@ -2501,9 +2501,9 @@ tunnels, night, cockpit view, crash smoke, AL3 snow.
   `GPUParticles3D` per puff effect (smoke, dust, powder, crash) for all cars, each with its own draw material
   (colour, erosion, shape, light), `emitting` off, every puff placed by `emit_particle` (position, velocity, colour,
   custom; Forward+ / Mobile only). main.gd hands it the scene's sun and environment (`fx.sun`, `fx.env`) for the
-  lighting. Motion in `fx/puff_process.gdshader`, drawing in `fx/puff.gdshader`. The stones stay as before: per rear
+  lighting. Motion in `assets/fx/puff_process.gdshader`, drawing in `assets/fx/puff.gdshader`. The stones stay as before: per rear
   wheel a time-based `GPUParticles3D` with a `ParticleProcessMaterial` and an own 16 px stone sprite. The snow grains
-  (below) have one more shared `GPUParticles3D` of tiny 3D meshes, moved by `fx/grain_process.gdshader`.
+  (below) have one more shared `GPUParticles3D` of tiny 3D meshes, moved by `assets/fx/grain_process.gdshader`.
 
 ### What makes smoke (SmokeSource)
 
@@ -2574,7 +2574,7 @@ burnout (contact point still, slip 20 m/s) emits up to 2 × 20 / 0.07 = 571 puff
 from many fine puffs.
 **Tyre smoke by strength** s: the spacing is divided by lerp(`SMOKE_RATE` 0.6, 1, s) (not far below 1: fewer puffs
 would show as separate blobs), the opacity × lerp(`SMOKE_ALPHA` 0.15, 1, s), the size (birth and end) × lerp(`SMOKE_SIZE`
-0.8, 1.15, s) (per puff in CUSTOM.w, read by fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
+0.8, 1.15, s) (per puff in CUSTOM.w, read by assets/fx/puff_process.gdshader); below `SMOKE_EPS` 0.01 no puffs at all. Crash
 smoke is emitted by time (`CRASH_RATE` 22 per s). A puff starts with `inherit` of the contact point's velocity, a push
 along the slip (`push` × slip, at most `push_max`; dust and powder: thrown backwards by the ground speed), `up` m/s
 upwards and a little random (± `spread`, default 0.1 m/s, `jitter` m in place); then it relaxes towards its drift (the shared `WIND`
@@ -2607,7 +2607,7 @@ looked lumpy and low-resolution on 10 m quads):
   (the owner, twice: 50 % more transparent; the last time judged by how the OPPONENTS' dust looks in a pack, where
   several cars' clouds overlap, not by the own car's). Spacing 0.8 m / lerp(`DUST_RATE` 0.15, 1, strength): at 90 km/h on TR1 about 15 ... 25 puffs
   per second per rear wheel; below `DUST_EPS` 0.02 (slow) no puffs at all.
-- **Texture (own, soft):** dust no longer uses the smoke flipbook (`FX.dust.soft_tex`, fx/puff.gdshader
+- **Texture (own, soft):** dust no longer uses the smoke flipbook (`FX.dust.soft_tex`, assets/fx/puff.gdshader
   `soft_mode`): a round body falling softly to 0 at the quad's inscribed circle ((1 − r²)^1.6, no rim) × a
   high-resolution, low-frequency noise (`_dust_texture`: `DUST_TEX_SIZE` 512 px seamless FastNoiseLite simplex fbm,
   frequency `DUST_TEX_FREQ` 0.006 per px = about 3 shapes across, `DUST_TEX_OCT` 4 octaves at gain `DUST_TEX_GAIN`
@@ -2643,7 +2643,7 @@ looked lumpy and low-resolution on 10 m quads):
 
 Packed snow on a snow shoulder (AL3) throws up fine crumbs, thrown and falling like the gravel stones (the owner,
 2026-12-13, after the clips7 review: the clumps were too coarse; before that 4 ... 10 cm lumps, 3D, tumbling, renamed
-from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx/grain_process.gdshader`):
+from "snow clumps": `CLUMP_*` → `GRAIN_*`, `assets/fx/clump_process.gdshader` → `assets/fx/grain_process.gdshader`):
 - **Emission** (`_emit_grains`): per rear wheel by ground distance in small **bursts**: one burst of `GRAIN_BURST` 6
   grains every `GRAIN_SPACING` 0.12 m / strength / LOD (clumps: one every 0.13 m, so about 6.5 × as many particles),
   at most 32 bursts per wheel and frame, at the base's path of the frame (`GRAIN_LIFT` 0.12 m up, `GRAIN_BACK`
@@ -2653,7 +2653,7 @@ from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx
   (was 50°), ± `GRAIN_SPREAD` 1.5 m/s sideways; every grain ± `GRAIN_JITTER` 0.5 m/s per axis around it (a spray,
   not a line). Size `GRAIN_SIZE` **1 ... 3 cm** (was 4 ... 10) × lerp(0.8, 1, strength). No puff budget (the meshes
   are cheap); the verify drive onto the AL3 snow (from 100 km/h, 47 ticks out) throws about 2200 grains.
-- **Motion** (`fx/grain_process.gdshader`, unchanged): gravity, air drag `GRAIN_DRAG` 0.4 /s, tumbling about a
+- **Motion** (`assets/fx/grain_process.gdshader`, unchanged): gravity, air drag `GRAIN_DRAG` 0.4 /s, tumbling about a
   random axis (`GRAIN_TUMBLE` 3 ... 12 rad/s). Each grain carries its burst's GROUND PLANE (CUSTOM.x the plane's
   height at x = z = 0, COLOR.rg its slopes); when its lower side reaches it, it **lands**: it stops after a short
   slide and **crumbles** within `GRAIN_CRUMBLE` **0.12 s** (was 0.22; squashed flat, spread, then gone). At most
@@ -2697,7 +2697,7 @@ from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx
   none above its LOD cap, the near car gets more than the far one, a car wanting little gets all of it; a burnout cut
   to ¼ of its rate emits about ¼ of the puffs.
 
-### Lifetime curves (fx/puff_process.gdshader, fx/puff.gdshader)
+### Lifetime curves (assets/fx/puff_process.gdshader, assets/fx/puff.gdshader)
 
 - **Size** (quad side): `size.x` at birth to `size.y` at the end along age^`grow_pow` (< 1: fast at first, then slowly),
   × 1 ± `SIZE_VARY` per puff. The flipbook's own puff fills about 45 % of the quad at the first frames used and 85 % at
@@ -2715,7 +2715,7 @@ from "snow clumps": `CLUMP_*` → `GRAIN_*`, `fx/clump_process.gdshader` → `fx
 - **Flipbook frame:** a random first frame in `FLIP_FIRST` (14 ... 22; the earlier frames show the round source of
   the simulation), then played to frame 63 over the life, the two nearest frames blended.
 
-### Six-way lit flipbook (fx/smoke_sixway_a.png, _b.png)
+### Six-way lit flipbook (assets/fx/smoke_sixway_a.png, _b.png)
 
 Baked by `tools/bake_smoke.py` (Blender, own work, ASSETS.md): a Mantaflow gas simulation of one puff (a 0.28 m sphere
 bursting outwards for 10 frames, gentle turbulence field, vorticity, wavelet noise, slow dissolve, no gravity), 64
@@ -2741,7 +2741,7 @@ blender --background --factory-startup --python tools/bake_smoke.py -- fx
 `--quick` (32 px, low resolution, about 1.5 min) checks the script; `--px=`, `--res=`, `--samples=` override frame
 size, simulation resolution and samples for tests. Every other value is a constant at the top of the script.
 
-**Shader** (`fx/puff.gdshader`): a camera-facing quad turned by the puff's angle, **unshaded**: it lights itself from
+**Shader** (`assets/fx/puff.gdshader`): a camera-facing quad turned by the puff's angle, **unshaded**: it lights itself from
 uniforms that `CarParticles._light()` sets every frame from the scene (the sun's direction, its colour × energy, the
 environment's ambient colour × energy; all linear), because Godot's per-pixel light loop and shadow lookup were about
 85 % of the smoke's GPU time (see "Performance"). The sun lights a puff through the six maps facing it: weights =

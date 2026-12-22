@@ -1,4 +1,4 @@
-## The game's 3D car model, read from the export of toolkit/nfsse/cfm.py (res://cars/model/<CAR>/<CAR>.json and the
+## The game's 3D car model, read from the export of toolkit/nfsse/cfm.py (res://gamedata/cars/model/<CAR>/<CAR>.json and the
 ## texture PNGs; EA data, git-ignored). Format: toolkit/docs/FORMATS.md "Car models", the game's use: toolkit/docs/EXE.md "Car model".
 ## The high-poly ORIP is built into ArrayMeshes at run time: model units × 1/128 m, game axes (x right, y up,
 ## z forward) with x negated into the Reloaded frame (x left), origin = the car's origin on the road (the tyres
@@ -119,7 +119,7 @@ const LAND_PITCH := 0.3
 
 ## Car materials (Reloaded modernisation, game panel "Car materials", default on; off = the game's unlit look,
 ## the old shaders TYRE_SHADER / BODY_SHADER, pixel-identical). The game's model is split only by texture, paint,
-## windows, trim and lamps are painted into the same pictures, so a material map (res://materials/<CAR>.json,
+## windows, trim and lamps are painted into the same pictures, so a material map (res://data/materials/<CAR>.json,
 ## written by toolkit/nfsse/car_materials.py, format in toolkit/docs/FORMATS.md "Car material maps") gives every
 ## texel a class, rasterised at load into a class-id texture at the texture's size (nearest). The lit shaders
 ## (BODY_LIT_SHADER, TYRE_LIT_SHADER) use Godot's standard lighting: the sun with its shadows (soft-shadow and
@@ -258,7 +258,7 @@ void light() {
 }
 """
 const MAT_DIR := GamePaths.MATERIALS
-## Fine class maps (Reloaded 2026-12-18, the TODO "Car material maps in a higher resolution"): res://materials/fine/
+## Fine class maps (Reloaded 2026-12-18, the TODO "Car material maps in a higher resolution"): res://data/materials/fine/
 ## <CAR>.json (toolkit/nfsse/car_materials.py fine, format in toolkit/docs/FORMATS.md "Car material maps") holds per
 ## texture a class map at 4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed,
 ## pulled towards the picture's colour edges; regions rasterised as vectors), made from exactly the map's raster
@@ -508,7 +508,7 @@ static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): 
 static var horizon_gain := HORIZON_GAIN     # "Horizon in coat" (--horizon=<k>): grazing sky / ground in the coat, 0 ... 2
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
-var _fine_map := {}                     # material-map key -> entry of materials/fine/<CAR>.json (while building)
+var _fine_map := {}                     # material-map key -> entry of data/materials/fine/<CAR>.json (while building)
 
 const TYRE_SHADER := """
 shader_type spatial;
@@ -539,7 +539,7 @@ void fragment() {
 
 ## Lamp glow of both body shaders (car_lights.gd: set_lamps, set_glow): the tail mask's texels (palette index 254)
 ## glow tail_glow × the car's lit tail colour (tail lights, brake lights); the brake-only texels (the mask's green
-## channel: third brake lights listed in lights/cars.json "brake_only", brake_mask) glow tail_glow - tail_only, the
+## channel: third brake lights listed in data/lights/cars.json "brake_only", brake_mask) glow tail_glow - tail_only, the
 ## brake part alone (tail_only = the tail lights' part of tail_glow: 0 with the lights off or at full brake); the texels of class head_cls within
 ## head_ps.w m of the head lamp (head_ps.xyz, the left lamp, x mirrored) glow head_glow × warm white, a little of the
 ## texture's brightness kept, the edge soft. Both 0: nothing of this runs.
@@ -802,7 +802,7 @@ varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
 }
-// the class map around uv (class_texture: one id per texel, finer than the picture where materials/fine has it, a
+// the class map around uv (class_texture: one id per texel, finer than the picture where data/materials/fine has it, a
 // nearest mip chain): the 2 × 2 class texels around uv at the level of the pixel's footprint (lod) and their
 // bilinear weights, so the classes' values blend over a quarter of a picture texel instead of stepping per texel
 void cls_fetch(vec2 uv, float lod, out ivec4 ids, out vec4 w) {
@@ -1098,7 +1098,7 @@ var fall_rate := 0.0                    # the fastest descent relative to the ro
 var air_pitch := NAN                    # car.pitch while in the air for more than 0 ticks (landing pitch kick)
 var wheel_drop := 0.0                   # as drawn: the wheels below their rest position (m)
 var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
-var mat_map := {}                       # texture key -> entry of materials/<CAR>.json ({} = no map: all paint)
+var mat_map := {}                       # texture key -> entry of data/materials/<CAR>.json ({} = no map: all paint)
 var mat_source := ""                    # the map's 'source' ("" = no map)
 var mat_fine := {}                      # material-map key -> the scale of its class texture (1 = the picture's, FINE_DIR)
 var mat_keys := {}                      # material-map key -> its body ShaderMaterials (tools/material_editor.gd: live update)
@@ -1503,7 +1503,7 @@ static func _shader(code: String) -> Shader:
 		var sh := Shader.new(); sh.code = code; _shaders[code] = sh
 	return _shaders[code]
 
-## The material map of `car` (res://materials/<CAR>.json, see MAT_DIR), {} if there is none or it is not valid
+## The material map of `car` (res://data/materials/<CAR>.json, see MAT_DIR), {} if there is none or it is not valid
 ## (check_material_map; the reasons are printed).
 static func load_material_map(car: String) -> Dictionary:
 	var path := "%s/%s.json" % [MAT_DIR, car]
@@ -1573,7 +1573,7 @@ static func class_image(e: Dictionary, size: Vector2i) -> Image:
 				if inside: ids[y * w + x] = c
 	return Image.create_from_data(w, h, false, Image.FORMAT_R8, ids)
 
-## The fine class map of `car` (res://materials/fine/<CAR>.json, see FINE_DIR), {} if there is none or it is not of
+## The fine class map of `car` (res://data/materials/fine/<CAR>.json, see FINE_DIR), {} if there is none or it is not of
 ## the format.
 static func load_fine_map(car: String) -> Dictionary:
 	var path := "%s/%s.json" % [FINE_DIR, car]
@@ -1794,7 +1794,7 @@ func set_daylight(d: float) -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("tunnel", 1.0 - daylight)
 	_set_coat_gain()
 
-## The head lamp for the lens glow (car_lights.gd, lights/cars.json): `p` the left lamp in the model frame (m, x =
+## The head lamp for the lens glow (car_lights.gd, data/lights/cars.json): `p` the left lamp in the model frame (m, x =
 ## left; the right one mirrored), `r` the lens radius, `cls` the lens texels' class (MAT_CLASSES index).
 func set_lamps(p: Vector3, r: float, cls: int) -> void:
 	lamp_ps = Vector4(p.x, p.y, p.z, r); lamp_cls = cls if cls >= 0 else 5
@@ -1814,7 +1814,7 @@ func set_glow(head: float, tail: float, only := 0.0) -> void:
 
 ## The tail mask texture of `mask` (the 254 texels white) for texture `tex` (its PNG's base name): r = every 254
 ## texel, g = the brake-only ones: the 8-connected components whose bounding box lies inside a rect of a `rules`
-## entry {"texture": tex, "rect": [x0, y0, x1, y1]} (texels, inclusive; lights/cars.json "brake_only": third brake
+## entry {"texture": tex, "rect": [x0, y0, x1, y1]} (texels, inclusive; data/lights/cars.json "brake_only": third brake
 ## lights, which glow with the brake only, not as tail lights).
 static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 	var w := mask.get_width(); var h := mask.get_height()

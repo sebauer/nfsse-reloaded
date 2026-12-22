@@ -54,7 +54,7 @@ func _max_amount(r: TrackRoad, s0: int, s1: int) -> float:
 
 func _check_roads() -> void:
 	var tr1 := _road("TR1")
-	if tr1 == null: _expect(false, "tracks/TR1 missing"); return
+	if tr1 == null: _expect(false, "gamedata/tracks/TR1 missing"); return
 	_expect(_max_amount(tr1, 0, tr1.count) == 0.0, "TR1: no tunnel light on the whole lap (arches 18 / 42 m)")
 	var tr7 := _road("TR7")
 	if tr7 != null:

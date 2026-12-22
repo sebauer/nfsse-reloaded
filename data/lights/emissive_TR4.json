@@ -4,7 +4,7 @@
   {"texture": "0/12A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "barrier: blue-white light tube on top (rows 15-28 of 56); the grille and painted reflections below stay unlit"},
   {"texture": "0/17A0", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.25, 1.0, 0.53], "comment": "same picture as 12A0 (second barrier stretch)"},
   {"texture": "0/GA00", "threshold": [0.55, 0.85], "strength": 6.0, "uv": [0.0, 0.0, 1.0, 0.35], "comment": "barrier fence (left / right fence of nearly every chunk): the same light tube, rows 1-13 of 41"},
-  {"texture": "0/06C0", "threshold": [0.42, 0.6], "strength": 4.0, "uv": [0.0, 0.08, 1.0, 0.42], "comment": "tunnel ceiling: 2 x 2 amber bars (lights/tunnels_TR4.json); orange speckle below the threshold"},
+  {"texture": "0/06C0", "threshold": [0.42, 0.6], "strength": 4.0, "uv": [0.0, 0.08, 1.0, 0.42], "comment": "tunnel ceiling: 2 x 2 amber bars (data/lights/tunnels_TR4.json); orange speckle below the threshold"},
   {"texture": "0/09C0", "threshold": [0.25, 0.45], "strength": 4.0, "uv": [0.0, 0.05, 1.0, 0.4], "comment": "arch 88-91 ceiling: 2 x 2 amber bars"},
   {"texture": "0/12C0", "threshold": [0.15, 0.22], "strength": 4.0, "uv": [0.08, 0.44, 0.26, 0.8], "comment": "outermost terrain strips (0 / 9) at nodes 180-436, 928-1012: dark obelisk with two magenta neon strips (columns 15-30, rows 60-100 of 128, sRGB luminance 0.27); exactly the 397 magenta texels pass (the obelisk body is below 0.15)"},
   {"texture": "0/07B0", "threshold": [0.35, 0.55], "strength": 4.0, "comment": "house fronts of the outer terrain strips: the lit windows only (bright texels; the dark facades stay below)"},

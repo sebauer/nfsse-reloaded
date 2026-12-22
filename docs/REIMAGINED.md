@@ -53,10 +53,10 @@ apply to Reimagined tracks but are track-independent; see docs/GRAPHICS.md "Car 
   (pixel-identical where measured). Physics, AI, collision and sound are untouched: everything is visual only.
   Props that move keep the game's collision position (`TrackRoad.prop_pos`); a visual offset is allowed and must be
   stated.
-- Data-driven per track: generic code, one table `reimagined/<T>.json`; shared catalogue `reimagined/sets.json`.
+- Data-driven per track: generic code, one table `data/reimagined/<T>.json`; shared catalogue `data/reimagined/sets.json`.
 - **No EA data in the repo, ever.** Game-derived data (textures, horizon pictures, upscaled game textures, the
   extracted horizon silhouette) is produced locally at build/load time from the CD ISO (see ASSETS.md, build_assets.py)
-  and stays git-ignored (`tracks/`, `cars/`). Only generators, tables and own/third-party assets are committed.
+  and stays git-ignored (`gamedata/tracks/`, `gamedata/cars/`). Only generators, tables and own/third-party assets are committed.
 - **Third-party assets:** CC0 preferred; CC BY and MIT ok; every asset recorded in ASSETS.md (author, source URL,
   licence). No NC/ND/"engine-only"/"no redistribution" licences: Megascans/Fab, SpeedTree, The Grove, BlenderKit
   "Royalty Free", Synty, FoliMesh are excluded (they forbid raw files in a public repo). Search Poly Haven,
@@ -75,8 +75,8 @@ apply to Reimagined tracks but are track-independent; see docs/GRAPHICS.md "Car 
   (see §5 "Foliage").
 
 **Process**
-- One worktree/branch per session (owner's workspace: workspaces/<topic>/nfsse-reloaded with toolkit/, cars/, tracks/,
-  build_manifest.json copied and `--import` run); agents run **strictly one after another** in it (two agents on
+- One worktree/branch per session (owner's workspace: workspaces/<topic>/nfsse-reloaded with toolkit/, gamedata/
+  copied and `--import` run); agents run **strictly one after another** in it (two agents on
   "disjoint files" still broke each other's screenshots and scripts).
 - Coding by agents, model Opus by default; Fable only for genuinely complex work, agreed with the owner.
 - Before each agent: impact / effort (scope, files, what to retest; never time) / risk + a short test plan; the owner
@@ -102,7 +102,7 @@ apply to Reimagined tracks but are track-independent; see docs/GRAPHICS.md "Car 
 | `reimagined_horizon.gd` | `horizon` | Distant 3D landscape ring to 15 km (skirt from the outer terrain edge/wall foot, near/far grids, silhouette from the game's horizon picture where it shows land, woods, towns, aerial perspective). |
 | `reimagined_ocean.gd` | `ocean` | Water shader on the game's sea strip + a masked sea plane to the horizon (land mask by flood fill), shallows, glitter, surf, wet sand. Main also has a "lake" kind (AL2/AL22). |
 | `reimagined_smooth.gd` | – | Smooth terrain normals with a 38° crease angle (normals only, cached). |
-| `reimagined/sets.json` | `classes`, `models`, `skies`, `paint` | The catalogue: ground classes (sets, tile, projection, tint, photo, unify, stochastic, macro), plant/prop models (file, LOD, near, tint, crown), skies. |
+| `data/reimagined/sets.json` | `classes`, `models`, `skies`, `paint` | The catalogue: ground classes (sets, tile, projection, tint, photo, unify, stochastic, macro), plant/prop models (file, LOD, near, tint, crown), skies. |
 | tools | – | `tools/make_reimagined_props.py` (reduce models, generate palm/bush, presets, `mips` fixing leaf textures), `tools/bake_impostors.gd` + `tools/pack_impostors.py` (front cards and octahedral atlases), `build_assets.py --only upscale` (Real-ESRGAN ncnn-vulkan, optional, local). |
 
 Switches for A/B: `--reimagined`, `--nohorizon`, `--noforest`, `--nosmooth`, `--noupscale`, `--reimaginedmix=<k>`,
@@ -160,7 +160,7 @@ comes before any material work.
   trees beyond the barriers.
 - Signs: 3D plate/post carrying the ORIGINAL sign picture (upscaled with the anime model); a sign seen from behind in
   the game is a mirrored sprite — handle the mirroring.
-- Lamps: built 3D lamps whose lens sits exactly at the lamp light position (lights/street_<T>.json); banners keep the
+- Lamps: built 3D lamps whose lens sits exactly at the lamp light position (data/lights/street_<T>.json); banners keep the
   original artwork on cloth. Buildings/billboards stayed original on CL1 (still the weakest element).
 - Material maps for everything (CC0 metal/wood sets); no plastic-looking defaults.
 
@@ -250,7 +250,7 @@ flicker probe on plants, LOD checks, owner's drive test.
 
 ```
 Context: NFSSE Reloaded (Godot 4.7), Reimagined track <T> (optional, default off). Read docs/GRAPHICS.md
-"Reimagined", docs/REIMAGINED.md (this playbook), reimagined/<T>.json, reimagined/sets.json.
+"Reimagined", docs/REIMAGINED.md (this playbook), data/reimagined/<T>.json, data/reimagined/sets.json.
 Workspace: workspaces/<topic>/nfsse-reloaded (the only one; you are the only agent there).
 Reference look: <one paragraph>. Classic reference sheet: <path>; decided departures: REIMAGINED_TODO.md <T>.
 Owner feedback for this round: <quotes>. Any change of a stretch's character vs classic = a proposed departure in

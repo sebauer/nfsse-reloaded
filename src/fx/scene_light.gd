@@ -355,7 +355,7 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## apply(), so the "Ambient" / "Brightness" / contrast sliders keep working. The sun, the sky picture, the tunnel
 ## lights and the car's lamps are not scaled. tunnel_ambient = LIGHT_SCENE "tunnel_ambient" of the track (a variant
 ## inherits it), else TUNNEL_AMBIENT_MIN 1.0 = off. Only CY2 sets one, 0.5 (first guess): its 1058 m tunnel 592-767
-## (lamps of its own, lights/tunnels_CY2.json); it also darkens CY2's 71-73 m tunnels slightly in their middle (dark
+## (lamps of its own, data/lights/tunnels_CY2.json); it also darkens CY2's 71-73 m tunnels slightly in their middle (dark
 ## about 0.12 there: ambient about 6 % lower).
 const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow

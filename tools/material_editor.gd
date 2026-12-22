@@ -1,5 +1,5 @@
 ## Material map editor (a tool, not part of the game): paints the material class of every texel of a car's body
-## textures (materials/<CAR>.json, toolkit/docs/FORMATS.md "Car material maps") by hand, with the car drawn next to
+## textures (data/materials/<CAR>.json, toolkit/docs/FORMATS.md "Car material maps") by hand, with the car drawn next to
 ## it exactly as in the game (CarMesh, the same lit shaders) and updated with every stroke. The data side (raster,
 ## undo-free state, save) is tools/material_map_edit.gd; this file is the UI.
 ##   Godot --path . res://tools/material_editor.tscn [-- --car=DVIPER]
@@ -148,7 +148,7 @@ func _ready() -> void:
 	for c in cars:
 		car_pick.add_item(c + ("  (map)" if FileAccess.file_exists("%s/%s.json" % [CarMesh.MAT_DIR, c]) else ""))
 	if not want in cars: want = cars[0] if not cars.is_empty() else ""
-	if want == "": status.text = "No exported car models in cars/model."; return
+	if want == "": status.text = "No exported car models in gamedata/cars/model."; return
 	_load_car(want)
 	if want_tex != "" and want_tex in ed.keys: _show_texture(want_tex)
 	if "--selftest" in args:

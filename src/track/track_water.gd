@@ -16,7 +16,7 @@
 ## (CL3 at the lighthouse) gets one mask and one plane per side (strip number of the terrain chunk).
 ##
 ## The classic look's water. Born in Reimagined, whose own sea is ReimaginedOcean (reimagined_ocean.gd, driven from
-## ReimaginedMaterial: --reimagined, the table entry "ocean" of reimagined/<T>.json, the HDRI sky, the look variants, the far
+## ReimaginedMaterial: --reimagined, the table entry "ocean" of data/reimagined/<T>.json, the HDRI sky, the look variants, the far
 ## plane under the distant landscape); a track drawn in Reimagined gets that one and none of this (apply()'s
 ## `reimagined`). Here on its own: the switch `enabled`, the table SEA below,
 ## its own noise texture, the painted horizon as the sky, the sun's glitter capped like the car's sun highlights
@@ -65,7 +65,7 @@ const GLITTER := 0.5
 ## begin (v 0 = the strip's outer edge), optional "deep" / "shallow" (sRGB) for a track or variant whose painted
 ## sea has other colours, optional "reflect" (× the sky's mirror picture, default 1: under CL3's golden sky the full
 ## reflection covered the painted blue sea). A track without an entry keeps its painted sea. (Reimagined's sea has
-## its own entry, reimagined/<T>.json "ocean".) "kind": "lake" = an enclosed lake (see
+## its own entry, data/reimagined/<T>.json "ocean".) "kind": "lake" = an enclosed lake (see
 ## the header), optional "wave" / "foam" / "glitter" for calmer water (defaults WAVE, FOAM, GLITTER), "far_mirror" =
 ## the share of the mirrored horizon picture in a lake's far colour (default 0).
 

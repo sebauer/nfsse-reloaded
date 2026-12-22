@@ -77,7 +77,7 @@ static func _field_ids() -> Array:
 func _grid() -> bool:
 	var pbs := _pbs(PLAYER)
 	if pbs.is_empty():
-		print("SKIP grid (missing cars/%s.json)" % PLAYER); return false
+		print("SKIP grid (missing gamedata/cars/%s.json)" % PLAYER); return false
 	var ok := true; var missing := []; var n_rows := 0
 	for t: String in EXP:
 		var road := TrackRoad.load_json(GamePaths.road_json(t))
@@ -103,16 +103,16 @@ func _grid() -> bool:
 		for n in range(18, 33, 2): lanes["%d/%d" % [road.lanes_l[road.node(n)], road.lanes_r[road.node(n)]]] = true
 		print("grid %s (car:slot node lateral; lanes l/r on nodes 18..32: %s): %s" % [t, ", ".join(lanes.keys()), "  ".join(cells)])
 		ok = ok and good_t; n_rows += 1
-	if not missing.is_empty(): print("SKIP grid %s (missing tracks/<T>/<T>_road.json)" % ", ".join(missing))
+	if not missing.is_empty(): print("SKIP grid %s (missing gamedata/tracks/<T>/<T>_road.json)" % ", ".join(missing))
 	return ok and n_rows > 0
 
 func _race(t: String, late := false) -> bool:
 	var road := TrackRoad.load_json(GamePaths.road_json(t))
 	if road == null:
-		print("SKIP race %s (missing tracks/%s/%s_road.json)" % [t, t, t]); return false
+		print("SKIP race %s (missing gamedata/tracks/%s/%s_road.json)" % [t, t, t]); return false
 	var ppbs := _pbs(PLAYER)
 	if ppbs.is_empty():
-		print("SKIP race %s (missing cars/%s.json)" % [t, PLAYER]); return false
+		print("SKIP race %s (missing gamedata/cars/%s.json)" % [t, PLAYER]); return false
 	var t_load := Time.get_ticks_usec()
 	var player := CarModel.new(); player.load_pbs(ppbs); player.set_track(road)
 	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)
@@ -123,7 +123,7 @@ func _race(t: String, late := false) -> bool:
 	for k in ids.size():
 		var pbs := _pbs(ids[k])
 		if pbs.is_empty():
-			print("SKIP race %s (missing cars/%s.json)" % [t, ids[k]]); return false
+			print("SKIP race %s (missing gamedata/cars/%s.json)" % [t, ids[k]]); return false
 		var o := Opponent.new()
 		o.car_id = ids[k]; o.player = player; o.rubber = not late; o.strength = AiDriver.STRENGTH_DEFAULT
 		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = 8

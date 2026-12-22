@@ -29,7 +29,7 @@ func _init() -> void:
 	for t in tracks:
 		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null:
-			print("SKIP %s (missing tracks/%s/%s_road.json)" % [t, t, t])
+			print("SKIP %s (missing gamedata/tracks/%s/%s_road.json)" % [t, t, t])
 			ok = false
 			continue
 		for c in cars:
@@ -43,7 +43,7 @@ func _init() -> void:
 
 func _run(road: TrackRoad, car_id: String) -> bool:
 	if not FileAccess.file_exists(GamePaths.car_json(car_id)):
-		print("SKIP %s %s (missing cars/%s.json)" % [road.track_name, car_id, car_id])
+		print("SKIP %s %s (missing gamedata/cars/%s.json)" % [road.track_name, car_id, car_id])
 		return false
 	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(car_id)))
 	var lz := _drive(road, pbs, true, -1)

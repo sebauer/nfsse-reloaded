@@ -1,5 +1,5 @@
 extends SceneTree
-# Tunnel lights (track_lights.gd, lights/tunnels_<T>.json). Needs the track:
+# Tunnel lights (track_lights.gd, data/lights/tunnels_<T>.json). Needs the track:
 #   Godot --headless --path . -s res://verify/track_lights.gd -- --track=CY1 [--nolights]
 #     0. Street lamps only in a dark scene (TrackLights.street_on, _street_check): off on CL1 / CL1 R, on on CL1 T and
 #        TR3; the loaded track and variant has all street lamps of street_<T>.json or none (day: placement and drive
@@ -23,7 +23,7 @@ extends SceneTree
 #        lights the barn and the car reflects a bulb there. TR7: driven over the wrap (1010 ... 47 + 30); a truss light
 #        shines in every frame in the hall (nodes 1022 ... 47) at full class energy (no OUTSIDE_GAIN), and the car
 #        reflects a truss lamp.
-#     3. Lamps of roadside sprites (lights/street_<T>.json, fire_<T>.json, signs_<T>.json, foundry_<T>.json: groups with "prop" and
+#     3. Lamps of roadside sprites (data/lights/street_<T>.json, fire_<T>.json, signs_<T>.json, foundry_<T>.json: groups with "prop" and
 #        "uv"), every lamp: its prop index belongs to its node and to the group's sprite slot size, the lamp is the lens
 #        drawn on the glb quad prop_<i> read at the group's uv (< 0.05 m), the light (after the inset) is above the node
 #        (street lamps at least 4 m, fire 1 m, signs 0.5 m above the quad's foot) and at least MIN_CLEAR m from any track
@@ -45,12 +45,12 @@ extends SceneTree
 #        shining animated light equals class energy × strength × gain × fade weight × distance fade × frame gain × a
 #        flicker factor within [1 - flicker, 1] (1 for steady classes), its colour the frame's. Alternating groups (several
 #        flasher / chevron groups of one prop): per frame exactly one on (gains 0 / 1), every sprite in each group.
-#     6. Barrier tubes (lights/edge_<T>.json), every lamp: it lies on a triangle of a tube material (the file's "tube"
+#     6. Barrier tubes (data/lights/edge_<T>.json), every lamp: it lies on a triangle of a tube material (the file's "tube"
 #        textures) at the tube's centre row (|v - row| < 0.02 of the texture, < 0.03 m from the triangle), 0.2 ... 1.5 m
 #        above the banked road plane, 0.5 ... 3.5 m outside the invisible wall, the light at least MIN_CLEAR m from
 #        any track surface; per side one lamp every 4 nodes through the file's node runs (no gap); while driving a
 #        light of the class shines at every lamp's node.
-#     7. Obelisks (lights/towers_<T>.json), every lamp: it lies on a triangle of the file's texture at its uv (u tiled,
+#     7. Obelisks (data/lights/towers_<T>.json), every lamp: it lies on a triangle of the file's texture at its uv (u tiled,
 #        < 0.03 m, uv within 0.01), 10 ... 18 m outside the road edge, the line from it to 2.5 m above the nearest road
 #        point crosses no track surface (props left out), the light at least MIN_CLEAR m from any track surface; per
 #        side one lamp every 4 nodes through the file's runs; while driving a light of the class shines at every

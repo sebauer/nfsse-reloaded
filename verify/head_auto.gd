@@ -97,7 +97,7 @@ func _drive(cl: CarLights, road: TrackRoad, a: int, b: int, kmh: float, ticks: i
 
 func _cy2() -> void:
 	var road := TrackRoad.load_json(GamePaths.road_json("CY2"))
-	if road == null: _expect(false, "no CY2 road (tracks/CY2/CY2_road.json)"); return
+	if road == null: _expect(false, "no CY2 road (gamedata/tracks/CY2/CY2_road.json)"); return
 	var cl := CarLights.new()
 	cl.auto_reset()
 	var r := _drive(cl, road, 330, 380, 100.0, 1000, [[336, 347], [364, 371]])
@@ -116,7 +116,7 @@ func _cy2() -> void:
 
 func _cl3() -> void:
 	var road := TrackRoad.load_json(GamePaths.road_json("CL3"))
-	if road == null: _expect(false, "no CL3 road (tracks/CL3/CL3_road.json)"); return
+	if road == null: _expect(false, "no CL3 road (gamedata/tracks/CL3/CL3_road.json)"); return
 	var cl := CarLights.new()
 	cl.auto_reset()
 	var v := 100.0 / 3.6 * TICK              # m per tick

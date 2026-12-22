@@ -3,12 +3,12 @@
 importer="font_data_dynamic"
 type="FontFile"
 uid="uid://bmj8an7tk1t1f"
-path="res://.godot/imported/CopperplateCC-Bold.otf-c10684701d742cae35584a2da0d587fc.fontdata"
+path="res://.godot/imported/CopperplateCC-Bold.otf-3eb5c6d09e608904f3a7d906a5bd2ecb.fontdata"
 
 [deps]
 
-source_file="res://fonts/CopperplateCC-Bold.otf"
-dest_files=["res://.godot/imported/CopperplateCC-Bold.otf-c10684701d742cae35584a2da0d587fc.fontdata"]
+source_file="res://assets/fonts/CopperplateCC-Bold.otf"
+dest_files=["res://.godot/imported/CopperplateCC-Bold.otf-3eb5c6d09e608904f3a7d906a5bd2ecb.fontdata"]
 
 [params]
 

@@ -1,7 +1,7 @@
 ## Reimagined, the forest (Reloaded only, EXPERIMENTAL, follows ReimaginedMaterial.enabled: --reimagined; needs the distant
 ## landscape; --noforest: off; docs/GRAPHICS.md "Reimagined"): some tracks end at the side in a painted tree wall,
 ## an upright strip of polygons with a picture of a thicket (CL1: 2.8 km of them, 15 ... 23 m high). With the table
-## "forest" of reimagined/<T>.json those polygons are not drawn (their nodes stay, only their render layers go, as the
+## "forest" of data/reimagined/<T>.json those polygons are not drawn (their nodes stay, only their render layers go, as the
 ## guard rails' and fences') and a forest stands where they stood:
 ##   - the ground is the distant landscape's: ReimaginedHorizon starts its land at the foot of these walls
 ##     (ReimaginedHorizon._track_edges, `forest_mats`) and gives the vertices of that ground (skirt_vertices,
@@ -23,7 +23,7 @@
 ##     card (up and towards the camera's place), and no shadows received (a card that turns to the camera lies
 ##     half in its own sun-facing shadow, a model does not): a tree is lit the same whether it is a model or a
 ##     picture, under any sun;
-##   - never the full model: the models are the coarse ones (5 000 ... 8 000 triangles; reimagined/sets.json, made by
+##   - never the full model: the models are the coarse ones (5 000 ... 8 000 triangles; data/reimagined/sets.json, made by
 ##     tools/make_reimagined_props.py for this), the cards pictures of exactly those;
 ##   - the trees and bushes of the first `model_depth` m are models within their "near" (x the panel's "Plant
 ##     detail distance"), MultiMeshes per CELL m square, dissolving per pixel into their cards beyond, as
@@ -244,7 +244,7 @@ func _pick(list: Array, p: Vector3, rng: RandomNumberGenerator) -> Array:
 	var v := (0.5 + 0.5 * _noise.get_noise_2d(p.x, p.z)) * 1.6 + rng.randf() * MIX_LOOSE
 	return list[int(fposmod(v, 1.0) * list.size()) % list.size()]
 
-## The models of a table list (entries: a name of reimagined/sets.json "models", or {"model": name, "n": how many
+## The models of a table list (entries: a name of data/reimagined/sets.json "models", or {"model": name, "n": how many
 ## parts of the mix (default 1), "k": x the height (default 1)}): [[name, mesh, box, info, card material, k], ...],
 ## an entry `n` times (those that can be read; `cards`: only those with a baked picture).
 func _models(reimagined: ReimaginedMaterial, props: ReimaginedProps, list: Array, cards: bool) -> Array:

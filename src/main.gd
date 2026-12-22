@@ -1,7 +1,8 @@
 ## NFSSE Reloaded: drive a PBS car on a flat test ground or on a track of the game and tune its
 ## values live.
-## Cars are read from res://cars/*.json (made by `python3 toolkit/nfsse/pbs.py export <CARSPECS dir> cars`).
-## Tracks are read from res://tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
+## Cars are read from res://gamedata/cars/*.json (made by `python3 toolkit/nfsse/pbs.py export <CARSPECS dir>
+## gamedata/cars`).
+## Tracks are read from res://gamedata/tracks/<T>/: <T>_road.json (the virtual road for the physics, made by
 ## `python3 toolkit/nfsse/tri.py export`), <T>.glb (the visual model, optional) and <T>_horizon.png/.json (the
 ## game's horizon, optional, made by `python3 toolkit/nfsse/fam.py horizon`). See docs/PORT_STATUS.md "Tracks".
 extends Node3D
@@ -530,7 +531,7 @@ func _load_end() -> void:
 		print("AI cache: %d entries read, %d written, %d ignored (so far; %s)" % [AiCache.hits, AiCache.writes, AiCache.bad, AiCache.root])
 	if loading.shot_taken: get_tree().quit()
 
-## A car's PBS JSON from cars/ ({} if there is none).
+## A car's PBS JSON from gamedata/cars/ ({} if there is none).
 func car_pbs(id: String) -> Dictionary:
 	var path := GamePaths.car_json(id)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
@@ -587,7 +588,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road :
 	var path := GamePaths.car_json(id)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	if typeof(data) != TYPE_DICTIONARY:
-		status.text += "\nOpponent: no car %s in cars/" % id; return null
+		status.text += "\nOpponent: no car %s in gamedata/cars/" % id; return null
 	var k := opponents.size()
 	var o := Opponent.new(); o.name = "opponent" if k == 0 else "opponent%d" % k; add_child(o)
 	opponents.append(o)
@@ -781,7 +782,7 @@ func _build_world() -> void:
 	# particle effects of every car (particles.gd; panel "Particle effects", --noparticles = off)
 	fx = CarParticles.new(); fx.name = "particles"; add_child(fx)
 	fx.set_enabled(not "--noparticles" in OS.get_cmdline_user_args())
-	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (fx/puff.gdshader)
+	fx.sun = sun; fx.env = env                     # the puffs are lit by the scene's sun and ambient (assets/fx/puff.gdshader)
 
 	cam = Camera3D.new(); cam.fov = OLD_CAM_FOV; cam.far = 3000; add_child(cam)
 	inspect = InspectCam.new(); inspect.name = "inspect"; add_child(inspect); inspect.parse_args(OS.get_cmdline_user_args())
@@ -804,7 +805,7 @@ func _load_body(car_id: String) -> String:
 		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
 	car_lights.setup(null)
 	_build_box()
-	return "No 3D model for %s, box placeholder (python3 toolkit/nfsse/cfm.py export <CARFAMS> cars/model)" % car_id
+	return "No 3D model for %s, box placeholder (python3 toolkit/nfsse/cfm.py export <CARFAMS> gamedata/cars/model)" % car_id
 
 ## Placeholder body: box + cabin + four cylinders (wheel_fl ... steered in _process).
 func _build_box() -> void:
@@ -887,12 +888,12 @@ func _scan_tracks() -> void:
 	for t in track_names: track_select.add_item(t)
 
 ## Texture variants of the game's track FAMs (docs/LIGHTING.md "Variants"; exported by build_assets.py, step
-## variants, into tracks/<T>/var/<V>/): T = <T3>_T01.FAM, the evening / weather variant the track menu switches on
+## variants, into gamedata/tracks/<T>/var/<V>/): T = <T3>_T01.FAM, the evening / weather variant the track menu switches on
 ## (sunset on AL, CL, CY, TR6; overcast or storm on TR1, TR2, TR3, TR7), R = <T3>_R01.FAM, the rally cheat's road
 ## without lines. M (mirror cheat, the track mirrored) is not supported (TODO.md).
 const VARIANT_NAMES := {"": "Standard", "T": "Evening (T)", "R": "Rally (R)"}
 
-## Fills the "Variant" selector with the variants tracks/<T>/var/<V>/ holds for `track` ("" = test ground: only
+## Fills the "Variant" selector with the variants gamedata/tracks/<T>/var/<V>/ holds for `track` ("" = test ground: only
 ## Standard) and selects `variant` if it exists, else Standard.
 func _scan_variants(track: String) -> void:
 	variant_codes = [""]
@@ -1100,7 +1101,7 @@ func _turn_sun_shadows() -> void:
 ## its prop planes and their sun_shadow copies as a surface override, so a frame change is one texture swap per
 ## description (cost independent of the prop count and the distance) and the shadow follows the frame's outline.
 ## Off ("Animated props", --staticprops): the overrides are removed, the glb's own first frame as before.
-## Glowing sprites (Reloaded only): descriptions listed under "sprites" in lights/emissive_<T>.json get an emission
+## Glowing sprites (Reloaded only): descriptions listed under "sprites" in data/lights/emissive_<T>.json get an emission
 ## texture per frame (the frame × the mask of its bright texels, TrackMaterial.sprite_emission) on the glb material (so the first
 ## frame glows with "Animated props" off too) and on the description's copy (swapped with the frame); emission energy
 ## = the entry's strength × "Light glow" (TrackMaterial.set_glow).
@@ -1223,7 +1224,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 			mirror = bool(d.get("mirror", false))
 	var row_scale := HORIZON_ROW_SCALE
 	var trk := base.get_file().trim_suffix("_horizon").to_upper()
-	var vd := base.get_base_dir()      # tracks/<T>/var/<V> for a variant's picture
+	var vd := base.get_base_dir()      # gamedata/tracks/<T>/var/<V> for a variant's picture
 	horizon_key = trk + ("/" + vd.get_file().to_upper() if vd.get_base_dir().get_file() == "var" else "")
 	horizon_json_mirror = mirror
 	if row <= 0.5 and std_base != "" and not d.has("ring_lo") and not HORIZON_RING_LO.has(trk) \
@@ -1306,7 +1307,7 @@ func _load_glb(path: String) -> Node3D:
 	if doc.append_from_file(ProjectSettings.globalize_path(path), st) != OK: return null
 	return doc.generate_scene(st) as Node3D
 
-## Texture variant (Variant selector, --variant; VARIANT_NAMES): the glb material named in tracks/<T>/var/<V>/map.json
+## Texture variant (Variant selector, --variant; VARIANT_NAMES): the glb material named in gamedata/tracks/<T>/var/<V>/map.json
 ## gets that PNG (toolkit `fam.py textures`: the converter's names and decoding, so the 001 export equals the glb's own
 ## textures), every other one keeps the glb's 001 texture (a variant lacks some entries: TR4 GA00, CY2 left / rite,
 ## TR1 R cutp). The glb's meshes and materials are shared by every load of the cached scene and TrackMaterial.apply_to
@@ -1345,7 +1346,7 @@ func _apply_variant(root: Node, track: String) -> int:
 			bm.albedo_texture = t if t != null else bm.get_meta("tex_001")
 	return n
 
-## {glb material name: ImageTexture} of tracks/<T>/var/<v>/ (map.json), {} for the standard or a missing variant.
+## {glb material name: ImageTexture} of gamedata/tracks/<T>/var/<v>/ (map.json), {} for the standard or a missing variant.
 ## Loaded like the editor imports the glb's textures: mipmaps, transparent edges filled (fix_alpha_border), sRGB by
 ## the materials (source_color); the filter (anisotropic) comes from the material. Kept for the current track.
 func _variant_textures(track: String, v: String) -> Dictionary:
@@ -1486,7 +1487,7 @@ func _build_ui() -> void:
 	variant_select = OptionButton.new(); variant_select.item_selected.connect(func(i: int) -> void:
 		variant = variant_codes[i]; run_load(_track_job.bind(track_select.selected)))   # = _on_variant_selected, stepped
 	variant_select.focus_mode = Control.FOCUS_NONE
-	variant_select.tooltip_text = "Variant: the game's other texture sets of this track (tracks/<T>/var/; build_assets.py)"
+	variant_select.tooltip_text = "Variant: the game's other texture sets of this track (gamedata/tracks/<T>/var/; build_assets.py)"
 	var track_row := HBoxContainer.new(); track_row.add_child(track_select); track_row.add_child(variant_select)
 	box.add_child(track_row)
 	# race: "Configure Race…" popup (race_setup.gd) and "Cancel Race" (back to free driving, RaceSetup.end_race)
@@ -2276,7 +2277,7 @@ func _scan_cars() -> void:
 	car_files.sort()
 	for f in car_files: car_select.add_item(f.get_basename())
 	if car_files.is_empty():
-		status.text = "No cars in cars/. Export them first:\npython3 toolkit/nfsse/pbs.py export <CARSPECS> cars"
+		status.text = "No cars in gamedata/cars/. Export them first:\npython3 toolkit/nfsse/pbs.py export <CARSPECS> gamedata/cars"
 		_sync_sliders()
 	else:
 		var i := maxi(car_files.find("DVIPER.json"), 0)
@@ -2331,7 +2332,7 @@ func _export() -> void:
 	var path := GamePaths.car_json(car.car_name + "_tuned")
 	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
 	f.close()
-	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build cars/%s_tuned.json %s.PBS" % [
+	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build gamedata/cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
 
 func _input_axis() -> Array:

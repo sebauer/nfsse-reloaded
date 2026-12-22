@@ -1,7 +1,7 @@
 ## Reimagined, roadside props (Reloaded only, EXPERIMENTAL, follows ReimaginedMaterial.enabled: --reimagined; docs/GRAPHICS.md
 ## "Reimagined"): the game's bitmap props (flat sprites) of a track drawn as 3D objects, by the table "props" of
-## reimagined/<T>.json (glb material name of the sprite -> replacement; only CL1 so far):
-##   {"model": <name>}   a plant model of reimagined/sets.json "models" (assets/reimagined/props/, ASSETS.md), scaled to the
+## data/reimagined/<T>.json (glb material name of the sprite -> replacement; only CL1 so far):
+##   {"model": <name>}   a plant model of data/reimagined/sets.json "models" (assets/reimagined/props/, ASSETS.md), scaled to the
 ##                       sprite's height, its foot at the sprite's foot, turned by a fixed random angle per prop;
 ##                       "thin": this share of them is not drawn at all (only plants no car can reach);
 ##   {"lamp": {...}}, {"pole": {...}}, {"parasol": {...}}   objects built here from the sprite's own measures
@@ -9,12 +9,12 @@
 ##                       picture itself only for what is art (a lamp's banner, a pole's notice board);
 ##   {"sign": "diamond" | "rect"}   a road sign built here (build_sign): a metal plate with the picture's outline,
 ##                       the game's own sign graphic on its front, a bare back with brackets, a post with clamps.
-## The game's artwork that stays (sign faces, lamp banners) is taken upscaled from tracks/<T>/upscale/ when
+## The game's artwork that stays (sign faces, lamp banners) is taken upscaled from gamedata/tracks/<T>/upscale/ when
 ## build_assets.py --only upscale made it ("art" in its map.json), else from the sprite's texture as it is.
 ## Only the drawing changes. The prop's node (prop_<i>) stays what main.gd, CarLights and the game logic know: the new
 ## parts are its children, so knocking a prop over (main.gd _draw_props turns the node) lays the model down with it,
 ## and collisions (TrackRoad's prop data) never see any of this. Props not in the table, animated props and glowing
-## sprites (lights/emissive_<T>.json, the street lamps' lenses) keep the game's sprite.
+## sprites (data/lights/emissive_<T>.json, the street lamps' lenses) keep the game's sprite.
 ## Far away: built objects and signs are drawn within their "range", the game's sprite (and its sun-facing shadow
 ## copy) beyond it. A plant model is drawn within its "near" distance; beyond that a card with pictures of the
 ## model itself stands in (baked by tools/bake_impostors.gd: OCTA_SHADER with a view atlas, lit like the model, for
@@ -242,7 +242,7 @@ void fragment() {
 	}
 }
 """
-## The far stand-in of a plant model with a view atlas (reimagined/sets.json "octa"; baked by tools/bake_impostors.gd +
+## The far stand-in of a plant model with a view atlas (data/reimagined/sets.json "octa"; baked by tools/bake_impostors.gd +
 ## tools/pack_impostors.py): an octahedral impostor (after Ryan Brucks' "Octahedral Impostors", Epic Games 2018; no
 ## code taken). The atlas holds grid x grid views of the model from the upper half of the directions around it
 ## (octa_dir: its border is the horizon, its centre the view from above), not lit: `tex_a` colour + coverage,
@@ -389,7 +389,7 @@ const LEAF_MIP_MAX := 5.0         # the leaves' colour maps are read up to this 
 const LEAF_ALPHA := "props/leaf_alpha.json"   # below ASSET_DIR: the leaves' alpha threshold per mip level (ALPHA_MIP)
 const LOD_K_MAX := 6.0
 const THIN_CLEAR := 2.0           # m beyond the road's barrier from which a plant may be left out ("thin")
-const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (reimagined/sets.json "near"; x lod_k)
+const NEAR_DEFAULT := 60.0       # m: a plant model within, its impostor card beyond (data/reimagined/sets.json "near"; x lod_k)
 const IMPOSTOR_K := 1.05         # the impostor picture covers this × the model's biggest extent (bake_impostors.gd)
 const METAL := Color(0.62, 0.63, 0.64)   # galvanised steel (sRGB): sign backs, posts, brackets
 
@@ -407,7 +407,7 @@ var _octa := {}                 # model name -> ShaderMaterial of its view atlas
 var _card: QuadMesh
 var _road_dir := Vector3.FORWARD   # the road's direction at the prop being replaced (apply)
 var _plant_mats := {}           # model name -> [ShaderMaterial] of its surfaces (PLANT_SHADER): their `fade` follows lod_k
-## Panel "Plant detail distance" (--lod=<k>, default 1): x the models' "near" (reimagined/sets.json): the plants and
+## Panel "Plant detail distance" (--lod=<k>, default 1): x the models' "near" (data/reimagined/sets.json): the plants and
 ## rocks are models within it and cards beyond. The cost of the plants goes about with its square.
 static var lod_k := 4.25
 ## Panel "Plant shadows from the models" (--plantshadows=full; default off = fast): off, a plant's shadow is cast by
@@ -420,7 +420,7 @@ static var octa_on := true
 static var octa_parallax := 1.0
 static var leaf_a2c := true     # --noleafa2c: the models' leaves cut out without alpha to coverage (measuring)
 ## Crown normals of the plant models' leaves (PLANT_SHADER; --crown=<far>, --crownnear=<near>; 0 = the leaves' own
-## normals, 1 = the crown's alone), per model x reimagined/sets.json "crown" (0 for the forest's models).
+## normals, 1 = the crown's alone), per model x data/reimagined/sets.json "crown" (0 for the forest's models).
 static var crown_far := 0.85
 static var crown_near := 0.5
 ## --noleafmips: the plant models' maps read without their mip levels, the leaves' threshold as before them (x 0.4
@@ -439,7 +439,7 @@ func _init() -> void:
 		if a == "--noocta": octa_on = false
 		if a.begins_with("--octaparallax="): octa_parallax = clampf(float(a.substr(15)), 0.0, 1.0)
 
-## Metres within which model `info` (an entry of reimagined/sets.json "models") is drawn as a model: its "near" x lod_k,
+## Metres within which model `info` (an entry of data/reimagined/sets.json "models") is drawn as a model: its "near" x lod_k,
 ## at least its "near_min" (a plant whose card cannot stand in for it from near: the palm's feathery fronds).
 static func near_of(info: Dictionary) -> float:
 	return maxf(float(info.get("near", NEAR_DEFAULT)) * lod_k, float(info.get("near_min", 0.0)))
@@ -550,7 +550,7 @@ func _set_fades(reimagined: ReimaginedMaterial) -> void:
 			om.set_shader_parameter("crown_rim", float(cr.get("rim", 0.0)))
 			break
 
-## The mesh of model `name` (reimagined/sets.json "models": {"file": path below assets/reimagined/}), read once:
+## The mesh of model `name` (data/reimagined/sets.json "models": {"file": path below assets/reimagined/}), read once:
 ## [Mesh, its box, the table entry].
 func model_mesh(reimagined: ReimaginedMaterial, name: String) -> Array:
 	if _mesh.has(name): return _mesh[name]
@@ -650,7 +650,7 @@ func apply(reimagined: ReimaginedMaterial, track: String, variant: String, road:
 					if e.has(kind): built += int(_built_prop(mi, bm, kind, e[kind], e, lamps_on))
 	_set_fades(reimagined)
 
-## Plants do not stand on the road's hard ground (table "plant_ground" of reimagined/<T>.json: {"off": [material
+## Plants do not stand on the road's hard ground (table "plant_ground" of data/reimagined/<T>.json: {"off": [material
 ## classes], "clear": m, "max": m}; none: nothing moves). The game puts some trees and bushes into the gravel
 ## shoulder; as a flat picture that passed, a 3D trunk in the gravel reads as a mistake. A plant whose foot lies on
 ## a terrain strip of one of the "off" classes (or within "clear" m of one, towards the road) is moved straight
@@ -1239,7 +1239,7 @@ static func _col(a: Array) -> Color:
 	return Color(a[0], a[1], a[2])
 
 ## Street lamp: `pole_u` = the pole's place in the picture, `arm_v` = the arm's row, `head` = uv box of the lamp
-## head, `lens` = uv of the lens (lights/street_<T>.json "uv": the light stands there, so the head must too),
+## head, `lens` = uv of the lens (data/lights/street_<T>.json "uv": the light stands there, so the head must too),
 ## `banner` = uv box of the banner, kept as the picture. The lens glows when the track's street lamps burn.
 static func build_lamp(tex: Texture2D, w: float, h: float, par: Dictionary, lamps_on: bool, art: Dictionary = {}) -> ArrayMesh:
 	var steel := _col(par.get("color", [0.45, 0.45, 0.47]))

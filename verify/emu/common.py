@@ -21,7 +21,7 @@ def out(name):
     return os.path.join(OUT,name)
 
 def car_json(name='DVIPER'):
-    return json.load(open(os.path.join(ROOT,'cars','%s.json'%name)))
+    return json.load(open(os.path.join(ROOT,'gamedata','cars','%s.json'%name)))
 
 def godot(script,*args,timeout=240,quiet=False):
     """Runs res://verify/<script> headless with the user args; returns stdout. Script errors are printed

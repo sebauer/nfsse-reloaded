@@ -9,8 +9,8 @@
 ## older), with GPUParticles3D.emit_particle (Forward+ / Mobile). So the plume has no gaps at any speed, and a standing
 ## burnout piles up a dense cloud. Crash smoke is emitted by time (CRASH_RATE per s).
 ## A puff starts with a small share of the contact point's velocity (INHERIT) plus a push along the slip (PUSH) and
-## relaxes to the shared drift (WIND + its rise) within about 1 / drag s (fx/puff_process.gdshader); it is drawn by
-## fx/puff.gdshader (a six-way lit flipbook baked by tools/bake_smoke.py, eroded over the life, unshaded: lit there
+## relaxes to the shared drift (WIND + its rise) within about 1 / drag s (assets/fx/puff_process.gdshader); it is drawn by
+## assets/fx/puff.gdshader (a six-way lit flipbook baked by tools/bake_smoke.py, eroded over the life, unshaded: lit there
 ## by the sun and the sky from uniforms set here every frame, soft, faded near the camera). One GPUParticles3D per
 ## effect for all cars (POOL particles each, sorted by depth) with its own draw material (colour, erosion).
 ## BUDGET: every car may emit at most CAR_RATE puffs per second x its LOD (by the distance to the camera, almost
@@ -30,12 +30,12 @@
 ## Snow grains: one shared GPUParticles3D of many tiny 3D crumbs (1 ... 3 cm, own low-poly mesh, lit), emitted by
 ## ground distance like the puffs in small bursts (GRAIN_SPACING / strength per burst of GRAIN_BURST: the count per
 ## second grows with the speed squared), thrown backwards and up like the stones, falling with gravity and crumbling
-## on the ground (fx/grain_process.gdshader): the drawn terrain at the burst's OWN predicted landing point
+## on the ground (assets/fx/grain_process.gdshader): the drawn terrain at the burst's OWN predicted landing point
 ## (_grain_ground: its flight solved on the CPU at the emission, TrackSurfaces.lookup there).
 class_name CarParticles
 extends Node3D
 
-const EFFECTS := ["smoke", "dust", "powder", "crash"]   # puffs (fx/puff*.gdshader)
+const EFFECTS := ["smoke", "dust", "powder", "crash"]   # puffs (assets/fx/puff*.gdshader)
 const PUFF_SOURCE := {"smoke": "smoke", "dust": "dust", "powder": "snow"}   # wheel effect -> its source strength
 # per effect: spacing (m of slip / ground distance per puff), life (s), size (quad side at birth / end, m), grow_pow,
 # drag (1/s), rise (m/s), inherit (share of the contact point's velocity), push (smoke: share of the slip velocity;
@@ -43,7 +43,7 @@ const PUFF_SOURCE := {"smoke": "smoke", "dust": "dust", "powder": "snow"}   # wh
 # spread (m/s, random sideways start speed; default 0.1), alpha (peak opacity of one puff), lift (m above the source's
 # base: the contact point, on a shoulder the drawn terrain under the wheel, SmokeSource), back (m behind it), jitter
 # (m, random offset of the start), erode (erosion threshold at birth / at the end), colour, pool (particles of the
-# shared emitter); optional for the look (fx/puff.gdshader): aspect (quad width, height x this; default 1, 1),
+# shared emitter); optional for the look (assets/fx/puff.gdshader): aspect (quad width, height x this; default 1, 1),
 # contrast (six-way light, 1 = as baked, 0 = flat; default 1), flat (the flat light level), sky (ambient down / up;
 # default SKY), soft (m, depth fade against the scene; default SOFT_EDGE), near_size (the camera fade starts this x the
 # quad side further out: a big puff fades before it wraps the camera; default 0), fade_in (s; default FADE.x), out (m/s,
@@ -114,7 +114,7 @@ const GRAIN_BUMP := 0.3          # the crumb's radius x 1 +- this by noise
 const GRAIN_LAND_ITER := 2       # landing point solved this many times against the terrain (_grain_ground)
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
 const SUN_VIS_TIME := 0.3        # s: a car's new puffs go from sunlit to unlit (tunnel, covered node) over this
-# look (fx/puff.gdshader)
+# look (assets/fx/puff.gdshader)
 const SIXWAY_A := GamePaths.FX + "/smoke_sixway_a.png"
 const SIXWAY_B := GamePaths.FX + "/smoke_sixway_b.png"
 const FLIP_FIRST := Vector2(14.0, 22.0)  # random first flipbook frame (the early frames show the round source of the
@@ -128,7 +128,7 @@ const SKY := Vector2(0.45, 1.0)  # sky ambient on the side facing down / up
 const NEAR_FADE := Vector2(0.4, 2.5)     # m from the camera: invisible (not drawn) at x, full at y (cockpit)
 const SOFT_EDGE := 0.4           # m, depth fade where a puff meets the road, the terrain or a car
 const NOISE_SIZE := 256          # px, the erosion noise (R fbm body, G finer detail)
-# dust's own texture (FX soft_tex; fx/puff.gdshader soft_mode): a soft round body x a high-resolution, low-frequency
+# dust's own texture (FX soft_tex; assets/fx/puff.gdshader soft_mode): a soft round body x a high-resolution, low-frequency
 # seamless noise (no billows), mipmapped and linearly filtered, so a 10 m quad never looks lumpy or pixelated
 const DUST_TEX_SIZE := 512       # px, seamless
 const DUST_TEX_FREQ := 0.006     # FastNoiseLite frequency (per px: about 3 shapes across the texture) ...
@@ -159,7 +159,7 @@ var last := {}                   # car key -> {"smoke", "dust", "grit", "snow", 
 var emitters := {}               # effect -> GPUParticles3D (shared by every car)
 var grains: GPUParticles3D       # the snow grains (shared by every car)
 var snow_powder := SNOW_POWDER   # the powder veil on / off
-var materials := {}              # effect -> its draw ShaderMaterial (fx/puff.gdshader)
+var materials := {}              # effect -> its draw ShaderMaterial (assets/fx/puff.gdshader)
 var heats := {}                  # car key -> SmokeSource.Heat (tyre heat; kept also while nothing smokes)
 var sun: DirectionalLight3D      # the scene's sun and environment (main.gd); null: a white sun from above, grey sky
 var env: Environment
@@ -454,7 +454,7 @@ func emitted(car_key: String) -> Dictionary:
 ## / strength / LOD m of the ground distance (carried over between frames), thrown backwards and up from the wheel
 ## (GRAIN_SPEED, GRAIN_ELEV, GRAIN_SPREAD; each grain +- GRAIN_JITTER around its burst) plus GRAIN_INHERIT of the
 ## contact point's velocity. Each burst carries its own ground plane (_grain_ground: the drawn terrain where it will
-## land, solved for the burst's velocity; fx/grain_process.gdshader lands every grain there). Returns how many grains.
+## land, solved for the burst's velocity; assets/fx/grain_process.gdshader lands every grain there). Returns how many grains.
 func _emit_grains(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -> int:
 	var ws: Dictionary = c.w[r.key]
 	var s: float = r.snow
@@ -504,7 +504,7 @@ func _emit_grains(c: Dictionary, r: Dictionary, dt: float, on: bool, seg: int) -
 	return n
 
 ## Height at time t (s) of a grain thrown from height y with vertical speed vy, under gravity with the linear air drag
-## GRAIN_DRAG (as fx/grain_process.gdshader), and the share of the horizontal start speed travelled: [y(t), x(t) / vx].
+## GRAIN_DRAG (as assets/fx/grain_process.gdshader), and the share of the horizontal start speed travelled: [y(t), x(t) / vx].
 static func _grain_fly(y: float, vy: float, t: float) -> Vector2:
 	var k := GRAIN_DRAG
 	var g := 9.8
@@ -570,7 +570,7 @@ static func _process_material(fx: Dictionary) -> ShaderMaterial:
 	m.set_shader_parameter("rise_vary", RISE_VARY)
 	return m
 
-## The draw material of one effect (fx/puff.gdshader): its colour, erosion and fade in; the light uniforms follow
+## The draw material of one effect (assets/fx/puff.gdshader): its colour, erosion and fade in; the light uniforms follow
 ## every frame (_light).
 static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -693,7 +693,7 @@ static func _stone_quad() -> QuadMesh:
 	q.material = sm
 	return q
 
-## The shared snow grain emitter: GRAIN_POOL crumbs, moved by fx/grain_process.gdshader, drawn as an irregular
+## The shared snow grain emitter: GRAIN_POOL crumbs, moved by assets/fx/grain_process.gdshader, drawn as an irregular
 ## low-poly crumb (_grain_mesh), lit, opaque, no shadow.
 func _grain_emitter() -> GPUParticles3D:
 	var e := GPUParticles3D.new()

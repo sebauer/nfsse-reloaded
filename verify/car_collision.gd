@@ -108,7 +108,7 @@ func _init() -> void:
 	ok = _airborne() and ok
 	ok = _hitter() and ok
 	if road == null:
-		print("steering drivers: tracks/AL1 missing: FAIL")
+		print("steering drivers: gamedata/tracks/AL1 missing: FAIL")
 		ok = false
 	else:
 		for dv: float in REAR_DV:
@@ -195,7 +195,7 @@ func _side() -> bool:
 func _head_on() -> bool:
 	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null:
-		print("head-on: tracks/AL1 missing: FAIL")
+		print("head-on: gamedata/tracks/AL1 missing: FAIL")
 		return false
 	var s := road.start(208, 0.0)
 	var h: float = s.heading
@@ -412,7 +412,7 @@ func _logged() -> bool:
 	var road2 := TrackRoad.load_json(GamePaths.road_json("AL2"))
 	var miss := road2 == null or not FileAccess.file_exists(GamePaths.car_json("TSUPRA")) or not FileAccess.file_exists(GamePaths.car_json("F512TR"))
 	if miss:
-		print("logged AL2 hit: tracks/AL2 or cars TSUPRA / F512TR missing: FAIL")
+		print("logged AL2 hit: gamedata/tracks/AL2 or cars TSUPRA / F512TR missing: FAIL")
 		return false
 	var good := true
 	for ai_mode: bool in [false, true]:

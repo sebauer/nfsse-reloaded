@@ -12,7 +12,7 @@ Contributions are welcome. By submitting a contribution (pull request, patch, is
 Rules:
 
 - No EA game data in pull requests: no PBS, TRI, FAM, CFM, BNK, FSH or other game files, and nothing exported
-  from them (car JSON, track JSON, glb, PNG or WAV made from game data). `cars/` and `tracks/` stay ignored.
+  from them (car JSON, track JSON, glb, PNG or WAV made from game data). `gamedata/cars/` and `gamedata/tracks/` stay ignored.
 - Before opening a pull request, run the standard regression and make sure it ends with `ALL PASS`:
 
       sh verify/run_all.sh

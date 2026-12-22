@@ -3,17 +3,17 @@ class_name GamePaths
 extends RefCounted
 
 # exported from the game disc by build_assets.py (EA data, ignored by git)
-const CARS := "res://cars"
-const TRACKS := "res://tracks"
-const ANALYSIS := "res://analysis"                    # output of the analysis tools
+const CARS := "res://gamedata/cars"
+const TRACKS := "res://gamedata/tracks"
+const ANALYSIS := "res://gamedata/analysis"           # output of the analysis tools
 # our own tables
-const LIGHTS := "res://lights"
-const MATERIALS := "res://materials"
-const REIMAGINED := "res://reimagined"
+const LIGHTS := "res://data/lights"
+const MATERIALS := "res://data/materials"
+const REIMAGINED := "res://data/reimagined"
 # models, textures, fonts and shaders
 const REIMAGINED_ASSETS := "res://assets/reimagined"
-const FONTS := "res://fonts"
-const FX := "res://fx"
+const FONTS := "res://assets/fonts"
+const FX := "res://assets/fx"
 
 ## The car specs (PBS values) of car `id`.
 static func car_json(id: String) -> String:

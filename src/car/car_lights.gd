@@ -8,7 +8,7 @@
 ## HEAD_AUTO_FADE_S), "Headlights" Auto / On / Off (--headlights=auto|on|off): target().
 ## Brake lights glow on every track while the brake pedal is above the car's tail_pedal (CarMesh.brake_lit).
 ##
-## Lamps: lights/cars.json (our own measurement of the material maps and tail masks, verify/car_lights.gd --write):
+## Lamps: data/lights/cars.json (our own measurement of the material maps and tail masks, verify/car_lights.gd --write):
 ## per car the left front lamp and the left tail lamp (model frame, metres, x = left; the right lamp is mirrored),
 ## the lens glow radius and class. The lights hang in a rig that follows the body's sprung part (pitch and roll of
 ## the suspension), not under the body node: that is hidden in the views from the driver's seat, the beams must stay.
@@ -125,7 +125,7 @@ const OTHER_SHADOW_DIST := 60.0
 const OTHER_SHADOW_FADE := 15.0
 ## Glare (GLARE_SHADER, one quad per head lamp; docs/LIGHTING.md 1.8 "Glare"). Energies at "Headlight glare" 1 (×
 ## scene_head × amount): the core GLARE_CORE (HDR: it blooms) is a gaussian of radius GLARE_CORE_R m (not × the
-## lens radius: lights/cars.json's r runs 0.05 ... 0.3, a chrome-housing lamp would get a big blob), the halo
+## lens radius: data/lights/cars.json's r runs 0.05 ... 0.3, a chrome-housing lamp would get a big blob), the halo
 ## GLARE_HALO an exponential of radius GLARE_HALO_R (× 1 + GLARE_HAZE_WIDE × fog_sat in fog); neither drawn smaller
 ## than GLARE_CORE_PX / GLARE_HALO_PX pixels, where that clamp holds (far cars) the energy goes × sqrt(true / drawn
 ## size), at least GLARE_FAR_MIN. Direction (θ = angle between the lamp's axis and the lamp -> camera line): a
@@ -327,7 +327,7 @@ static var _data := {}
 
 var mesh: CarMesh
 var spots := true                       # real headlight beams (the player's car)
-var lamp := {}                          # this car's entry of lights/cars.json
+var lamp := {}                          # this car's entry of data/lights/cars.json
 var scene_head := 1.0                   # SceneLight LIGHT_SCENE "head" of the scene (SceneLight.apply): × beams and lens glow (T variants 0.5)
 var amount := 0.0                       # headlights / tail lights 0 ... 1 (faded)
 var brake := 0.0                        # brake lights 0 ... 1 (faded)
@@ -357,7 +357,7 @@ var auto_fresh := true                  # the next auto_step takes the state fro
 var auto_tick := -1                     # car tick count (CarModel.timer_ticks) of the last auto_update
 var auto_node := -1                     # the car's node at the last auto_update
 
-## The lamps of every car (lights/cars.json "cars").
+## The lamps of every car (data/lights/cars.json "cars").
 static func data() -> Dictionary:
 	if _data.is_empty() and FileAccess.file_exists(DATA):
 		var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(DATA))

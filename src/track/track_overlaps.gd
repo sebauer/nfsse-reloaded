@@ -7,7 +7,7 @@
 ## Each listed mesh is shown only while the camera's node (main.gd cam_seg; the mirror and the look-back view use the
 ## same camera place) is nearer to its own node range than to every partner range (equal distance: the lower range
 ## wins), so at every place exactly one leg's terrain is drawn, without holes. Unlisted meshes are always shown.
-## The list is tracks/<T>/<T>_overlaps.json, made next to the glb by build_assets.py (toolkit track_glb.py
+## The list is gamedata/tracks/<T>/<T>_overlaps.json, made next to the glb by build_assets.py (toolkit track_glb.py
 ## overlaps, track_overlaps.py). Reloaded only.
 class_name TrackOverlaps
 extends RefCounted

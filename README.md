@@ -92,7 +92,7 @@ python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 On Windows use `py` (or `python`) instead of `python3`, `` ` `` (PowerShell) or `^` (cmd) instead of `\` at the
 line ends, and quote paths with spaces (e.g. `--game "C:\Games\NFS SE"`).
 
-`build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. To
+`build_assets.py` exports the data it needs from your own install into the git-ignored `gamedata/cars/` and `gamedata/tracks/`. To
 rebuild only the track models: `--only glb --force`. Then open the folder in
 Godot 4.7 and run it (F5).
 
@@ -107,6 +107,28 @@ godot --path .
 
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
+### Project layout
+
+| folder | contents |
+|---|---|
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `data/` | our own tables: `lights/`, `materials/`, `reimagined/` |
+| `assets/` | fonts, effect shaders and textures, the models and textures of Reimagined |
+| `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git) |
+| `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
+| `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
+
+Existing clone from before this layout: move the exports into `gamedata/` and import again. Delete the track textures
+Godot extracted and its import cache first (both are made again; importing the moved textures can lose their mipmaps).
+In a POSIX shell (Windows: Git Bash):
+
+```
+mkdir gamedata && mv cars tracks build_manifest.json gamedata/
+for f in $(grep -l generator_parameters gamedata/tracks/*/*.png.import); do rm "$f" "${f%.import}"; done
+rm -r .godot
+godot --headless --path . --import
+```
+
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log, `I` a free inspection camera. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
@@ -116,7 +138,7 @@ in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, 
 opponent's strength is under Driving → "Opponents", the rubber band's knobs under Driving → "Advanced: rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
-Material map editor (a tool for `materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or
+Material map editor (a tool for `data/materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or
 light): `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`, see docs/GRAPHICS.md "Car materials".
 
 Drive log (telemetry): `W`, the checkbox "Drive log" in the physics panel (`F2`) or `--drivelog[=<path>]` (one and
@@ -150,11 +172,11 @@ log headless (docs/AI_DRIVER.md "Drive log").
 - Code: [PolyForm Noncommercial License 1.0.0](LICENSE) (free for any noncommercial purpose).
 - The project's own non-code assets (art, models, sounds made for this project): Creative Commons
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
-- `fonts/CopperplateCC-Bold.otf` (the HUD's text; `fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
-  the project's licences: see [fonts/CopperplateCC-OFL.txt](fonts/CopperplateCC-OFL.txt).
+- `assets/fonts/CopperplateCC-Bold.otf` (the HUD's text; `assets/fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
+  the project's licences: see [assets/fonts/CopperplateCC-OFL.txt](assets/fonts/CopperplateCC-OFL.txt).
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
-  your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
+  your own game files and export them as described under "Setup". The exports (`gamedata/cars/`, `gamedata/tracks/`) are ignored by
   git; do not commit them. *The Need for
   Speed* is a trademark of Electronic Arts; this project is not affiliated with or endorsed by Electronic Arts.
 

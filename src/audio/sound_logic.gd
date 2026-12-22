@@ -11,7 +11,7 @@
 ## the outside views (`in_car` false), the shift sound plays in the cockpit views only, and the front squeal's side
 ## in the cockpit follows the lateral acceleration (`front_pan`).
 ## The sample banks come from the game, exported with
-## `python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds` (EA data, ignored by git).
+## `python3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK gamedata/cars/sounds` (EA data, ignored by git).
 ## verify/sound_logic.gd compares `logic` tick by tick with the reference recorded from the old mixer port.
 class_name SoundLogic
 extends RefCounted
@@ -136,7 +136,7 @@ func load_car(car_name: String) -> String:
 		var err := read_bank(b, slots)
 		if err != "":
 			slots.clear()
-			hint = "No sound: %s\npython3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK cars/sounds" % err
+			hint = "No sound: %s\npython3 toolkit/nfsse/bnk.py export <game>/SIMDATA/SOUNDBNK gamedata/cars/sounds" % err
 			return hint
 	if not player and AI_HORN_BANK.has(name):
 		var horn_slots := {}
@@ -167,7 +167,7 @@ func reset() -> void:
 func horn_slot() -> int:
 	return SLOT_HORN if player else SLOT_AI_HORN
 
-## Reads the samples of sound bank `bank` (cars/sounds/<bank>) into `out`: slot number -> {"stream", "meta"}.
+## Reads the samples of sound bank `bank` (gamedata/cars/sounds/<bank>) into `out`: slot number -> {"stream", "meta"}.
 ## Returns "" or what is missing.
 static func read_bank(bank: String, out: Dictionary) -> String:
 	var dir := "%s/%s" % [SOUND_DIR, bank]
