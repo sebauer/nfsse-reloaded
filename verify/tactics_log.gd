@@ -44,19 +44,19 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 		if int(r[0]) == rows.size() + 1: rows.append(r)
 	if st.is_empty(): print("tactics_log: no race start before tick %d" % ta); return 1
 	var trk := str(setup.get("track", "")); var pcar := str(setup.get("player_car", "")); var ocar := str(st.get("car", ""))
-	var road_path := "res://tracks/%s/%s_road.json" % [trk, trk]
-	if not FileAccess.file_exists(road_path) or not FileAccess.file_exists("res://cars/%s.json" % ocar):
+	var road_path := GamePaths.road_json(trk)
+	if not FileAccess.file_exists(road_path) or not FileAccess.file_exists(GamePaths.car_json(ocar)):
 		print("tactics_log: SKIP (missing data)"); return 0
 	var road := TrackRoad.load_json(road_path)
 	AiDriver.lazy_default = st.get("lazy", "1") == "1"
 	var player := CarModel.new()
-	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % pcar)))
+	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
 	player.set_track(road); player.driver = true; player.reset()
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
 	o.car_id = ocar; o.strength = float(st.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
 	o.player = player; o.rubber = st.get("rubber", "1") == "1"; o.defend = false
-	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % ocar)))
+	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.grid))
 	var gs := road.start(CarModel.START_NODE, road.grid_lateral(TrackRoad.GRID_OPPONENT_SLOT, CarModel.START_NODE))

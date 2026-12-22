@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var ok := true
 	var tracks := 0
 	for t: String in TRACKS:
-		var path := "res://tracks/%s/%s.glb" % [t, t]
+		var path := GamePaths.track_glb(t)
 		if not ResourceLoader.exists(path): continue
 		tracks += 1
 		var model := (load(path) as PackedScene).instantiate()
@@ -27,10 +27,10 @@ func _initialize() -> void:
 				if m == null or m.albedo_texture == null: bad.append(str(mi.name))
 		var line := "%-4s %5d terrain meshes, untextured %d %s" % [t, n, bad.size(), bad.slice(0, 3)]
 		ok = ok and bad.is_empty() and n > 0
-		var ip := "res://tracks/%s/%s_overlaps.json" % [t, t]
+		var ip := GamePaths.track_file(t, "_overlaps.json")
 		var listed := 0
 		if FileAccess.file_exists(ip):
-			var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+			var road := TrackRoad.load_json(GamePaths.road_json(t))
 			var ti := TrackOverlaps.new()
 			ti.load_track(model, road, ip)
 			listed = (JSON.parse_string(FileAccess.get_file_as_string(ip))["meshes"] as Array).size()

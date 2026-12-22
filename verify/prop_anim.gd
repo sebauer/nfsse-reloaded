@@ -19,7 +19,7 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	f += 1
 	if f < 3: return false
-	var tdir: String = main.get("TRACK_DIR")
+	var tdir: String = GamePaths.TRACKS
 	var names: Array[String] = main.get("track_names")
 	var ok := true; var tracks := 0; var total := 0
 	for ti in names.size():

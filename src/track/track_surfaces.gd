@@ -61,7 +61,7 @@ var averages := {}                         # texture -> average colour (alpha 0:
 static func for_road(road: TrackRoad) -> TrackSurfaces:
 	if road == null: return null
 	var k := road.track_name.to_upper()
-	if not _cache.has(k): _cache[k] = load_glb("res://tracks/%s/%s.glb" % [road.track_name, road.track_name], road)
+	if not _cache.has(k): _cache[k] = load_glb(GamePaths.track_glb(road.track_name), road)
 	return _cache[k]
 
 ## Reads the terrain strips and classifies their textures. The glb's node rotation and the model's +90 degrees about y

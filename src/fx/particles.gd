@@ -115,8 +115,8 @@ const GRAIN_LAND_ITER := 2       # landing point solved this many times against 
 const JUMP := 5.0                # m: a car moved further in one frame (reset, teleport) emits nothing that frame
 const SUN_VIS_TIME := 0.3        # s: a car's new puffs go from sunlit to unlit (tunnel, covered node) over this
 # look (fx/puff.gdshader)
-const SIXWAY_A := "res://fx/smoke_sixway_a.png"
-const SIXWAY_B := "res://fx/smoke_sixway_b.png"
+const SIXWAY_A := GamePaths.FX + "/smoke_sixway_a.png"
+const SIXWAY_B := GamePaths.FX + "/smoke_sixway_b.png"
 const FLIP_FIRST := Vector2(14.0, 22.0)  # random first flipbook frame (the early frames show the round source of the
                                          # simulation), then played to the last frame over the life
 const FADE := Vector2(0.06, 0.25)   # fade in over x s, fade out over the last y share of the life
@@ -558,7 +558,7 @@ func _set_dust(col: Color) -> void:
 
 static func _process_material(fx: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://fx/puff_process.gdshader")
+	m.shader = load(GamePaths.FX + "/puff_process.gdshader")
 	m.set_shader_parameter("life", fx.life)
 	m.set_shader_parameter("size", fx.size)
 	m.set_shader_parameter("grow_pow", fx.grow_pow)
@@ -574,7 +574,7 @@ static func _process_material(fx: Dictionary) -> ShaderMaterial:
 ## every frame (_light).
 static func _draw_material(fx: Dictionary, noise: Texture2D) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://fx/puff.gdshader")
+	m.shader = load(GamePaths.FX + "/puff.gdshader")
 	m.set_shader_parameter("sixway_a", load(SIXWAY_A))
 	m.set_shader_parameter("sixway_b", load(SIXWAY_B))
 	m.set_shader_parameter("noise_tex", noise)
@@ -705,7 +705,7 @@ func _grain_emitter() -> GPUParticles3D:
 	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	e.visibility_aabb = AABB(Vector3(-20000, -2000, -20000), Vector3(40000, 4000, 40000))
 	var m := ShaderMaterial.new()
-	m.shader = load("res://fx/grain_process.gdshader")
+	m.shader = load(GamePaths.FX + "/grain_process.gdshader")
 	m.set_shader_parameter("life", GRAIN_LIFE)
 	m.set_shader_parameter("crumble", GRAIN_CRUMBLE)
 	m.set_shader_parameter("drag", GRAIN_DRAG)

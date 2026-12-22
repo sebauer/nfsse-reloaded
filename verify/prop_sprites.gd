@@ -1,8 +1,8 @@
 extends SceneTree
 # Converter glb sprite vs. the EXE's sprite axes; and the knocked-over pose as main.gd draws it.
 func _initialize() -> void:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	var sc: PackedScene = load("res://tracks/AL1/AL1.glb")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
+	var sc: PackedScene = load(GamePaths.track_glb("AL1"))
 	var model := sc.instantiate() as Node3D
 	model.rotation.y = PI / 2.0
 	root.add_child(model)

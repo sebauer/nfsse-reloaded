@@ -36,7 +36,7 @@ func _initialize() -> void:
 	root.add_child(main)
 
 func _road(t: String) -> TrackRoad:
-	return TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	return TrackRoad.load_json(GamePaths.road_json(t))
 
 func _expect(ok: bool, what: String) -> void:
 	print(("ok   " if ok else "FAIL ") + what)

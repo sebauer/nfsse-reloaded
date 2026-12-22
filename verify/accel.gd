@@ -20,7 +20,7 @@ func _init() -> void:
 	var check := args.has("--check")
 	var car := CarModel.new()
 	car.auto_shift = auto; car.mode_m = rally
-	var data = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % name))
+	var data = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(name)))
 	car.start_in_gear = ingear
 	car.load_pbs(data)
 	car.ramp_pedals = not raw

@@ -39,8 +39,8 @@ var road: TrackRoad
 var trace := false
 
 func _init() -> void:
-	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	pbs = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	var args := OS.get_cmdline_user_args()
 	trace = args.has("--trace")
 	var only := ""

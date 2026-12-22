@@ -32,8 +32,8 @@ func _init() -> void:
 		if CrashCamera.attitude_ok(c[0], c[1], c[2], c[3]) == c[4]: lim += 1
 	print("attitude limits: %d/%d as 0x14de8" % [lim, L.size()])
 	ok = ok and lim == L.size()
-	var data = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var data = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	for classic in [true, false]:
 		ok = _crash_and_drive(data, road, classic) and ok
 	# 4. no classic camera: a car facing the wrong way without a crash keeps its view

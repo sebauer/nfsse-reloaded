@@ -12,8 +12,8 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.steer_input = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cn)))
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cn))))
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
 	car.set_track(road)
 	var m := CarMesh.create(cn)
 	var dt := 1.0 / 60.0

@@ -12,7 +12,7 @@
 class_name Cockpit
 extends Control
 
-const DASH_DIR := "res://cars/dash"
+const DASH_DIR := GamePaths.CARS + "/dash"
 const ART_SIZE := Vector2(640, 480)
 ## Neutral colour of the strips beside the 4:3 dashboard on a wider (or taller) window. Not from the game.
 const BORDER_COLOR := Color(0.06, 0.06, 0.07)

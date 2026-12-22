@@ -13,7 +13,7 @@ extends SceneTree
 #   Godot --headless --path . -s res://verify/car_materials.gd -- --check
 func _initialize() -> void:
 	var ok := true; var n := 0
-	var cars := DirAccess.get_files_at("res://cars")
+	var cars := DirAccess.get_files_at(GamePaths.CARS)
 	for f in cars:
 		if not f.ends_with(".json"): continue
 		var car := f.get_basename()

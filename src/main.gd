@@ -6,8 +6,6 @@
 ## game's horizon, optional, made by `python3 toolkit/nfsse/fam.py horizon`). See docs/PORT_STATUS.md "Tracks".
 extends Node3D
 
-const CAR_DIR := "res://cars"
-const TRACK_DIR := "res://tracks"
 const FLAT_NAME := "Test ground"
 
 var car := CarModel.new()
@@ -534,7 +532,7 @@ func _load_end() -> void:
 
 ## A car's PBS JSON from cars/ ({} if there is none).
 func car_pbs(id: String) -> Dictionary:
-	var path := "%s/%s.json" % [CAR_DIR, id]
+	var path := GamePaths.car_json(id)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	return data if typeof(data) == TYPE_DICTIONARY else {}
 
@@ -586,7 +584,7 @@ func _warm_pbs(pbs: Dictionary, k: int, n: int, strength: float, rubber: bool) -
 ## (Head To Head); with more (`racers` > 2) the staggered grid of a single race (Opponent.FIELD_SLOTS, set_field).
 ## `on_road` false: not put on the road yet (set_field does it once all are there). Returns it (null: no such car).
 func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road := true) -> Opponent:
-	var path := "%s/%s.json" % [CAR_DIR, id]
+	var path := GamePaths.car_json(id)
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
 	if typeof(data) != TYPE_DICTIONARY:
 		status.text += "\nOpponent: no car %s in cars/" % id; return null
@@ -880,10 +878,10 @@ func _cone(p: Vector3) -> void:
 
 func _scan_tracks() -> void:
 	track_names.clear()
-	var d := DirAccess.open(TRACK_DIR)
+	var d := DirAccess.open(GamePaths.TRACKS)
 	if d:
 		for t in d.get_directories():
-			if FileAccess.file_exists("%s/%s/%s_road.json" % [TRACK_DIR, t, t]): track_names.append(t)
+			if FileAccess.file_exists(GamePaths.road_json(t)): track_names.append(t)
 	track_names.sort()
 	track_select.clear(); track_select.add_item(FLAT_NAME)
 	for t in track_names: track_select.add_item(t)
@@ -899,7 +897,7 @@ const VARIANT_NAMES := {"": "Standard", "T": "Evening (T)", "R": "Rally (R)"}
 func _scan_variants(track: String) -> void:
 	variant_codes = [""]
 	for v in ["T", "R"]:
-		if track != "" and FileAccess.file_exists("%s/%s/var/%s/map.json" % [TRACK_DIR, track, v]): variant_codes.append(v)
+		if track != "" and FileAccess.file_exists(GamePaths.variant_dir(track, v) + "/map.json"): variant_codes.append(v)
 	if not variant in variant_codes: variant = ""
 	if variant_select == null: return
 	variant_select.clear()
@@ -951,7 +949,7 @@ func _load_track(i: int) -> void:
 	lighthouse = null                 # freed with track_root
 	if i > 0:
 		var t := track_names[i - 1]
-		road = TrackRoad.load_json("%s/%s/%s_road.json" % [TRACK_DIR, t, t])
+		road = TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null: status.text = "Cannot read road JSON: " + t
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
@@ -959,13 +957,13 @@ func _load_track(i: int) -> void:
 	reimagined.begin_track(road.track_name if road != null else "", variant, post)   # Reimagined: the track's look variant (light, film curve)
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
-	var vdir := "%s/%s/var/%s" % [TRACK_DIR, road.track_name, variant] if road != null and variant != "" else ""
+	var vdir := GamePaths.variant_dir(road.track_name, variant) if road != null and variant != "" else ""
 	flat_root.visible = road == null
 	skids.set_road(road)                     # every mark gone; the marks lie on this road's planes
 	fx.load_track(null)
 	if road != null:
 		track_root = Node3D.new(); add_child(track_root)
-		var model := _load_glb("%s/%s/%s.glb" % [TRACK_DIR, road.track_name, road.track_name])
+		var model := _load_glb(GamePaths.track_glb(road.track_name))
 		if model:
 			# The converter's glb holds TRI (x, y, z) as (-z, y, -x). Reloaded uses (-x, y, z)
 			# (see TrackRoad), which is the glb turned by +90 degrees about the y axis.
@@ -982,9 +980,9 @@ func _load_track(i: int) -> void:
 			reimagined_smooth.apply(reimagined, model, road.track_name)
 			reimagined_grass.apply(reimagined, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
-			track_overlaps.load_track(model, road, "%s/%s/%s_overlaps.json" % [TRACK_DIR, road.track_name, road.track_name])
+			track_overlaps.load_track(model, road, GamePaths.track_file(road.track_name, "_overlaps.json"))
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
-			if vdir == "" or not FileAccess.file_exists(anim): anim = "%s/%s/%s_anim.json" % [TRACK_DIR, road.track_name, road.track_name]
+			if vdir == "" or not FileAccess.file_exists(anim): anim = GamePaths.track_file(road.track_name, "_anim.json")
 			_collect_prop_anim(anim)
 			reimagined_props.apply(reimagined, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # Reimagined (off: nothing)
 			reimagined_scatter.apply(reimagined, reimagined_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
@@ -998,7 +996,7 @@ func _load_track(i: int) -> void:
 		road_lines = _road_lines(road)
 		road_lines.visible = show_road or model == null
 		track_root.add_child(road_lines)
-	var std_horizon := "%s/%s/%s_horizon" % [TRACK_DIR, road.track_name, road.track_name] if road != null else ""
+	var std_horizon := GamePaths.track_file(road.track_name, "_horizon") if road != null else ""
 	var has_horizon := road != null and vdir != "" and _set_horizon("%s/%s_horizon" % [vdir, road.track_name], std_horizon)
 	has_horizon = has_horizon or (road != null and _set_horizon(std_horizon))
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
@@ -1354,7 +1352,7 @@ func _variant_textures(track: String, v: String) -> Dictionary:
 	if v == "": return {}
 	var key := track + "/" + v
 	if variant_tex.has(key): return variant_tex[key]
-	var dir := "%s/%s/var/%s" % [TRACK_DIR, track, v]
+	var dir := GamePaths.variant_dir(track, v)
 	var out := {}
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/map.json")) if FileAccess.file_exists(dir + "/map.json") else null
 	if typeof(js) == TYPE_DICTIONARY:
@@ -2271,7 +2269,7 @@ func _place_panels() -> void:
 
 func _scan_cars() -> void:
 	car_files.clear(); car_select.clear()
-	var d := DirAccess.open(CAR_DIR)
+	var d := DirAccess.open(GamePaths.CARS)
 	if d:
 		for f in d.get_files():
 			if f.ends_with(".json") and not f.ends_with("_tuned.json"): car_files.append(f)
@@ -2285,7 +2283,7 @@ func _scan_cars() -> void:
 		car_select.select(i); _on_car_selected(i)
 
 func _on_car_selected(i: int) -> void:
-	var txt := FileAccess.get_file_as_string(CAR_DIR + "/" + car_files[i])
+	var txt := FileAccess.get_file_as_string(GamePaths.CARS + "/" + car_files[i])
 	var data = JSON.parse_string(txt)
 	if typeof(data) != TYPE_DICTIONARY:
 		status.text = "Cannot read JSON: " + car_files[i]; return
@@ -2330,7 +2328,7 @@ func _on_slider(v: float, k: String) -> void:
 func _export() -> void:
 	var c := car.to_pbs()
 	if c.is_empty(): status.text = "No PBS car loaded."; return
-	var path := CAR_DIR + "/" + car.car_name + "_tuned.json"
+	var path := GamePaths.car_json(car.car_name + "_tuned")
 	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
 	f.close()
 	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build cars/%s_tuned.json %s.PBS" % [

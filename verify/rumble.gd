@@ -2,7 +2,7 @@ extends SceneTree
 # Gamepad rumble strengths (rumble.gd, pure computation, no pad needed). --check: PASS / FAIL.
 func _init() -> void:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	var r := Rumble.new()
 	var red := float(car.p.redline)
 	car.rpm = 3000; car.surface = 0

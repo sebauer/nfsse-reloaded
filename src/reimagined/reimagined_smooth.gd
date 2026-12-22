@@ -42,7 +42,7 @@ func apply(reimagined: ReimaginedMaterial, model: Node3D, track: String) -> void
 		fresh = fresh or not mi.mesh.has_meta("reimagined_smooth")
 	if fresh:
 		# working the normals out takes 1.5 s on CL1: kept in user://reimagined_cache/ per track, glb file and ANGLE
-		var glb := "res://tracks/%s/%s.glb" % [track, track]
+		var glb := GamePaths.track_glb(track)
 		var path := "user://reimagined_cache/smooth_%s_%d_%d.bin" % [track, FileAccess.get_modified_time(glb), int(ANGLE * 10.0)]
 		var cached: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if FileAccess.file_exists(path) else null
 		if cached is Dictionary and _from_cache(todo, cached): pass

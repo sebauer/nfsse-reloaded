@@ -115,7 +115,7 @@ func _fill_variants(track_i: int, current: String) -> void:
 	variant_codes = [""]
 	var t: String = main.track_names[track_i - 1] if track_i > 0 else ""
 	for v in ["T", "R"]:
-		if t != "" and FileAccess.file_exists("%s/%s/var/%s/map.json" % [main.TRACK_DIR, t, v]): variant_codes.append(v)
+		if t != "" and FileAccess.file_exists(GamePaths.variant_dir(t, v) + "/map.json"): variant_codes.append(v)
 	variant_select.clear()
 	for v in variant_codes: variant_select.add_item(main.VARIANT_NAMES[v])
 	variant_select.select(maxi(variant_codes.find(current), 0))

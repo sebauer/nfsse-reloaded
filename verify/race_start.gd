@@ -17,7 +17,7 @@ func _init() -> void:
 		if a == "--check": check = true
 	var road: TrackRoad = null
 	if track != "":
-		road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+		road = TrackRoad.load_json(GamePaths.road_json(track))
 		if road == null: print("no road for ", track); quit(2); return
 	var ok := true
 	ok = _held(road) and ok
@@ -29,7 +29,7 @@ func _init() -> void:
 
 func _setup(road: TrackRoad, on: bool) -> Array:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.steer_input = false
 	car.set_track(road)
 	car.reset()

@@ -16,8 +16,7 @@
 class_name ReimaginedMaterial
 extends RefCounted
 
-const DIR := "res://reimagined"                    # sets.json + one <T>.json per track (our own tables, committed)
-const ASSET_DIR := "res://assets/reimagined"       # the CC0 files: <set>/<set>_{diff,nor_gl,arm}_1k.jpg, sky/<name>.hdr
+const ASSET_DIR := GamePaths.REIMAGINED_ASSETS     # the CC0 files: <set>/<set>_{diff,nor_gl,arm}_1k.jpg, sky/<name>.hdr
 ## Knobs of the look (docs/GRAPHICS.md "Reimagined" has the table).
 const PHOTO_DEFAULT := 0.2        # "Original <-> photo" (--reimaginedmix): 0 = the game's texture + detail, 1 = the set's picture
 const DETAIL_K := 2.0             # original side: how much of the set's fine brightness detail modulates the game texel
@@ -440,7 +439,7 @@ func _init() -> void:
 
 ## reimagined/<track>.json ({} without one): {"materials": {glb material name: entry}, "sky": {...}}.
 static func load_table(track: String) -> Dictionary:
-	var path := "%s/%s.json" % [DIR, track]
+	var path := "%s/%s.json" % [GamePaths.REIMAGINED, track]
 	if not FileAccess.file_exists(path): return {}
 	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (d is Dictionary): push_warning("bad JSON: " + path); return {}
@@ -448,9 +447,9 @@ static func load_table(track: String) -> Dictionary:
 
 func sets() -> Dictionary:
 	if _sets.is_empty():
-		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(DIR + "/sets.json"))
+		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.REIMAGINED + "/sets.json"))
 		if d is Dictionary: _sets = d
-		else: push_warning("bad JSON: " + DIR + "/sets.json")
+		else: push_warning("bad JSON: " + GamePaths.REIMAGINED + "/sets.json")
 	return _sets
 
 ## A texture of assets/reimagined (imported by the editor: VRAM compressed, mipmaps); not imported yet (a fresh clone
@@ -664,7 +663,7 @@ func class_mean(cls: String, def := Vector3.ZERO) -> Vector3:
 func upscale_textures(track: String) -> Dictionary:
 	if _up.has(track): return _up[track]
 	var out := {}
-	var dir := "res://tracks/%s/upscale" % track
+	var dir := GamePaths.track_dir(track) + "/upscale"
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/map.json")) if FileAccess.file_exists(dir + "/map.json") else null
 	if typeof(js) == TYPE_DICTIONARY:
 		var tex := {}

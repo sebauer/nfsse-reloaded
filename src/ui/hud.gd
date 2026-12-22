@@ -33,7 +33,7 @@
 class_name GameHud
 extends Control
 
-const HUD_DIR := "res://cars/hud"
+const HUD_DIR := GamePaths.CARS + "/hud"
 const ART_SIZE := Vector2(640, 480)
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
 const SHAPES := ["tach", "srdd", "srdl", "syld", "syll", "sgrn"]      # drawn whole: tachometer, start lights
@@ -97,10 +97,10 @@ const DOT_R_YEL := 2.3
 ## Text: the font slanted and slightly emboldened; under every glyph and dot a white copy, moved up and to the left
 ## by the same 640x480 pixels in all three sizes (the game's highlight edge; its art has no other shading). "MILES"
 ## and "LAP" have no highlight. Fitted to the game's digits (least squares over the pixels of red*, yel*, gry*).
-const FONT_PATH := "res://fonts/CopperplateCC-Bold.otf"
+const FONT_PATH := GamePaths.FONTS + "/CopperplateCC-Bold.otf"
 ## Glyphs with the highlight come from a version of the font without serifs, its weight (FONT_BOLD) built in
 ## (fonts/make_hud_font.py): the serifs are about as wide as the highlight's offset and looked frayed with it.
-const FONT_DIGITS_PATH := "res://fonts/CopperplateHud.ttf"
+const FONT_DIGITS_PATH := GamePaths.FONTS + "/CopperplateHud.ttf"
 const FONT_SLANT := 0.172
 const FONT_BOLD := 0.28
 const FONT_PX := 96                        # size the glyphs are drawn at before the scale (distance field font)

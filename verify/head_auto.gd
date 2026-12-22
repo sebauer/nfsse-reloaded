@@ -96,7 +96,7 @@ func _drive(cl: CarLights, road: TrackRoad, a: int, b: int, kmh: float, ticks: i
 	return [mx, ticks, log]
 
 func _cy2() -> void:
-	var road := TrackRoad.load_json("res://tracks/CY2/CY2_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("CY2"))
 	if road == null: _expect(false, "no CY2 road (tracks/CY2/CY2_road.json)"); return
 	var cl := CarLights.new()
 	cl.auto_reset()
@@ -115,7 +115,7 @@ func _cy2() -> void:
 ## --- 3. CL3 forest ----------------------------------------------------------------------------------------------
 
 func _cl3() -> void:
-	var road := TrackRoad.load_json("res://tracks/CL3/CL3_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("CL3"))
 	if road == null: _expect(false, "no CL3 road (tracks/CL3/CL3_road.json)"); return
 	var cl := CarLights.new()
 	cl.auto_reset()
@@ -167,7 +167,7 @@ func _roof() -> void:
 	CarLights.mode = CarLights.ON; CarLights.head_roof = CarLights.HEAD_ROOF; CarLights.scene_roof = -1.0
 	var k := CarLights.HEAD_ROOF
 	var step_max := (k - 1.0) * 1.5 * TICK / CarLights.HEAD_ROOF_FADE_S + 1e-4   # smoothstep's steepest slope 1.5
-	var road := TrackRoad.load_json("res://tracks/CL3/CL3_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("CL3"))
 	if road == null: _expect(false, "no CL3 road"); return
 	var cl := CarLights.new()
 	var r := _roof_drive(cl, road, 400, 680)
@@ -177,7 +177,7 @@ func _roof() -> void:
 	_expect(absf(b.x - k) < 1e-4 and absf(b.y - k) < 1e-4, "roof: CL3 forest 440-635 beams × %.2f (%s)" % [k, b])
 	_expect(c == Vector2(1, 1), "roof: CL3 after the forest (650-679) beams × 1 again (%s)" % c)
 	_expect(float(r[1]) <= step_max, "roof: CL3 smooth (largest step per tick %.4f <= %.4f)" % [r[1], step_max])
-	road = TrackRoad.load_json("res://tracks/CY2/CY2_road.json")
+	road = TrackRoad.load_json(GamePaths.road_json("CY2"))
 	if road == null: _expect(false, "no CY2 road"); cl.free(); return
 	r = _roof_drive(cl, road, 330, 350)
 	per = r[0]

@@ -226,7 +226,7 @@ func _street_check(road: TrackRoad, tl: TrackLights) -> void:
 			and TrackLights.street_on("TR3"), "street lamps: off on CL1 and CL1/R (day), on on CL1/T and TR3 (dark)")
 	var v: String = main.get("variant")
 	street_lit = TrackLights.street_on(road.track_name, v)
-	var sp := "res://lights/%s_%s.json" % [TrackLights.STREET_KIND, road.track_name]
+	var sp := GamePaths.light_json(TrackLights.STREET_KIND, road.track_name)
 	if not FileAccess.file_exists(sp): return
 	var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sp))
 	var classes := {}
@@ -278,7 +278,7 @@ func _probe(p: Vector3, from: Vector3, no_props := false, dir := Vector3.UP) -> 
 
 func _placement(road: TrackRoad) -> void:
 	for kind: String in ["street", "fire", "signs", "foundry"]:
-		var sp := "res://lights/%s_%s.json" % [kind, road.track_name]
+		var sp := GamePaths.light_json(kind, road.track_name)
 		if not FileAccess.file_exists(sp): continue
 		if kind == TrackLights.STREET_KIND and not street_lit: continue   # day scene: not loaded (section 0)
 		var sd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(sp))
@@ -290,7 +290,7 @@ func _placement(road: TrackRoad) -> void:
 			for e: Array in g.lamps:
 				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
-	var ep := "res://lights/edge_%s.json" % road.track_name
+	var ep := GamePaths.light_json("edge", road.track_name)
 	if FileAccess.file_exists(ep):
 		var ed: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ep))
 		_edge_lamps(road, ed)
@@ -298,7 +298,7 @@ func _placement(road: TrackRoad) -> void:
 			for e: Array in g.lamps:
 				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
-	var tp := "res://lights/towers_%s.json" % road.track_name
+	var tp := GamePaths.light_json("towers", road.track_name)
 	if FileAccess.file_exists(tp):
 		var td: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(tp))
 		_tower_lamps(road, td)
@@ -306,7 +306,7 @@ func _placement(road: TrackRoad) -> void:
 			for e: Array in g.lamps:
 				if not lamp_nodes.has(int(e[0])): lamp_nodes[int(e[0])] = []
 				(lamp_nodes[int(e[0])] as Array).append(TrackLights.CLASSES[g["class"]])
-	var path := "res://lights/tunnels_%s.json" % road.track_name
+	var path := GamePaths.light_json("tunnels", road.track_name)
 	if not FileAccess.file_exists(path): return
 	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 	for g: Dictionary in d.groups:
@@ -691,7 +691,7 @@ func _check_fire(tl: TrackLights) -> void:
 
 ## The frame tables against <T>_anim.json and main.gd prop_anim_frame.
 func _anim_table(road: TrackRoad, tl: TrackLights) -> void:
-	var aj: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tracks/%s/%s_anim.json" % [road.track_name, road.track_name]))
+	var aj: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.track_file(road.track_name, "_anim.json")))
 	for pg: Array in prop_groups:
 		var g: Dictionary = pg[1]
 		if not g.has("anim"): continue

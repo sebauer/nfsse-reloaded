@@ -22,7 +22,7 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	f += 1
 	if f < 3: return false
-	var tdir: String = main.get("TRACK_DIR")
+	var tdir: String = GamePaths.TRACKS
 	var names := DirAccess.get_directories_at(tdir)
 	names.sort()
 	var ok := true; var n := 0

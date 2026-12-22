@@ -1126,7 +1126,7 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
   also in the editor, so what is tested is what ships. The import options lost (`AL1.glb.import`: `generate_lods`,
   `create_shadow_meshes`, mesh compression) are performance only; compare AL1 (2-3 screenshots, FPS) against today.
   Bonus: no `--import` step for the data in new worktrees.
-- [ ] **Data folder outside the package.** `CAR_DIR` / `TRACK_DIR` (and HUD/cockpit dirs) from one setting:
+- [ ] **Data folder outside the package.** `GamePaths` (`src/paths.gd`) `CARS` / `TRACKS` from one setting:
   `res://cars|tracks` in the editor (as today), `user://data/...` (or a folder next to the executable) in an
   export. Mind case-sensitive paths on Linux.
 - [ ] **Build flags (feature tags).** Two export presets in `export_presets.cfg`: "Sandbox" (custom feature tag

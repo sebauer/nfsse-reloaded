@@ -63,7 +63,7 @@ func _init() -> void:
 	quit()
 
 static func _pbs(id: String) -> Dictionary:
-	var p := "res://cars/%s.json" % id
+	var p := GamePaths.car_json(id)
 	if not FileAccess.file_exists(p): return {}
 	return JSON.parse_string(FileAccess.get_file_as_string(p))
 
@@ -80,7 +80,7 @@ func _grid() -> bool:
 		print("SKIP grid (missing cars/%s.json)" % PLAYER); return false
 	var ok := true; var missing := []; var n_rows := 0
 	for t: String in EXP:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null: missing.append(t); continue
 		var cells := []
 		var good_t := true
@@ -107,7 +107,7 @@ func _grid() -> bool:
 	return ok and n_rows > 0
 
 func _race(t: String, late := false) -> bool:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	var road := TrackRoad.load_json(GamePaths.road_json(t))
 	if road == null:
 		print("SKIP race %s (missing tracks/%s/%s_road.json)" % [t, t, t]); return false
 	var ppbs := _pbs(PLAYER)

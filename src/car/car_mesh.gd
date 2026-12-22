@@ -11,7 +11,7 @@
 class_name CarMesh
 extends Node3D
 
-const MODEL_DIR := "res://cars/model"
+const MODEL_DIR := GamePaths.CARS + "/model"
 
 ## Rolling wheels (Reloaded, not in the game: the game swaps tyre pictures, 0x66148: 'tire1' standing below
 ## 0.1 m/s or with the axle flag bit 0, 'tire2'/'tire3' alternated per frame while rolling, 'tire4' above 30 m/s
@@ -257,7 +257,7 @@ void light() {
 	}
 }
 """
-const MAT_DIR := "res://materials"
+const MAT_DIR := GamePaths.MATERIALS
 ## Fine class maps (Reloaded 2026-12-18, the TODO "Car material maps in a higher resolution"): res://materials/fine/
 ## <CAR>.json (toolkit/nfsse/car_materials.py fine, format in toolkit/docs/FORMATS.md "Car material maps") holds per
 ## texture a class map at 4 × the picture's size with smooth borders (the grid's class masks upsampled and smoothed,
@@ -266,7 +266,7 @@ const MAT_DIR := "res://materials"
 ## normal raster until the fine map is made again (verify/car_materials.gd fails until then). BODY_LIT_SHADER blends
 ## the classes' values bilinearly over the 2 × 2 nearest class texels at the pixel's footprint (cls_fetch, a nearest
 ## mip chain), so paint / trim / glass / chrome borders are smooth lines, not texel stair-steps.
-const FINE_DIR := "res://materials/fine"
+const FINE_DIR := GamePaths.MATERIALS + "/fine"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 ## The art-directed values of glass and lamp lenses on Godot's path (sky / probe and the sun's specular; × boost_w, so
 ## not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded 2026-12-18

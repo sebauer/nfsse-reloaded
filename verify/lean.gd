@@ -10,7 +10,7 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.steer_input = false; car.ramp_pedals = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	var out := ""
 	for seg in sched:
 		for i in int(seg[0]):

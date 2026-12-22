@@ -77,7 +77,7 @@ func _check(v: String) -> void:
 	_expect(sunrot.is_equal_approx(want_rot), "%s %s: sun %s, wanted %s" % [t, v, sunrot, want_rot])
 	var sky: Sky = main.get("sky_horizon")
 	var hz: Texture2D = (sky.sky_material as ShaderMaterial).get_shader_parameter("horizon")
-	var hbase := "%s/%s/%s%s_horizon.png" % [main.TRACK_DIR, t, "var/%s/" % v if v != "" else "", t]
+	var hbase := "%s/%s/%s%s_horizon.png" % [GamePaths.TRACKS, t, "var/%s/" % v if v != "" else "", t]
 	var himg := Image.load_from_file(ProjectSettings.globalize_path(hbase))
 	_expect(hz != null and himg != null and hz.get_size() == Vector2(himg.get_size()), "%s %s: horizon %s, wanted %s"
 		% [t, v, hz.get_size() if hz else null, himg.get_size() if himg else null])
@@ -95,7 +95,7 @@ func _check(v: String) -> void:
 		print("%s standard again: %d materials restored, scissor %d, emissive %d" % [t, ms.size() - diff, c.x, c.y])
 		return
 	var vt: Dictionary = (main.get("variant_tex") as Dictionary).get(t + "/" + v, {})
-	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("%s/%s/var/%s/map.json" % [main.TRACK_DIR, t, v]))
+	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.variant_dir(t, v) + "/map.json"))
 	var listed := 0; var kept := 0; var wrong := 0
 	for k in ms:
 		var tex: Texture2D = ms[k][0]

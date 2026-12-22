@@ -12,8 +12,8 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.steer_input = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
 	car.set_track(road)
 	var jumps := 0; var max_air := 0; var max_h := 0.0; var below := 0.0; var walls := 0; var nan := false
 	var t := 0; var best := car.segment; var stuck := 0; var vmax := 0.0; var crash := 0

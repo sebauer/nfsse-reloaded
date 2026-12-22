@@ -16,7 +16,7 @@
 class_name SoundLogic
 extends RefCounted
 
-const SOUND_DIR := "res://cars/sounds"
+const SOUND_DIR := GamePaths.CARS + "/sounds"
 ## Bank of a car (EXE table 0x524c0, by car number) and the collision bank of a normal race
 ## (0x52550: COLLSWMT on track number 7 = TR7, COLLSWWT else; COLLSB* with the 8-bit sound setting, not used here).
 const CAR_BANK := {"TSUPRA": "SUPRA_SW", "LDIABL": "DIABLOSW", "P911": "911_SW", "CZR1": "ZR1_SW",

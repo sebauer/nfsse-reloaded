@@ -40,7 +40,7 @@ func _init() -> void:
 	var ok := _grid()
 	print("track car     green  rev  launch end  t100 (cal)     v 1s   5s   10s  20s m/s  lat 0 / 3 / 10 s      wall rec")
 	for t in tracks:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null:
 			print("SKIP start %s (missing tracks/%s/%s_road.json)" % [t, t, t])
 			ok = false
@@ -56,15 +56,15 @@ func _init() -> void:
 
 ## Grid places of every exported track against GRID.
 func _grid() -> bool:
-	if not FileAccess.file_exists("res://cars/DVIPER.json"):
+	if not FileAccess.file_exists(GamePaths.car_json("DVIPER")):
 		print("SKIP grid (missing cars/DVIPER.json)")
 		return false
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
 	var ok := true
 	var rows := []
 	var missing := []
 	for t: String in GRID:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null:
 			missing.append(t)
 			continue
@@ -85,10 +85,10 @@ func _grid() -> bool:
 	return ok
 
 func _start(road: TrackRoad, car_id: String, trace: bool) -> bool:
-	if not FileAccess.file_exists("res://cars/%s.json" % car_id):
+	if not FileAccess.file_exists(GamePaths.car_json(car_id)):
 		print("SKIP start %s %s (missing cars/%s.json)" % [road.track_name, car_id, car_id])
 		return false
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(car_id)))
 	var car := CarModel.new()
 	car.load_pbs(pbs); car.set_track(road)
 	Opponent.grid(car, road, JITTER)

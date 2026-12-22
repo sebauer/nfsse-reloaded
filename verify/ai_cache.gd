@@ -13,10 +13,10 @@ var ok := true
 
 func _initialize() -> void:
 	AiCache.enabled = true; AiCache.root = ROOT; AiCache.clear()
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	var pbs := {}
 	for id: String in CARS:
-		pbs[id] = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % id))
+		pbs[id] = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(id)))
 	var s := AiDriver.STRENGTH_DEFAULT
 	# 1. fresh
 	AiDriver.clear_caches()

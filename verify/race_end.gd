@@ -23,13 +23,13 @@ func _init() -> void:
 		if a.begins_with("--back="): back = float(a.substr(7))
 		if a == "--check": check = true
 	if tracks.is_empty():
-		var d := DirAccess.open("res://tracks")
+		var d := DirAccess.open(GamePaths.TRACKS)
 		for t in d.get_directories():
-			if FileAccess.file_exists("res://tracks/%s/%s_road.json" % [t, t]): tracks.append(t)
+			if FileAccess.file_exists(GamePaths.road_json(t)): tracks.append(t)
 		tracks.sort()
 	var ok := true
 	for t in tracks:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null: continue
 		if road.closed:
 			ok = _circuit(road, 2) and ok
@@ -44,7 +44,7 @@ func _init() -> void:
 
 func _car(road: TrackRoad) -> CarModel:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.steer_input = false
 	car.start_in_gear = true
 	car.set_track(road)

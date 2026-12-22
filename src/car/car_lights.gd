@@ -44,7 +44,7 @@
 class_name CarLights
 extends Node3D
 
-const DATA := "res://lights/cars.json"
+const DATA := GamePaths.LIGHTS + "/cars.json"
 const HEAD_SHADOW_LAYER := 1 << 18      # render layer 19: what casts into the beams (see above), ignored by the sun
 const HEAD_COLOR := Color(1.0, 0.92, 0.8)       # warm white (halogen)
 const HEAD_ROAD := 6.0                  # irradiance on the evenly lit road stretch (NEAR ... ) per lamp at "Headlight strength" 1

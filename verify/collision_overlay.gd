@@ -10,13 +10,13 @@ func _init() -> void:
 		if a.begins_with("--seg="): seg = int(a.substr(6))
 		if a.begins_with("--height="): hgt = float(a.substr(9))
 		if a.begins_with("--out="): out = a.substr(6)
-	if out == "": out = "res://analysis/%s_%d_overlay.png" % [t, seg]
+	if out == "": out = GamePaths.ANALYSIS + "/%s_%d_overlay.png" % [t, seg]
 	var root3 := Node3D.new(); root.add_child(root3)
-	for path in ["res://tracks/%s/%s.glb" % [t, t], ProjectSettings.globalize_path("res://analysis/%s_collision.glb" % t)]:
+	for path in [GamePaths.track_glb(t), ProjectSettings.globalize_path(GamePaths.ANALYSIS + "/%s_collision.glb" % t)]:
 		var doc := GLTFDocument.new(); var st := GLTFState.new()
 		if doc.append_from_file(path, st) != OK: print("cannot load ", path); quit(1); return
 		root3.add_child(doc.generate_scene(st))
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	var road := TrackRoad.load_json(GamePaths.road_json(t))
 	# Reloaded (x, y, z) = (-TRI x, y, TRI z); the glb frame is (-TRI z, y, -TRI x) = (-z, y, x) of Reloaded
 	var p := road.pos[road.node(seg)]
 	var target := Vector3(-p.z, p.y, p.x)

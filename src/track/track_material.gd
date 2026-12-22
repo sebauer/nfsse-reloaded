@@ -224,7 +224,6 @@ const SSR_REACH_MIN := 10.0
 const SSR_REACH_MAX := 150.0
 
 ## Folder of the per-track emissive light lists (emissive_<T>.json, our own measurement, committed).
-const EMISSIVE_DIR := "res://lights"
 
 var glow_gain := 1.0                   # game panel "Light glow" (--glow=<k>, 0 ... 2): × the emission of painted lights
 var far_glow := FAR_GLOW_DEFAULT       # game panel "Far glow" (--farglow=<k>, 0 ... FAR_GLOW_MAX): peak mips of the emission
@@ -326,7 +325,7 @@ func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null
 ## Returns material name -> entry; {} without a file.
 static func load_emissive(track: String) -> Dictionary:
 	var out := {}
-	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	var path := GamePaths.light_json("emissive", track)
 	if not FileAccess.file_exists(path): return out
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (data is Dictionary): push_warning("bad JSON: " + path); return out
@@ -352,7 +351,7 @@ static func load_static_sprite_emissive(track: String) -> Dictionary:
 	return out
 
 static func sprite_entries(track: String) -> Array:
-	var path := "%s/emissive_%s.json" % [EMISSIVE_DIR, track]
+	var path := GamePaths.light_json("emissive", track)
 	if not FileAccess.file_exists(path): return []
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (data is Dictionary): return []

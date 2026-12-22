@@ -433,10 +433,10 @@ func apply(reimagined: ReimaginedMaterial, ocean: ReimaginedOcean, props: Reimag
 	_sea = ocean.level if sea_mat != "" else -1.0e6
 	_near_sea = ocean.rect
 	_mask = ocean.extend(reimagined, track, parent, _reach + NEAR_REACH) if sea_mat != "" else {}
-	var glb := "res://tracks/%s/%s.glb" % [track, track]
+	var glb := GamePaths.track_glb(track)
 	var forest_walls := ReimaginedForest.walls(tab)
 	var key := hash([JSON.stringify(e), JSON.stringify(forest_walls), sea_mat, FileAccess.get_modified_time(glb), FileAccess.get_modified_time((ReimaginedHorizon as GDScript).resource_path),
-		FileAccess.get_modified_time((ReimaginedOcean as GDScript).resource_path), FileAccess.get_modified_time("res://tracks/%s/%s_horizon.png" % [track, track])])
+		FileAccess.get_modified_time((ReimaginedOcean as GDScript).resource_path), FileAccess.get_modified_time(GamePaths.track_file(track, "_horizon.png"))])
 	var path := "user://reimagined_cache/horizon_%s_%d.bin" % [track, key]
 	var built: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if cache and FileAccess.file_exists(path) else null
 	var cached := built is Dictionary and (built as Dictionary).has("forest")
@@ -806,7 +806,7 @@ func _build_curves(ocean: ReimaginedOcean) -> void:
 ## The skyline per degree of heading: the horizon picture's, raised to the table's "profile" where that is higher.
 func _skyline(track: String, e: Dictionary) -> void:
 	el = PackedFloat32Array(); el.resize(360); el.fill(0.0)
-	var base := "res://tracks/%s/%s_horizon" % [track, track]
+	var base := GamePaths.track_file(track, "_horizon")
 	stats_sil = {}
 	if FileAccess.file_exists(base + ".png") and FileAccess.file_exists(base + ".json") and bool(e.get("silhouette", true)):
 		var img := Image.load_from_file(ProjectSettings.globalize_path(base + ".png"))

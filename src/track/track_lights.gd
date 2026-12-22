@@ -54,7 +54,6 @@ extends Node3D
 
 const POOL_SIZE := 96             # >= the peak of lamps ranked within FADE_NEAR on every track, see docs/LIGHTING.md 3.4
 const KINDS := ["tunnels", "street", "fire", "edge", "signs", "towers", "foundry"]   # lights/<kind>_<T>.json
-const LIGHT_DIR := "res://lights"
 const STREET_KIND := "street"     # the kind that burns only in a dark scene (street_on)
 ## Light classes (tunnel_ceiling: lamps in the roof, about 7 ... 8 m above the road; tunnel_wall: lamps high on the
 ## walls, 8 ... 15 m up and about 9 m to the side (TR3, TR6), hence the longer range; tunnel_wall_low: the small lamps
@@ -254,7 +253,7 @@ func load_track(r: TrackRoad, v: String = "") -> void:
 	var lamps: Array = []                  # [node, pos, colour, class, painted pos, gain, prop, anim]
 	for kind: String in KINDS:
 		if kind == STREET_KIND and not street_on(road.track_name, v): continue   # day scene: street lamps off
-		var path := "%s/%s_%s.json" % [LIGHT_DIR, kind, road.track_name]
+		var path := GamePaths.light_json(kind, road.track_name)
 		if not FileAccess.file_exists(path): continue
 		var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if typeof(d) != TYPE_DICTIONARY: continue

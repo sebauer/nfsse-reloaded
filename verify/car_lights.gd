@@ -75,7 +75,7 @@ func _finish() -> void:
 ## The cars with an exported model.
 func _cars() -> Array[String]:
 	var out: Array[String] = []
-	for fn in DirAccess.get_files_at("res://cars"):
+	for fn in DirAccess.get_files_at(GamePaths.CARS):
 		if fn.ends_with(".json") and not CarMesh._load_json(fn.get_basename()).is_empty(): out.append(fn.get_basename())
 	return out
 
@@ -285,14 +285,14 @@ func _write() -> void:
 ## --- 2. when ---------------------------------------------------------------------------------------------------
 
 func _check_when() -> void:
-	for t in DirAccess.get_directories_at("res://tracks"):
+	for t in DirAccess.get_directories_at(GamePaths.TRACKS):
 		var std_dark: bool = SceneLight.light_scene(t, "").get("dark", false)
 		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
 		_expect(float(SceneLight.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "T")):
 			_expect(SceneLight.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
 			_expect(float(SceneLight.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "R")):
 			_expect(SceneLight.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
 	var m0 := CarLights.mode
 	CarLights.mode = CarLights.ON; _expect(CarLights.target(false, 0.0) == 1.0, "On: target not 1")
