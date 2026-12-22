@@ -9,7 +9,7 @@
 ## nothing read or written). Key: md5 over the kind, the entry's inputs (the car's PBS dictionary hash, the road data
 ## hash, strength, keep_lane, the rubber band's grip / power / strength values: AiDriver passes them, exact floats) and
 ## the code hash (the folder name). Code hash: md5 over CACHE_VERSION, the Godot version, OS and CPU architecture and
-## the bytes of the scripts the computation runs (SCRIPTS). An exported build reads them as the .gdc binary tokens when
+## the bytes of the scripts the computation runs (_scripts). An exported build reads them as the .gdc binary tokens when
 ## the .gd text is not in the pack; if neither can be read the disk cache switches itself off (never a stale entry).
 ## Raise CACHE_VERSION when the results change through something not hashed (another script, a data file).
 ##
@@ -24,9 +24,12 @@ const MAGIC := "NFAI"
 const DEFAULT_ROOT := "user://cache/ai"
 ## The scripts whose code the cached values come from: the AI's calibration, line and profile (ai_driver.gd), the car
 ## physics its test drives run (car_model.gd and what it uses: crash_body.gd, car_collision.gd), the road
-## (track_road.gd), the finish line (race_end.gd: RaceEnd.finish_segment) and this file.
-const SCRIPTS := ["res://ai_driver.gd", "res://car_model.gd", "res://crash_body.gd", "res://car_collision.gd",
-	"res://track_road.gd", "res://race_end.gd", "res://ai_cache.gd"]
+## (track_road.gd), the finish line (race_end.gd: RaceEnd.finish_segment) and this file. Taken from the classes, not
+## written as paths: a missing file would switch the disk cache off.
+static func _scripts() -> PackedStringArray:
+	var out := PackedStringArray()
+	for s: GDScript in [AiDriver, CarModel, CrashBody, CarCollision, TrackRoad, RaceEnd, AiCache]: out.append(s.resource_path)
+	return out
 
 static var enabled := not OS.get_cmdline_user_args().has("--noaicache")
 static var root := _arg_root()
@@ -46,7 +49,7 @@ static func code_hash() -> String:
 		var h := HashingContext.new(); h.start(HashingContext.HASH_MD5)
 		h.update(var_to_bytes([CACHE_VERSION, Engine.get_version_info(), OS.get_name(), Engine.get_architecture_name()]))
 		var ok := true
-		for p: String in SCRIPTS:
+		for p: String in _scripts():
 			var b := FileAccess.get_file_as_bytes(p) if FileAccess.file_exists(p) else PackedByteArray()
 			if b.is_empty() and FileAccess.file_exists(p.get_basename() + ".gdc"):
 				b = FileAccess.get_file_as_bytes(p.get_basename() + ".gdc")

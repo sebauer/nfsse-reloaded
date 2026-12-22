@@ -7,7 +7,7 @@ extends SceneTree
 # Prints the window --ticks=<a>,<b> every --step ticks (the decision's candidates) and its summary.
 # Run: Godot --headless --path . -s res://verify/tactics_log.gd -- <log.csv> --ticks=1441,2200 [--step=30] [--free]
 
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 
 func _init() -> void:
 	AiTactics.stats = true

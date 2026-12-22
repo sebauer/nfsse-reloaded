@@ -275,7 +275,7 @@ func _initialize() -> void:
 		"zone_light {zone: i}: range of the fog zone not used / bad index not ignored")
 	# horizon fog (LIGHT_SCENE "horizon_fog", horizon_fog_amount, apply_horizon_fog -> the sky shader's uniforms)
 	var sky := Sky.new(); var hm := ShaderMaterial.new(); hm.shader = Shader.new()
-	hm.shader.code = load("res://main.gd").HORIZON_SHADER; sky.sky_material = hm; sl.env.sky = sky
+	hm.shader.code = load("res://src/main.gd").HORIZON_SHADER; sky.sky_material = hm; sl.env.sky = sky
 	for key in keys:
 		var t: String = key.get_slice("/", 0); var v: String = key.get_slice("/", 1) if key.contains("/") else ""
 		sl.track_name = t; sl.variant = v; sl.fog_s = NAN; sl.haze_k = 1.0; sl.apply_post()

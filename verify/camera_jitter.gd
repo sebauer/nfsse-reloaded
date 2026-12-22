@@ -9,7 +9,7 @@ extends SceneTree
 #     height above the car (2.8 m) ± 1 cm and the view's angle to the car < 0.01° over the whole drive; printed at
 #     the steepest uphill and downhill nodes. Before the wall clamp (main.gd only moves it across the road).
 # --check: PASS / FAIL, exit 1 on a FAIL. --fps=N (default 144).
-const Main = preload("res://main.gd")
+const Main = preload("res://src/main.gd")
 const PITCH_D2_MAX := 0.01      # degrees per frame
 func _init() -> void:
 	var fps := 144.0

@@ -21,7 +21,7 @@ extends SceneTree
 # --mark: which marker (1 = the first '#mark'; default the last; no marker: the end of the log); --window default 5,5.
 # A missing track or car export prints "replay_log: SKIP (missing ...)".
 
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 const POS_TOL := 0.01          # m: beyond this (or V_TOL, or another plan kind) the replay has diverged
 const V_TOL := 0.01            # m/s
 const FAITH_POS := 0.05        # m: the window counts as reproduced while the AI stays within this ...

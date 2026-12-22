@@ -1036,7 +1036,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   surfaces, fences, modes, lanes), strength, keep_lane and for the rubber band profiles their strength, top speed and
   grip (from `rb_strength_ahead`, `rb_power_behind`, `rb_grip_behind`).
 - Code hash (the folder): `AiCache.CACHE_VERSION`, the Godot version, OS, CPU architecture and the bytes of
-  `AiCache.SCRIPTS` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
+  `AiCache._scripts()` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
   ai_cache.gd): any edit of them starts a new folder (old folders stay until "Clear AI cache"). An exported build
   hashes the `.gdc` binary tokens when the `.gd` text is not in the pack; if neither is readable the disk cache
   switches itself off. Raise `CACHE_VERSION` when results change through something not hashed.

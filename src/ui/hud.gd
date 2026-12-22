@@ -286,7 +286,7 @@ func _ready() -> void:
 	add_child(_map)
 	_map.draw.connect(_draw_map)
 	_board = ColorRect.new(); _board.mouse_filter = Control.MOUSE_FILTER_IGNORE; _board.show_behind_parent = true
-	var m := ShaderMaterial.new(); m.shader = preload("res://hud_map_board.gdshader")
+	var m := ShaderMaterial.new(); m.shader = preload("res://src/ui/hud_map_board.gdshader")
 	m.set_shader_parameter("buffer_size", MAP_BUF_SIZE); m.set_shader_parameter("origin", MAP_ORIGIN)
 	_board.material = m
 	_board.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

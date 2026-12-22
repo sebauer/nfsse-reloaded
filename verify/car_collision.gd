@@ -42,7 +42,7 @@ const SPIN_MIN := 30.0
 const REAR_HARD := 15.0
 const CENTRE_MAX := 5.0
 const LOGGED_MAX := 30.0
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 # the drive log's states at tick 4414 (main.gd drivelog_pstate of the player's TSUPRA, drivelog_ostate of the F512TR)
 const LOG_P := [-1768.1767578125, 5709.16650390625, -0.8597546592005545, -31.219709396362305, 27.222135543823242,
 	41.41383071328203, 0.7807215627034505, 12.505897028101211, 84.36248319399573, -0.1165746752317146,

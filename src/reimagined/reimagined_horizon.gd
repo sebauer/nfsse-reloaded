@@ -435,8 +435,8 @@ func apply(reimagined: ReimaginedMaterial, ocean: ReimaginedOcean, props: Reimag
 	_mask = ocean.extend(reimagined, track, parent, _reach + NEAR_REACH) if sea_mat != "" else {}
 	var glb := "res://tracks/%s/%s.glb" % [track, track]
 	var forest_walls := ReimaginedForest.walls(tab)
-	var key := hash([JSON.stringify(e), JSON.stringify(forest_walls), sea_mat, FileAccess.get_modified_time(glb), FileAccess.get_modified_time("res://reimagined_horizon.gd"),
-		FileAccess.get_modified_time("res://reimagined_ocean.gd"), FileAccess.get_modified_time("res://tracks/%s/%s_horizon.png" % [track, track])])
+	var key := hash([JSON.stringify(e), JSON.stringify(forest_walls), sea_mat, FileAccess.get_modified_time(glb), FileAccess.get_modified_time((ReimaginedHorizon as GDScript).resource_path),
+		FileAccess.get_modified_time((ReimaginedOcean as GDScript).resource_path), FileAccess.get_modified_time("res://tracks/%s/%s_horizon.png" % [track, track])])
 	var path := "user://reimagined_cache/horizon_%s_%d.bin" % [track, key]
 	var built: Variant = bytes_to_var(FileAccess.get_file_as_bytes(path)) if cache and FileAccess.file_exists(path) else null
 	var cached := built is Dictionary and (built as Dictionary).has("forest")
