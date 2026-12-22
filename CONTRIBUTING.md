@@ -21,3 +21,27 @@ Rules:
   values in the scripts and in `verify/README.md`.
 - Changes to the reverse-engineering docs or the Python tools belong in
   [nfsse-toolkit](https://github.com/sebauer/nfsse-toolkit) (the `toolkit/` submodule).
+
+## Project layout
+
+| folder | contents |
+|---|---|
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `data/` | our own tables: `lights/`, `materials/`, `reimagined/` |
+| `assets/` | fonts, effect shaders and textures, the models and textures of Reimagined |
+| `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git) |
+| `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
+| `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
+
+### Existing clones
+
+A clone from before this layout: move the exports into `gamedata/` and import again. Delete the track textures
+Godot extracted and its import cache first (both are made again; importing the moved textures can lose their mipmaps).
+In a POSIX shell (Windows: Git Bash):
+
+```
+mkdir gamedata && mv cars tracks build_manifest.json gamedata/
+for f in $(grep -l generator_parameters gamedata/tracks/*/*.png.import); do rm "$f" "${f%.import}"; done
+rm -r .godot
+godot --headless --path . --import
+```

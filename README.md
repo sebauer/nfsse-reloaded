@@ -107,28 +107,6 @@ godot --path .
 
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
-### Project layout
-
-| folder | contents |
-|---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
-| `data/` | our own tables: `lights/`, `materials/`, `reimagined/` |
-| `assets/` | fonts, effect shaders and textures, the models and textures of Reimagined |
-| `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git) |
-| `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
-| `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
-
-Existing clone from before this layout: move the exports into `gamedata/` and import again. Delete the track textures
-Godot extracted and its import cache first (both are made again; importing the moved textures can lose their mipmaps).
-In a POSIX shell (Windows: Git Bash):
-
-```
-mkdir gamedata && mv cars tracks build_manifest.json gamedata/
-for f in $(grep -l generator_parameters gamedata/tracks/*/*.png.import); do rm "$f" "${f%.import}"; done
-rm -r .godot
-godot --headless --path . --import
-```
-
 Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
 settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log, `I` a free inspection camera. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
