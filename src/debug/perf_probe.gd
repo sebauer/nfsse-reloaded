@@ -257,7 +257,7 @@ func _off(part: String) -> void:
 				cm._set_probe(false)
 				_undo.append(func() -> void:
 					if is_instance_valid(cm): cm._set_probe(true))
-		"sdfgi":                     # (--sdfgi; else nothing) back on, it needs about 30 frames to settle = SETTLE
+		"sdfgi":                     # (nothing with --nosdfgi) back on, it needs about 30 frames to settle = SETTLE
 			if env.sdfgi_enabled:
 				env.sdfgi_enabled = false
 				_undo.append(func() -> void: env.sdfgi_enabled = true)

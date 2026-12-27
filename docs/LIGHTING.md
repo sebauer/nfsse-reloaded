@@ -1687,10 +1687,11 @@ Knobs (panel Post FX → "Sun glare"; table 2.8): "Sun glare" (`--sunglare=<k>`,
 default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ... 2, default 1), "Lens ghosts"
 (`--glareghosts=<k>`, 0 ... 2, default 1, 0 = none).
 
-#### 1.11.10 SDFGI (experimental, sdfgi.gd, 2026-12-26)
+#### 1.11.10 SDFGI (sdfgi.gd, 2026-12-26)
 
-Off by default, an experiment to see what Godot's own dynamic global illumination gives per millisecond. `--sdfgi` or the
-panel's checkbox (Graphics → "Quality & performance"). Off, the picture is as without it (cost not compared).
+Godot's own dynamic global illumination, on by default since 2026-12-27 (the owner's decision). Off: `--nosdfgi` or the
+panel's checkbox (Graphics → "Quality & performance"); the picture is then as without it (cost not compared). Open: the
+AL3 canyon (seg 612) comes out much darker than with the flat ambient; the cost on tracks with tunnels is not measured.
 
 - **It replaces the flat ambient, it does not add to it** (Godot 4.7.2, scene_forward_clustered.glsl: `mix` by the GI
   buffer's alpha, for the ambient and for the sky's reflection). From about 70 % of the last cascade's reach it fades
@@ -1986,7 +1987,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
 | SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |
 | "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (Graphics → "Quality & performance"), `--ssao=<k>`, `--nossao` | label |
-| "SDFGI (experimental)" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | off; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes; the constants need a restart | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`; constants | screenshot pair, `--perf=sdfgi` |
+| "SDFGI" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | on; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes; the constants need a restart | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`, `--nosdfgi`; constants | screenshot pair, `--perf=sdfgi` |
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
 | "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
 | "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |

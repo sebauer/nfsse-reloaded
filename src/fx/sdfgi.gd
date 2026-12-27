@@ -1,4 +1,4 @@
-## EXPERIMENTAL, off by default (`--sdfgi`, panel Graphics -> "Quality & performance"): Godot's own dynamic global
+## On by default since 2026-12-27 (`--nosdfgi`, panel Graphics -> "Quality & performance"): Godot's own dynamic global
 ## illumination, SDFGI, in place of the flat ambient light. Reloaded only; docs/LIGHTING.md 1.11.10. While it is
 ## off nothing here touches the scene. main.gd makes one, calls load_track() at the end of every track load and asks
 ## mirror_env() for the rear-view mirror.
@@ -48,7 +48,7 @@ const VOXEL_CODE := """
 """
 const VOXEL_UNIFORMS := "uniform float gi_albedo = 0.3;\nuniform vec3 gi_rest = vec3(0.0);\n"
 
-var on := false                        # panel "SDFGI (experimental)" (--sdfgi)
+var on := true                         # panel "SDFGI" (--sdfgi, --nosdfgi)
 var energy_k := 1.0                    # panel "SDFGI energy" (--sdfgienergy=<x>)
 var tint_k := TINT_DEFAULT             # panel "SDFGI sky tint" (--sdfgitint=<x>)
 var tunnel_k := TUNNEL_DEFAULT         # panel "SDFGI tunnel light" (--sdfgitunnel=<x>)
@@ -72,6 +72,7 @@ func _init(m: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for a in OS.get_cmdline_user_args():
 		if a == "--sdfgi": on = true
+		if a == "--nosdfgi": on = false
 		if a.begins_with("--sdfgienergy="): energy_k = clampf(float(a.substr(14)), 0.0, K_MAX)
 		if a.begins_with("--sdfgitint="): tint_k = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a.begins_with("--sdfgitunnel="): tunnel_k = clampf(float(a.substr(14)), 0.0, 1.0)
@@ -264,10 +265,10 @@ func _large(n: Node) -> void:
 
 # --- panel ---
 
-## Graphics tab: "SDFGI (experimental)" and "SDFGI energy".
+## Graphics tab: "SDFGI" and "SDFGI energy".
 func add_controls(box: VBoxContainer) -> void:
-	var cb := CheckBox.new(); cb.text = "SDFGI (experimental)"; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = on
-	cb.tooltip_text = "Godot's dynamic global illumination instead of the flat ambient light: sky light with shading,\nsunlight bounced off the ground and walls. Costs GPU time; the first switch-on may stutter. --sdfgi"
+	var cb := CheckBox.new(); cb.text = "SDFGI"; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = on
+	cb.tooltip_text = "Godot's dynamic global illumination instead of the flat ambient light: sky light with shading,\nsunlight bounced off the ground and walls. Costs GPU time; the first switch-on may stutter. --nosdfgi"
 	cb.toggled.connect(set_on)
 	box.add_child(cb)
 	label = PostFx._gold_label("Strength of SDFGI's light; 1 = open ground as bright as with the flat ambient. --sdfgienergy=<x>")
