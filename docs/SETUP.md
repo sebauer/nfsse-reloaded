@@ -82,7 +82,7 @@ startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `v
 - **Graphics**: "Quality & performance" (anti-aliasing, SMAA, FSR 2 sharpening, render scale, ambient occlusion, SDFGI),
   "Scenery & effects" (animated props, particle effects, lighthouse beam, sea), "Advanced: horizon" (horizon mirror).
 - **Lighting**: "Sun & brightness" (sun elevation and heading, brightness, ambient), "Shadows" (soft shadows, shadow
-  distance, sun angle, shadow contrast, low-sun shadow), "Haze & fog" (haze, volumetric fog, sun shafts), "Track lights
+  distance, shadow contrast, low-sun shadow), "Haze & fog" (haze, volumetric fog, sun shafts), "Track lights
   & glow" (track lights, strength, distance, car shadows from lights, light glow, far glow), "Road surface" (road gloss,
   road reflection steps and reach), "Car lights" (headlights mode, strength, glare, beam in fog, range, tail and brake
   light glow), "Cockpit" (cockpit light, its range, lamp light), "Advanced: light tuning" (light shadow threshold and
@@ -156,8 +156,7 @@ finish on circuits"), `--ailines` (debug: the opponents' racing line in green an
 debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots; modes Time trial, Duel, Single race),
 `--loadsteps` (loads in steps also headless, as in a window; see "Loading" below), `--shotload=<n>` (with `--shot=<png>`:
 save the loading overlay at step n of the startup load, 1 = the first, then quit when the load is done),
-`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--sunangle=<deg>` (sun angle for
-the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
+`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky

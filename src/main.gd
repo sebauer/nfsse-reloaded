@@ -803,7 +803,6 @@ func _build_world() -> void:
 	listener = AudioListener3D.new(); listener.name = "listener"
 	listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_IDLE_STEP
 	add_child(listener); listener.make_current()
-	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
@@ -2695,7 +2694,6 @@ func _process(dt: float) -> void:
 	reimagined_grass.update(cam_seg)                          # Reimagined: grass around the camera (off: nothing)
 	reimagined_scatter.update(cam_seg)
 	reimagined_horizon.update(env)                            # ... its haze follows the scene's
-	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
