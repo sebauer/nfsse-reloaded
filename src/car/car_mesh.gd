@@ -484,7 +484,8 @@ const PAINT_FLOOR := 0.01
 ##   (sky overhead, horizon, ground; mean 1) around the lobe's main direction, × 1 - METAL_FLOP × (1 - N·V) ^ 3 (darker
 ##   at steep angles). The three levels are the luminances of sky_top, sky_horizon and a road of METAL_GROUND_ALBEDO in
 ##   the scene's light (low: next to the car it lies half in its shadow) relative to their mean (METAL_ENV_WEIGHTS)
-##   ^ METAL_ENV_CONTRAST, clamped to METAL_ENV_RANGE, with METAL_ENV_SAT of their colour.
+##   ^ METAL_ENV_CONTRAST, clamped to METAL_ENV_RANGE, with METAL_ENV_SAT of their colour (0:
+##   at 0.2 the deep blue zenith drew a blue band on the shoulders of light cars, silver NSX on AL2).
 ## Dark paints (largest channel below METAL_FLAKE_RANGE, linear) get METAL_FLAKE more lobe reflectance, METAL_FLAKE_WHITE
 ## of it neutral, the rest in the paint's hue: form on black bodies and on the darkly painted doors of the original textures,
 ## and only where the lobe sees something bright (no grey added evenly).
@@ -507,7 +508,7 @@ const METAL_FLAKE_RANGE := Vector2(0.03, 0.15)
 const METAL_FLAKE_WHITE := 0.6
 const METAL_ENV_CONTRAST := 0.6
 const METAL_ENV_RANGE := Vector2(0.6, 2.0)
-const METAL_ENV_SAT := 0.2
+const METAL_ENV_SAT := 0.0
 const METAL_ENV_WEIGHTS := Vector3(0.3, 0.35, 0.35)
 const METAL_GROUND_ALBEDO := 0.08
 const METAL_SKY := Vector4(0.9, 0.05, 0.4, 0.3)

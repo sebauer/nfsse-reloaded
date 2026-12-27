@@ -2343,8 +2343,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     (and the car fill light) the paint gets anyway, spread by direction (`metal_env`: sky overhead, horizon and ground, mean
     luminance 1, so it moves light instead of adding it), × 1 − `METAL_FLOP` 0.35 × (1 − N·V)³. The three
     levels come from the coat's sky colours (`sky_top`, `sky_horizon`) and a road of `METAL_GROUND_ALBEDO` 0.08 in the
-    scene's light, compressed (`METAL_ENV_CONTRAST` 0.6, `METAL_ENV_RANGE` 0.6 ... 2) and nearly neutral (`METAL_ENV_SAT`
-    0.2; the ambient has a colour already). With 0.18 as ground AL1's road was twice as bright as its sky picture and lit the
+    scene's light, compressed (`METAL_ENV_CONTRAST` 0.6, `METAL_ENV_RANGE` 0.6 ... 2) and neutral (`METAL_ENV_SAT`
+    0; the ambient has a colour already). With 0.18 as ground AL1's road was twice as bright as its sky picture and lit the
     car from below. The lobe replaces the flakes' coloured sheen; their sparkle up close stays.
   - Dark paints (largest channel below `METAL_FLAKE_RANGE` 0.03 ... 0.15, linear) get `METAL_FLAKE` 0.003 more lobe
     reflectance, 60 % neutral (`METAL_FLAKE_WHITE`), the rest in the paint's hue. It follows the lobe, so it draws the form
