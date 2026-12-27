@@ -2323,16 +2323,28 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     reflectance, 60 % neutral (`METAL_FLAKE_WHITE`), the rest in the paint's hue. It follows the lobe, so it draws the form
     instead of an even grey (0.006 did read as a grey veil on the Diablo), and being the same amount on every
     texel it softens the light and shade painted into the original textures instead of multiplying it.
-  - Less blue sky in the coat: a shader cannot recolour Godot's reflection, so for reflection directions into the sky
-    `METAL_SKY` 0.9 of it is taken away (a smaller F0) and drawn from the sky itself (`env_est`, clouds and skyline
-    included) at 25 % saturation × `METAL_SKY_GAIN` 0.6 (at the same luminance the film curve shows a grey sky brighter than a
-    blue one); "Sky in coat" and "Horizon in coat" are desaturated likewise. Scenery above the horizon (trees, a tunnel
-    portal, a bridge) is weaker in the paint there, the sky shows through it.
+  - Less blue sky in the reflections of paint, glass, lenses, chrome and rims (glass and rims looked cobalt next to the
+    neutral paint). The blue part of the sky (`METAL_SKY`: blueness (b − r) / b from 0.05 to 0.4, so clouds and a hazy
+    horizon stay as they are) is replaced to 90 % by the same sky at 30 % saturation × `METAL_SKY_GAIN` 0.85 (at the same
+    luminance the film curve shows a grey sky brighter than a blue one). A shader cannot recolour what Godot's path
+    mirrors, so the car's "Reflect scenery" probe gets its own sky: `sky_dome`, a box around the probe that only the probe
+    renders (`METAL_SKY_LAYER`, above the cameras' 20 layers), drawn at the far plane with the sky's own shader (`dome_code`
+    turns its code into a mesh shader, `_update_sky_dome` copies its uniforms 30 times a second). Every class mirrors it at
+    its own roughness, and trees, buildings and bridges stay in front of it at full strength (the first version drew the
+    sky over them in the paint). With the recolouring off it matches the real sky to 0.2 / 255 (glass and rims, CL1 Reimagined).
+    "Sky in coat", "Horizon in coat" and the glass's own sky term are desaturated likewise.
+  - That probe reaches only cars with the layer (`METAL_CAR_LAYER`). While a car without it is within about 65 m, a
+    second probe with the sky as it is (`probe_plain`, `PLAIN_CAR_LAYER`) gives it what it had before. Cars without a probe
+    of their own (opponents, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
+    there scenery above the horizon is weaker, and rims and chrome stay blue.
   - × `boost_w`: off in "dark" scenes, faded in tunnels. Pool lights and headlights give the same diffuse as without the
     layer, and the lamp reflections (`LIGHT_GLSL`, `COAT_LAMP_GAIN`) are untouched.
-  Measured on the paint pixels, inspection camera 6 m, old -> new. Share of pixels with the largest channel below 8 / 255:
-  LDIABL CL1 Reimagined seg 100 11.1 -> 10.0 %, AL1 seg 70 0 -> 0; GLB Corvette CL1 13.3 -> 10.5 %, AL1 0 -> 0. Mean
-  linear luminance: Corvette +2 ... 3 %, LDIABL +11 ... 13 %. The strength 0 gives the old picture within the noise of two
+  Measured, inspection camera 6 m, strength 0 -> 1. Paint pixels with the largest channel below 8 / 255: LDIABL CL1
+  Reimagined seg 100 11.1 -> 10.0 %, AL1 seg 70 0 -> 0; GLB Corvette CL1 13.3 -> 11.4 %, AL1 0 -> 0. Mean linear luminance
+  of the paint: Corvette −2 ... −4 %, LDIABL +4 ... 7 %. Glass, saturation (max − min) / max on screen, blue sky -> now:
+  Corvette AL1 0.82 -> 0.52, CL1 0.64 -> 0.41, LDIABL 0.56 -> 0.32 and 0.51 -> 0.27, mean brightness −1 ... −5 %;
+  Corvette rims 0.40 -> 0.33 and 0.21 -> 0.16 (the rest is the blue ambient in the shade). Frame time (CL1 Reimagined seg 100, 5120 × 2160,
+  9.7 ... 10 ms): no difference between 0 and 1, also with two original opponents and so the second probe. The strength 0 gives the old picture within the noise of two
   equal runs. The paint's red channel that stays at 0 on screen is not the shader: it leaves the lighting at 10 / 255 (Classic look), 5 after
   the film curve, and the Modern look's base contrast 1.08 around mid grey (`LOOK_CONTRAST`) takes 10 / 255 off the blacks: whatever is
   below 9 / 255 after the film curve is cut to 0; `LOOK_SATURATION` 1.2 pulls the weakest channel down further.

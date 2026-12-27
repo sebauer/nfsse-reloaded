@@ -2224,7 +2224,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
 	_look_slider(box, "Metallic base", CarMesh.metal_base,
-			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles, a less blue sky in the coat\n(%.2f = default, 0 = off). Only cars drawn from a GLB, or all with the switch below. Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
+			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Only cars drawn from a GLB, or all with the switch below. Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
 			func(v: float) -> void: CarMesh.metal_base = v; refresh.call())
 	var mba := CheckBox.new(); mba.text = "Metallic base on all cars"; mba.button_pressed = CarMesh.metal_base_all
 	mba.focus_mode = Control.FOCUS_NONE; box.add_child(mba)
