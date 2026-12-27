@@ -119,7 +119,8 @@ func _check_low_sun() -> void:
 			old.y * s + old.x, old.x, now.x, old.y, now.y, 100.0 * (1.0 - old.x / (old.y * s + old.x)),
 			100.0 * (1.0 - now.x / (now.y * s + now.x))])
 	var b0: float = SceneLight.SUN_SHADOW_BIAS
-	for blur: float in [0.05, 0.5, 2.25, 3.0]:
+	var blur0 := SceneLight.SUN_SOFT_BLUR * SceneLight.SUN_SOFT_DEFAULT_K
+	for blur: float in [0.05, 0.5, blur0, 3.0]:
 		_expect(is_equal_approx(SceneLight.sun_bias_for(blur), b0 * maxf(blur, SceneLight.SUN_SHADOW_BLUR) / blur),
 			"depth bias at blur %.2f not the old one" % blur)
 	var n0: float = SceneLight.SUN_SHADOW_NORMAL_BIAS
@@ -136,10 +137,10 @@ func _check_low_sun() -> void:
 			_expect(absf(nb - want) <= 1e-4 * want, "normal bias at %.0f° %.4f vs %.4f" % [el, nb, want])
 			_expect(nb >= prev or is_equal_approx(nb, prev), "normal bias at %.0f° %.4f falls below the higher sun's %.4f" % [el, nb, prev])
 		prev = nb if el < SceneLight.SUN_BIAS_REF_ELEV else n0
-	print("sun normal bias: 50° %.2f, 35° %.2f, 12° %.2f, 2° %.2f; depth bias (blur 2.25) %.3f at every elevation" % [
+	print("sun normal bias: 50° %.2f, 35° %.2f, 12° %.2f, 2° %.2f; depth bias (blur %.3f) %.3f at every elevation" % [
 		SceneLight.sun_normal_bias_for(sin(deg_to_rad(50.0))), SceneLight.sun_normal_bias_for(sin(deg_to_rad(35.0))),
 		SceneLight.sun_normal_bias_for(sin(deg_to_rad(12.0))), SceneLight.sun_normal_bias_for(sin(deg_to_rad(2.0))),
-		SceneLight.sun_bias_for(2.25)])
+		blur0, SceneLight.sun_bias_for(blur0)])
 
 func _lit(env: Environment, sun: DirectionalLight3D) -> float:
 	return sun.light_energy * sun.global_transform.basis.z.normalized().y + env.ambient_light_energy

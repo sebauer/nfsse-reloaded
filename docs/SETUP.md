@@ -156,7 +156,7 @@ finish on circuits"), `--ailines` (debug: the opponents' racing line in green an
 debug text shows its gap, strength, grip, speed and power factors), `--racesetup` (the "Configure Race…" popup open at startup, for screenshots; modes Time trial, Duel, Single race),
 `--loadsteps` (loads in steps also headless, as in a window; see "Loading" below), `--shotload=<n>` (with `--shot=<png>`:
 save the loading overlay at step n of the startup load, 1 = the first, then quit when the load is done),
-`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 1.5), `--sunangle=<deg>` (sun angle for
+`--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--sunangle=<deg>` (sun angle for
 the soft shadows, 0 ... 1°, default 0, was 0.39 until 2026-12-05), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,

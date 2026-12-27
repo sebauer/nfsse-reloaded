@@ -860,7 +860,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   a real contact-hardening look would need a custom shadow or an extra contact shadow / AO under the car.
   Since 2026-12-04 the sun angle has its own game panel slider "Sun angle" (0 ... 1°, default 0.02°, `--sunangle=<deg>`;
   the softness slider scales only the blur) for trying larger angles, e.g. for the gantry signs' hard shadows.
-  Defaults since 2026-12-04 (the author): softness 1.5, sun angle 0° (0.39° until 2026-12-05), shadow distance 500 m (changed 2026-12-05).
+  Defaults since 2026-12-04 (the author): softness 1.5 (0.65 since 2026-12-27), sun angle 0° (0.39° until 2026-12-05), shadow distance 500 m (changed 2026-12-05).
 - [x] Shadow softness depended on the place (the author, 2026-12-04, TR3: sharp at the start, ever softer up the
   hill): Godot 4.5 bug, the directional PCSS radius mixes view and world space (docs/GRAPHICS.md "Light and camera");
   corrected per frame in `SceneLight.sun_softness` (`SUN_SOFT_REF_M`). Open: far cascades slightly sharper than near ones;
@@ -924,8 +924,8 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   with depth are turned; flat and built props cast as they stand (`data/lights/prop_shadows.json`,
   `verify/prop_shadows.gd`, docs/GRAPHICS.md). Since 2026-12-27 the fixed props also have a
   shadow body with depth (`src/track/prop_shadow_body.gd`), because a plane edge-on to the sun cast only a hairline.
-  Left: check the depths in the game (only CY1 seen in pictures); a street lamp's shadow is still faint beyond about
-  43 m (third shadow range, 9 cm texel, soft filter): needs a finer shadow map or range there, not a thicker mast.
+  Left: check the depths in the game (only CY1 seen in pictures).
+  Built 2026-12-27: first shadow range to 50 m, atlas 16384, softness 0.65 (GPU 2.0 -> 2.4 ms, video memory +400 MB at 1600x900), so thin shadows no longer turn dark in front of the car; the author to judge flicker while driving. Open: normal bias too large at a 2° sun (CL3 T 146, docs/LIGHTING.md 1.5.1).
 - [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. It must respect the classes in `data/lights/prop_shadows.json`: only the `turn` materials are turned, the `fixed` ones cast as they stand, from their shadow bodies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [x] Car receives no shadows (the author, 2026-12-04): done as "Car materials" (docs/GRAPHICS.md "Car materials"): lit car shaders (`BODY_LIT_SHADER` / `TYRE_LIT_SHADER` in `car_mesh.gd`, Godot's standard lighting: sun, its shadows incl. soft-shadow / shadow-distance settings, ambient, tunnel light), material classes per texel from `data/materials/<CAR>.json` (paint / glass / trim / chrome / rubber / light), reflections of the sky (radiance of the horizon sky) and optionally of the scenery (ReflectionProbe, "Reflect scenery"); game panel "Car materials" (off = the old unlit look, pixel-identical), "Reflections × k". Wheel wells, tyre blur, brake lights kept; no self-shadow acne found (sun biases unchanged).
 - [x] MRX7 rear window is split into three parts: the inner area is wrongly classified as trim (the author,

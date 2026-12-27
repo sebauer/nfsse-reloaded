@@ -400,8 +400,8 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## about 0.12 there: ambient about 6 % lower).
 const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
-## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
-## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
+## start well away from the tyres: peter-panning). Small biases need a sharp first split, which holds
+## the car (3 ... 12 m from the camera in the chase views). Bias in m along the light, normal bias in
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
 const SUN_SHADOW_NORMAL_BIAS := 0.5
@@ -412,25 +412,25 @@ const SUN_SHADOW_NORMAL_BIAS := 0.5
 ## 2° (CL3 T) it moved the car's shadow about 1.5 m along the nearly level light ray: a gap at the tyres, the car
 ## floated. Since 2026-12-17 the depth bias stays at its 50° value and the NORMAL bias grows instead
 ## (sun_normal_bias_for): + SUN_NORMAL_BIAS_LOW × max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)). Normal bias is
-## scaled by the shadow texel size (small in the near splits that hold the car), so it removes the acne without moving the car's shadow away
+## scaled by the shadow texel size (small in the first split, which holds the car), so it removes the acne without moving the car's shadow away
 ## from the tyres. Measured (lit road, shadows on / off, every softness and hard shadows): 2° CL3 T 1.000, 12° TR1 T
 ## 0.996 ... 0.999, 35° 0.998 (normal bias needed for a clean road: 2° about 8, 6° 6, 12° 5 ... 6, 25° 3 ... 4, 50° 0.5).
+## Measured with the first split at 12 m; at 50 m it is too large at 2° (known issue, docs/LIGHTING.md 1.5.1).
 const SUN_BIAS_REF_ELEV := 50.0
 const SUN_NORMAL_BIAS_LOW := 8.0
 ## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
-## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
-## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
-## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
-##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
-##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 110 m (the default until 2026-12-05): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade
-## from 334 m; 500 m (the default, the author's choice): 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
-## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
+## SUN_SHADOW_MAX_DISTANCE): at 80 m a rolling shadow edge ran ahead of the car along rock walls. The ends of the
+## first three of Godot's four shadow ranges grow slower than the distance d:
+##   split_i [m] = SUN_SHADOW_SPLITS_i × (d / SUN_SHADOW_MAX_DISTANCE) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
+##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out)
+## 80 m: 20 / 37 / 64 m; 110 m: 23 / 44 / 81 m; 350 m: 42 / 89 / 186 m; 500 m (default): 50 / 110 / 240 m.
+## The first range reaches to 50 m because the blur is a fixed number of texels and the texel jumps at each end: with an end at
+## 12 m, thin shadows (sign posts, lamps) were pale beyond it and turned dark right in front of the car. The 16384 atlas
+## (project.godot, 8192² per range) keeps the texel near the car small: 1.7 cm at 1600x900 in the chase view.
 const SUN_SHADOW_MAX_DISTANCE := 500.0
 const SUN_SHADOW_DIST_MIN := 80.0
 const SUN_SHADOW_DIST_MAX := 500.0
-const SUN_SHADOW_REF_DISTANCE := 80.0
-const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # at 80 m: split ends × distance = 4.8, 14.4, 36 m
+const SUN_SHADOW_SPLITS := Vector3(50.0, 110.0, 240.0)    # range ends in m at SUN_SHADOW_MAX_DISTANCE
 const SUN_SHADOW_SPLIT_EXP := Vector3(0.5, 0.6, 0.72)
 const SUN_SHADOW_FADE_M := 16.0
 const SUN_SHADOW_BLUR := 0.5
@@ -440,7 +440,7 @@ const SUN_SHADOW_BLUR := 0.5
 ## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
 ## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
 ## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
-## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0° (was 0.39° until 2026-12-05: PCSS too expensive under high roofs), 500 m: the author's choice.
+## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 0.65 (blur 0.975), 0° (was 0.39° until 2026-12-05: PCSS too expensive under high roofs), 500 m: the author's choice.
 ## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
@@ -450,7 +450,7 @@ const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
 const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
-const SUN_SOFT_DEFAULT_K := 1.5
+const SUN_SOFT_DEFAULT_K := 0.65
 const SUN_SOFT_ANGLE_DEG := 0.0   # 2026-12-05 the author: was 0.39; PCSS cost up to 3x frame time under TR7's hall roof (44 -> 146 FPS)
 const SUN_ANGLE_MAX_DEG := 1.0
 ## Godot 4.5 bug (scene_forward_clustered.glsl, directional PCSS): the blocker search radius is
@@ -1038,13 +1038,13 @@ func sun_softness() -> void:
 	var k := SUN_SOFT_REF_M / maxf(absf(c + z.dot(ct.origin)), SUN_SOFT_MIN_M)
 	sun.light_angular_distance = minf(rad_to_deg(atan(tan(deg_to_rad(sun_soft_angle)) * k)), SUN_SOFT_MAX_DEG)
 
-## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
+## Sun shadow range d in m with its splits and fade (formula at SUN_SHADOW_MAX_DISTANCE).
 func set_shadow_distance(d: float) -> void:
-	var r := d / SUN_SHADOW_REF_DISTANCE
+	var r := d / SUN_SHADOW_MAX_DISTANCE
 	sun.directional_shadow_max_distance = d
-	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x - 1.0)
-	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y - 1.0)
-	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z - 1.0)
+	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x) / d
+	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y) / d
+	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z) / d
 	sun.directional_shadow_fade_start = 1.0 - SUN_SHADOW_FADE_M / d
 
 ## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
@@ -1072,11 +1072,11 @@ func add_shadow_controls(box: VBoxContainer) -> void:
 	soft.toggled.connect(apply_soft); k.value_changed.connect(apply_soft); an.value_changed.connect(apply_soft)
 	apply_soft.call()   # (a Range outside the tree emits no value_changed)
 	box.add_child(soft); box.add_child(k)
-	# one row: "Shadow distance 500 m" + slider (80 m = the old range)
+	# one row: "Shadow distance 500 m" + slider
 	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
 	var ds := HSlider.new(); ds.min_value = SUN_SHADOW_DIST_MIN; ds.max_value = SUN_SHADOW_DIST_MAX; ds.step = 10.0
 	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range (80 m = old)"
+	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range"
 	var dist := func(v: float) -> void:
 		set_shadow_distance(v); dl.text = "Shadow distance %d m" % v
 	ds.value = SUN_SHADOW_MAX_DISTANCE

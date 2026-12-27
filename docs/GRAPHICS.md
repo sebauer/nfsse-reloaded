@@ -80,23 +80,26 @@ energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side e
 `SceneLight.apply` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
 not the elevation). The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
 
-Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 500 (the author's choice, 2026-12-05; was 110 from 2026-12-04, 350 before); `--shadowdist=<m>`): up to 80 m
-(the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
-fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
-(d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
-14.4 / 36 m; 110 m: 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m (default, the author's choice): 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
-`directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
-at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
-unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
-Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap no frame-time difference, uncapped
-(`--print-fps`, noisy) roughly 300 -> 260 ... 285 FPS in the chase view (about +0.3 ... 0.5 ms), cockpit 140 -> 135.
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 500 (the author's choice, 2026-12-05; was 110 from 2026-12-04, 350 before); `--shadowdist=<m>`): with 80 m
+a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). Godot draws the sun shadow in four ranges;
+their ends and the fade follow the distance d: end i in m = (50, 110, 240) × (d / 500) ^ (0.5, 0.6, 0.72), fade
+start = 1 - 16 m / d (the last 16 m fade out). 80 m: 20 / 37 / 64 m; 110 m: 23 / 44 / 81 m; 350 m: 42 / 89 / 186 m;
+500 m: 50 / 110 / 240 m. The shadow atlas is 16384 (project.godot, `directional_shadow/size`; 16-bit depth, 512 MB;
+each range gets 8192²).
+
+Ranges, atlas and softness since 2026-12-27 (the author's choice; before: 12 / 43 / 135 m, 8192, softness 1.5): the
+shadow texel jumped about 3.6 times at the first end, and Godot's blur is a fixed number of texels, so thin shadows were
+pale beyond 12 m and turned dark right in front of the car. Darkest part of a speed-limit sign's shadow 14 m from the
+camera (CY1 node 74 seen from segment 73): 23 % before, 42 % with the lower softness alone, 34 % with the 50 m range and
+atlas 8192, 53 % with 50 m and 16384. A first range of 100 m washed out the car's own shadow. The texel at the car is now
+1.7 cm (0.8 cm before); with the lower softness its shadow edge is about as soft as before. Cost (RX 9070 XT, 1600×900,
+standing): GPU 2.0 -> 2.4 ms per frame, video memory +400 MB. Low sun: see LIGHTING.md 1.5.1, known issue.
 
 Soft shadows (game panel checkbox "Soft shadows" with a softness slider and the row "Sun angle", default on;
 `--hardshadows` / `--softness=<k>` / `--sunangle=<deg>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
-with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (0° since 2026-12-05, see below; defaults: the author's choice, 2026-12-04; were
-softness 1 and 0.02°),
+with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 0.65 = 0.975 (softness 1.5 until 2026-12-27) and a sun angle of 0.39° (0° since 2026-12-05, see below; defaults: the author's choice),
 so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
-The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
+The softness slider scales only the blur (0 ... 2 ×, default 0.65); the sun angle is set directly with its own slider
 (0 ... 1°, step 0.01, default 0° since 2026-12-05 (was 0.39°: the PCSS blocker search made TR7's hall entrance drop from ~146 to 44 FPS at 1600x900); greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
 0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears (that was mostly the bug below). Godot
 multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
