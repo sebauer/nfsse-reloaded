@@ -154,12 +154,14 @@ entries in the list), because their walls and ceiling are painted dark as well a
 fit (AL3 seg 612).
 
 On the open road of CY1, CY2 and CY3 the game paints the sun into the walls: bright pictures on the right, dark copies on
-the left, and the wall's shadow as a band on the grass. AL2, AL22 and AL3 do the same with rock, meadow and tree walls
-(AL3's left canyon wall is one of them). Since 2026-12-27 these 30 textures (14 on the city tracks, 16 on AL2 / AL3)
-show their bright twin as well (standard, T and R; hand-made list, toolkit `nfsse/painted_sides.json`), so the shade
-there comes from the scene light alone (sun direction, sun shadow, ambient, 1.1 and 1.1.3), and a change of the sun
-moves it. CY1's striped wall in the short underpasses is one of them. The long tunnels' own pictures stay, and so does
+the left, and the wall's shadow as a band on the grass. AL1, AL2, AL22 and AL3 do the same with rock, meadow and tree
+walls (AL3's left canyon wall is one of them), CL2 and CL3 with the grass on the left, TR6 with its left canyon wall. Since
+2026-12-27 these 43 textures (14 on the city tracks, 20 on AL1 ... AL3, 6 on CL2 / CL3, 3 on TR6) show their bright twin
+as well (standard, T and R; hand-made list, toolkit `nfsse/painted_sides.json`), so the shade there comes from the scene
+light alone (sun direction, sun shadow, ambient, 1.1 and 1.1.3), and a change of the sun moves it. CY1's striped wall in the short underpasses is one of them. The long tunnels' own pictures stay, and so does
 AL2's dark rock foot on the right (`6/A000`, seg 232-395 and 1184-1351): it has no bright twin.
+The same goes for the dark rock of CL1 ... CL3 and the painted forests of CL3 and TR3. All tracks are
+reviewed; the others have no painted sun.
 
 The darkening below is therefore **off** globally (`TUNNEL_AMBIENT_MIN` = 1.0) and only used where a track sets its
 own value (`LIGHT_SCENE` field `"tunnel_ambient"`, inherited by the track's variants): **CY2 0.5** (first guess, to be

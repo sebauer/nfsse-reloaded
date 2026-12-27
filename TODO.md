@@ -1017,8 +1017,12 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   below shaded snow), AL3 0-467 and 456 (snow and trees), 584-771 (canyon), also with T. AL2's rock foot on the
   right (`6/A000`, seg 232-395 and 1184-1351), painted nearly black without a bright twin, stays as it is (the author,
   2026-12-27).
-  Then the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (CL2, CL3, TR5 have the
-  most; many are other ground, not light): look at each pair, then add it to the list or to its rejected ones.
+  Step 3 built 2026-12-27: AL1, CL2, CL3 and TR6 (13 pictures), to be checked by the author in the game. To drive: TR6
+  180-196 and 548-992 (left canyon wall), CL2 0-47, 264-387 and 568-871 (left grass; from 568 on mostly above rock with a
+  dark grass edge), CL3 328-427, 640-667 and 1020-1651 (left grass), AL1 504-2079 with 1156-1423
+  (hollow on the right), also with T. The review of all tracks is complete; CL1, TR1 ... TR5 and TR7 have no pair (reasons in the list and in the
+  toolkit's docs/FORMATS.md). Staying painted, no bright twin: the dark rock of CL1 (`4/B000`), CL2 (`5/B000`) and CL3
+  (`3/B000`), TR6's wall foot (`11B0`), the forests of CL3 (428-635) and TR3 (856-955).
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
   after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There
