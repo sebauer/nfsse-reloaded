@@ -137,6 +137,7 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 | `data/lights/fire_TR4.json`: TR4's burning oil barrels (flame core per barrel: TRI node, TRI x, y, z, prop index; the light's energy per animation frame) | own measurement: flame uv from the texel statistics of the five frames, positions off the prop quads, frame gains from the flame luminance per frame | the same scratch script | `track_lights.gd` |
 | `assets/fx/smoke_sixway_a.png`, `assets/fx/smoke_sixway_b.png`: the six-way lit smoke flipbook of the particle effects (8 x 8 frames of 256 px; a = light from the right, top, behind + alpha, b = from the left, bottom, front) | own work: a Blender Mantaflow smoke simulation rendered with Cycles six times per frame (one light direction each), no game data; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/bake_smoke.py` (`blender --background --factory-startup --python tools/bake_smoke.py -- fx`, about 8 min with a GPU; docs/GRAPHICS.md "Particle effects") | `particles.gd`, `assets/fx/puff.gdshader` |
 | `assets/reimagined/props/palm/palm.gltf`, `palm.bin`: the palm of Reimagined (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_reimagined_props.py palm assets/reimagined/props/palm` | `reimagined_props.gd` |
+| `assets/rebuilt/flora/flora_diff.webp`, `flora_nor.jpg`: the plant atlas of the Rebuilt look (palm fronds, fan leaves, twigs, blossom, needles, grass; 2048 px, 1.8 MB) | own work: painted by a script; the leaves of the twigs are cut from ambientCG's LeafSet022 and LeafSet024 (CC0, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/bake_flora.py` | `rebuilt_world.gd` |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The smoke flipbook is
 rendered from our own simulation; the PNGs are committed so that nobody needs Blender to run Reloaded. The light files hold
@@ -210,6 +211,32 @@ Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/fil
 at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the clear sky 2026-12-17 at `2k`, enough for a sky without clouds; a second one, drakensberg_solitary_mountain_puresky, was removed with the photographic look variants 2026-12-18). `data/reimagined/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
 sky's sun position) and `data/reimagined/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
 they hold material names and numbers we measured, no game pixels.
+
+#### Texture sets of the Rebuilt look (`assets/rebuilt/`)
+
+Used only by the optional Rebuilt look (docs/REBUILT.md), all CC0 1.0 (same licence pages as above, read 2026-12-27). Not the
+unmodified downloads: `tools/rebuilt/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
+roughness / metal), 1024 px if the table says nothing else; `sets.json` holds the mean colour of each set (our own numbers). 10 MB
+with the plant atlas. The Rebuilt look also reads from `assets/reimagined/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
+`palm_tree_bark`, `marble_cliff_03`, `ground037`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
+
+| asset | source | author | licence | size |
+|---|---|---|---|---|
+| `asphalt/` (roads) | https://ambientcg.com/a/Asphalt015 | ambientCG (Lennart Demes) | CC0 | 1.1 MB |
+| `asphalt_red/` (cycle path) | https://polyhaven.com/a/asphalt_05 | Amal Kumar | CC0 | 1.0 MB |
+| `slabs/` (pavements, promenade) | https://ambientcg.com/a/PavingStones136 | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
+| `paving/` (forecourts) | https://polyhaven.com/a/rectangular_paving | Dimitrios Savva | CC0 | 0.4 MB |
+| `granite/` (bands in the paving) | https://polyhaven.com/a/granite_tile_03 | Charlotte Baglioni | CC0 | 0.7 MB |
+| `stucco/` (plaster) | https://polyhaven.com/a/white_stucco | Amal Kumar | CC0 | 0.5 MB |
+| `sand/` | https://ambientcg.com/a/Ground080 | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
+| `sand_wet/` | https://polyhaven.com/a/damp_beach_sand | Dimitrios Savva | CC0 | 0.5 MB |
+| `lawn/` | https://ambientcg.com/a/Grass004 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
+| `mulch/` (planting beds) | https://polyhaven.com/a/yellow_flower_mulch | Dimitrios Savva | CC0 | 1.2 MB |
+| `roof_tiles/` | https://polyhaven.com/a/clay_roof_tiles_02 | Amal Kumar | CC0 | 0.7 MB |
+| `fabric/` (umbrellas, awnings, loungers; 512 px) | https://ambientcg.com/a/Fabric030 | ambientCG (Lennart Demes) | CC0 | 0.3 MB |
+| `manhole/` (512 px, cut out) | https://ambientcg.com/a/ManholeCover009 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
+| `grate/` (drains; 512 px, cut out) | https://ambientcg.com/a/Grate001 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
+| leaves in `flora/` (cut out, scaled, tinted) | https://ambientcg.com/a/LeafSet022, https://ambientcg.com/a/LeafSet024 | ambientCG (Lennart Demes) | CC0 | in the atlas |
 
 ### Third-party code
 

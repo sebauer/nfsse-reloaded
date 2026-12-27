@@ -2,7 +2,9 @@
 
 The third look of a track beside the classic one and Reimagined: a completely new world, designed for this project and made
 in Blender. Only the course is the game's (nodes, widths, invisible walls); scenery, buildings, colours and light are ours,
-and no texture or model of the game is drawn. State: **blockout** of CL1 (composition, masses, colours; no textures).
+and no texture or model of the game is drawn. State of CL1: the **promenade**
+(nodes 246-554) is a style sample with textured materials, plants and buildings in near-final quality, tuned by hand at nodes
+320-370; the rest is still the **blockout** (composition, masses, colours), but shares the road, land, sea, sky and light.
 
 - Switch: `--rebuilt`, or panel tab "Reimagined", group "Rebuilt track". Default off. It excludes Reimagined.
 - Only the standard variant; T and R, and tracks without a rebuilt world, keep the classic look.
@@ -16,7 +18,7 @@ blender --background --python tools/rebuilt/build_world.py -- --track=CL1
 godot --path . -- --track=CL1 --rebuilt
 ```
 
-Blender 5.3 (nothing else to install), about 45 s. The output goes to `gamedata/tracks/CL1/rebuilt/`, which git ignores: its
+Blender 5.3 (nothing else to install), about 80 s. The output goes to `gamedata/tracks/CL1/rebuilt/`, which git ignores: its
 shape follows the game's course data. The same inputs give the same files. `--zones=promenade,cliffs` writes only these zones,
 `--noblend` skips the `.blend`.
 
@@ -24,8 +26,8 @@ shape follows the game's course data. The same inputs give the same files. `--zo
 |---|---|
 | `<zone>.glb`, `<zone>.json` | one zone: road, land, sea and one-off buildings in pieces of about 290 m; the instanced things (`shape: [[x, y, z, yaw, width, height, r, g, b], ...]` per piece) |
 | `far.glb` | the land and sea more than 450 m from the road, in tiles of 2 km |
-| `props.glb` | the shape library; `<shape>__far` = the simpler version from 330 m on |
-| `world.json` | zones, sea level, replacements of the hittable signs |
+| `props.glb` | the shape library; `<shape>__far` = the simpler version for the distance (`LOD`, `LOD_NEAR` in rebuilt_world.gd) |
+| `world.json` | zones, sea level, replacements of the hittable signs, zebra crossings and mouths of the side streets (m along the course) |
 | `CL1.blend` | everything, to look at: a collection per zone, one for its instances, one for the library |
 
 `tools/rebuilt/preview.py` renders quick views from the `.blend` (its header has the command line).
@@ -36,7 +38,8 @@ Check after a build: `godot --headless --path . -s res://verify/rebuilt_world.gd
 
 `tools/rebuilt/`: `course.py` (the road JSON, extended straight on beyond both ends), `landform.py` (one height function of
 the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py`,
-`scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
+`flora.py` (palms, trees, hedges, flowers), `kit.py` (building kit, hotels, houses), `fittings.py` (lamps, benches, beds, umbrellas,
+bus shelters ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
 the result; its shaders are in `src/rebuilt/shaders/`.
 
 - **Road corridor:** from wall to wall (+ 0.35 m) exactly on the game's segment planes. Where two planes meet at different
@@ -45,7 +48,28 @@ the result; its shaders are in `src/rebuilt/shaders/`.
 - **Land:** one triangulation for the whole world, dense at the road, coarse far away, with the corridor's edge as a fixed
   outline: no seams and no cracks. Meshes are loaded without Godot's mesh compression, which would open them again.
 - **Sea:** the terrain's own triangles laid flat at sea level, with the depth and the distance from the shore as colours.
-- **Vertex colours** are linear; alpha = gloss (buildings), bare rock (land), kind of shoulder (road).
+- **Vertex colours** are linear; alpha = occlusion (textured materials), gloss (`rb_solid`), bare rock (land), kind of shoulder (road).
+
+## Materials
+
+A mesh part carries a material name; `data/rebuilt/surfaces.json` says what it is (texture set, metres per picture, relief, dirt,
+joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the vertex colour is the paint: the set's own mean colour
+(`assets/rebuilt/sets.json`) is divided out, so the table's palette decides the colour and the photo only the detail. Weathering
+(blotches, streaks down the walls) comes from the shader. Normal maps need no tangents.
+
+| shader | for |
+|---|---|
+| `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, cycle, lawn, mulch, roof, wood, fabric, metal, paint, palm_bark, leafy |
+| `flora` | leaf cards from the atlas; colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
+| `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors |
+| `pane` | clear glass of railings and shelters |
+| `corridor` | the road from wall to wall: asphalt with wear, repairs, sealed cracks, drains, lids, worn lines, gutter, flush kerb, paving, zebra crossings, the mouths of side streets |
+| `terrain` | grass, scrub from afar, sand (dry, trodden, wet), rock |
+| `water`, `sky` | waves, foam lines, depth colours; a photographed sky turned and stretched so that its sun stands where the light comes from |
+| `solid`, `leaf` | plain vertex colours: what is still blockout |
+
+The textures in `assets/rebuilt/` are made once and committed; to make them again, put the downloads named in ASSETS.md into a folder
+each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/rebuilt/bake_flora.py <downloads>` (2 min).
 
 ## Replacing a zone
 
@@ -69,9 +93,9 @@ Nodes are about 6 m apart. `a` = metres beyond the corridor's edge, `lat` = metr
 | `hills`, `mountains`, `islands`, `bridges` | extra landforms; bridges also cut the ravine |
 | `palette`, `ground`, `shoulder` | sRGB colours; ground and rock colours by zone; what lies between asphalt and wall |
 | `edges`, `rows` | rails, fences, walls; palms, lamps, benches, poles in rows |
-| `hotels`, `streets`, `town`, `villas`, `landmarks`, `stacks` | buildings and landmarks |
+| `hotels`, `streets`, `crossings`, `town`, `villas`, `landmarks`, `stacks` | buildings and landmarks; hotel `type` = `curve`, `slab`, `steps`, `deco`, `grand`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
 | `scatter`, `far_woods` | plants: area, number per hectare, clumping, smallest gap, `clear` = stretches kept open for a view |
-| `look`, `far_plane` | sun, sky, light, colour grade, film curve, water |
+| `look`, `far_plane` | sun, sky (`hdri` in assets/reimagined/sky, `sun_u` = where its sun is across the picture; exposure, saturation, contrast, haze, deepen), light, colour grade, film curve, water |
 
 ## Design of CL1
 
@@ -93,8 +117,9 @@ hilltop is the run-out.
 
 ## Known gaps
 
-- Blockout: flat colours, simple shapes, no wind, no people, no traffic things, windows only as dark panes.
-- The far versions of the plants appear at once at 330 m, a whole piece at a time.
+- Outside the promenade: blockout (flat colours, simple shapes). Nowhere people or parked cars.
+- The far versions of plants and houses appear at once, trees by cells of 110 m, palms by whole pieces.
+- The town houses are four simple types; the landmarks (tower, wheel, pavilions, church) have no textures.
 - Off the road, particles and skid marks still follow the original terrain, not the new one (inside the walls both are the
   road's planes).
 - The street lamps do not burn (CL1 is a day scene); there is no evening variant.
