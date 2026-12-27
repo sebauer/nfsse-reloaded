@@ -562,9 +562,9 @@ func start_track(t: String, v: String) -> void:
 
 ## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
 ## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.
-func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D) -> Variant:
+func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D, v := PackedVector3Array()) -> Variant:
 	var c := Vector3.ZERO; var t := Vector3.ZERO
-	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if v.is_empty(): v = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]    # `v`: the caller has them already
 	for a in v.size():
 		c += g * v[a] / v.size()
 		for b in range(a + 1, v.size()):
