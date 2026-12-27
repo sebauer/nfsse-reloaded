@@ -277,7 +277,8 @@ tune the day in `DAY_SCENE`. TR4 and TR5 have no T; TR5's entry and TR4's `haze_
 | AL2, AL22 | 42°, 270° | 0.40 / 1.27 | 1.08 | 0.0005 (0.36, 0.43, 0.57), horizon haze 1200 m, lake zone as before |
 | AL3 | 38°, 288° | 0.40 / 1.38 | 1.08 | 0.0005 (0.36, 0.43, 0.58) |
 | CL1 | 38°, 130° | 0.32 / 1.49 | 1.08 | as before |
-| CL2, CL3 | 35°, 85° / 86° | 0.32 / 1.60 | 1.08 | as before |
+| CL2 | 35°, 85° | 0.32 / 1.35 | 0.95 (was 1.08: the left slopes face the sun and show bright pictures since 1.1.1) | as before |
+| CL3 | 35°, 86° | 0.32 / 1.60 | 1.08 | as before |
 | CY1 | 38°, 265° | 0.32 / 1.49 | 1.08 | 0.0005 (0.56, 0.59, 0.60), horizon haze 800 m |
 | CY2, CY3 | 38°, 190° / 198° | 0.32 / 1.49 | 1.08 | as before |
 | TR1, TR6 | 38°, 135° / 130° | 0.32 / 1.35 | 1.00 (bright sand) | as before |
