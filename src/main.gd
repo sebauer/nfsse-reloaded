@@ -137,6 +137,7 @@ var reimagined_smooth := ReimaginedSmooth.new()  # ... its smooth terrain normal
 var reimagined_grass := ReimaginedGrass.new()  # ... its grass tufts on the verges (reimagined_grass.gd)
 var reimagined_forest := ReimaginedForest.new()  # ... its forest in place of the painted tree walls (reimagined_forest.gd)
 var reimagined_horizon := ReimaginedHorizon.new()  # ... its distant landscape beyond the track's terrain (reimagined_horizon.gd)
+var rebuilt := RebuiltWorld.new()      # Reloaded: the optional Rebuilt look, a completely new world around the road (rebuilt_world.gd, --rebuilt)
 var track_water := TrackWater.new()    # Reloaded: the painted sea / lake as water to the horizon (track_water.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -750,6 +751,7 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
+	scene_light.coat_sun_changed.connect(func() -> void: rebuilt.update_sun(scene_light))
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
@@ -955,7 +957,9 @@ func _load_track(i: int) -> void:
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
+	if rebuilt.enabled: reimagined.enabled = false            # one look at a time
 	reimagined.begin_track(road.track_name if road != null else "", variant, post)   # Reimagined: the track's look variant (light, film curve)
+	rebuilt.begin_track(road.track_name if road != null else "", variant, post)      # Rebuilt: its light and film curve
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := GamePaths.variant_dir(road.track_name, variant) if road != null and variant != "" else ""
@@ -976,7 +980,7 @@ func _load_track(i: int) -> void:
 			track_root.add_child(model)
 			_collect_props(model)
 			reimagined_ocean.apply(reimagined, model, road.track_name, track_root)   # Reimagined: the sea (off: nothing)
-			track_water.apply(model, road.track_name, variant, track_root, reimagined.active)   # the classic look's sea / lake (off, no water, Reimagined: nothing)
+			track_water.apply(model, road.track_name, variant, track_root, reimagined.active or rebuilt.active)   # the classic look's sea / lake (off, no water, Reimagined, Rebuilt: nothing)
 			reimagined_rails.apply(reimagined, model, road.track_name, road, track_root)
 			reimagined_smooth.apply(reimagined, model, road.track_name)
 			reimagined_grass.apply(reimagined, model, road.track_name, road, track_root, maxi(shot_seg, 0))
@@ -990,7 +994,8 @@ func _load_track(i: int) -> void:
 			reimagined_posts.apply(reimagined, reimagined_props, reimagined_rails, road, road.track_name, track_root)   # Reimagined: delineator posts
 			reimagined_horizon.apply(reimagined, reimagined_ocean, reimagined_props, model, road.track_name, road, track_root)   # Reimagined: the distant landscape
 			reimagined_forest.apply(reimagined, reimagined_props, reimagined_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
-			_build_lighthouse(model)
+			if rebuilt.active: rebuilt.apply(road.track_name, road, model, track_root, prop_meshes, prop_rest, prop_anim)   # Rebuilt: the new world; the model stays, unseen
+			else: _build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
@@ -1007,9 +1012,10 @@ func _load_track(i: int) -> void:
 		# ... and the car's coat mirrors that sky, not the horizon picture (CarMesh SKY_GROUND_EST)
 		CarMesh.sky_material = reimagined.sky.sky_material
 		CarMesh.sky_top = reimagined.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
+	if road != null and rebuilt.active: rebuilt.apply_sky(env, scene_light)      # Rebuilt: its own sky
 	if road == null or track_root == null or reimagined_horizon.nodes.is_empty() or not is_instance_valid(reimagined_horizon.nodes[0]) \
 			or not track_root.is_ancestor_of(reimagined_horizon.nodes[0]): reimagined_horizon.active = false   # (no model: no landscape)
-	cam.far = reimagined_horizon.far_plane()         # the game's 3000 m; with Reimagined's distant landscape as far as that reaches
+	cam.far = rebuilt.far_plane(reimagined_horizon.far_plane())         # the game's 3000 m; with Reimagined's distant landscape as far as that reaches
 	if mirror_cam != null: mirror_cam.far = cam.far
 	if scene_light.haze_far != reimagined_horizon.haze_k():      # ... and the track's haze is thinner then
 		scene_light.haze_far = reimagined_horizon.haze_k(); scene_light.apply_haze(true)
@@ -1535,6 +1541,7 @@ func _build_ui() -> void:
 	var g_paint := _group("Car", "Advanced: paint & reflections", true)
 	var g_re := _group("Reimagined", "Reimagined track")
 	var g_nature := _group("Reimagined", "Nature & landscape")
+	var g_rebuilt := _group("Reimagined", "Rebuilt track")
 	_add_rubber_controls(g_opp, g_rb)
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
@@ -1775,7 +1782,12 @@ func _build_ui() -> void:
 	_add_render_scale_control(g_quality)
 	post.add_ao_control(g_quality)
 	_add_horizon_mirror_control(g_gfx_adv)
-	reimagined.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	reimagined.add_control(g_re, func() -> void:
+		if reimagined.enabled: rebuilt.switch_off()
+		run_load(_track_job.bind(track_select.selected)))
+	rebuilt.add_control(g_rebuilt, func() -> void:
+		if rebuilt.enabled: reimagined.switch_off()
+		run_load(_track_job.bind(track_select.selected)))
 	reimagined_grass.add_control(g_nature, func() -> int: return cam_seg)
 	reimagined_props.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	reimagined_smooth.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))

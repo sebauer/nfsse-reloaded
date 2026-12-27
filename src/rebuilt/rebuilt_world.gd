@@ -1,0 +1,209 @@
+## The Rebuilt look (Reloaded only, EXPERIMENTAL, docs/REBUILT.md): a third look of a track beside the classic one and
+## Reimagined. A completely new world, made in Blender by tools/rebuilt/build_world.py from the course and the design
+## table data/rebuilt/<T>.json, stands around the unchanged road. The original model stays loaded for everything that
+## reads it (surfaces, particles, props of the race), but is not drawn. Physics, AI and sound know nothing of this.
+## `--rebuilt` or the panel's "Rebuilt track"; excludes Reimagined. Standard textures only (the variants T / R and tracks
+## without a rebuilt world stay as they are).
+##
+## main.gd keeps one instance (`rebuilt`): begin_track() before SceneLight.start_track, apply() after the props are
+## collected, apply_sky() after the horizon picture.
+class_name RebuiltWorld
+extends RefCounted
+
+## GLTFDocument import flag FORCE_DISABLE_MESH_COMPRESSION: the 16-bit positions Godot packs a mesh into are 4 mm apart in a
+## piece of 290 m; the road and the land beside it would show cracks, and the road would leave the segment planes.
+const NO_COMPRESSION := 64
+const SHADERS := "res://src/rebuilt/shaders/"
+const LOD_NEAR := 330.0          # m from which a plant with a "__far" version is drawn as that
+## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
+const REACH := {"tuft": 260.0, "fern": 200.0, "agave": 320.0, "bench": 500.0, "post": 420.0, "shrub": 900.0, "hut_": 1400.0, "parasol_": 1400.0, "rock_": 1800.0,
+	"lamp": 1100.0, "pole": 1100.0, "guard_tower": 1600.0}
+const NO_SHADOW := ["tuft", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
+const PLANTS := ["palm", "pine", "cypress", "conifer", "broadleaf", "olive", "shrub", "tuft", "fern", "agave",
+	"parasol"]                  # (and what else lets light through: the leaf material)
+
+var enabled := false             # --rebuilt / the panel's "Rebuilt track"
+var active := false              # the world of the current track is shown
+var table := {}                  # data/rebuilt/<T>.json of the current track
+var root: Node3D                 # everything drawn, under main's track_root
+var counts := {"pieces": 0, "instances": 0, "triangles": 0}
+var sky: Sky
+var _mats := {}
+var _noise: ImageTexture
+var _check: CheckBox
+
+func _init() -> void:
+	enabled = "--rebuilt" in OS.get_cmdline_user_args()
+
+static func available(track: String) -> bool:
+	return track != "" and FileAccess.file_exists(GamePaths.rebuilt_json(track)) and FileAccess.file_exists(GamePaths.rebuilt_dir(track) + "/world.json")
+
+static func _json(path: String) -> Dictionary:
+	var v: Variant = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+	return v if v is Dictionary else {}
+
+## Light, grade and film curve of the track's table over the track's own (SceneLight.look_scene, PostFx.tone).
+func begin_track(track: String, variant: String, post: PostFx) -> void:
+	active = enabled and variant == "" and available(track)
+	root = null; table = {}
+	if enabled and track != "" and not active and variant == "": print("Rebuilt: no rebuilt world for ", track, " (docs/REBUILT.md)")
+	if not active: return
+	table = _json(GamePaths.rebuilt_json(track))
+	var look: Dictionary = table.get("look", {})
+	var light: Dictionary = (look.get("light", {}) as Dictionary).duplicate()
+	light["sun_elev"] = look.get("sun_elev", 40.0); light["sun_heading"] = look.get("sun_heading", 180.0)
+	var f := ReimaginedMaterial.scene_fields(track, {"light": light, "grade": look.get("grade", {})})
+	f["fog_zones"] = []
+	SceneLight.look_scene[track] = f
+	if post != null: post.tone = look.get("tone", {})
+
+## Puts the world into `track_root`, hides `model`, and hands the replacements of the hittable signs over to main's
+## `prop_meshes` / `prop_rest` (main lays them down when the car has hit them, as the original's).
+func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, prop_meshes: Dictionary, prop_rest: Dictionary, prop_anim: Array) -> void:
+	if not active: return
+	var t0 := Time.get_ticks_msec()
+	var dir := GamePaths.rebuilt_dir(track); var world := _json(dir + "/world.json")
+	root = Node3D.new(); root.name = "rebuilt"; track_root.add_child(root)
+	counts = {"pieces": 0, "instances": 0, "triangles": 0}
+	model.visible = false
+	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
+	var lib := {}
+	var props := _glb(dir + "/props.glb")
+	if props != null:
+		for mi in props.find_children("*", "MeshInstance3D", true, false):
+			var m := (mi as MeshInstance3D).mesh; _set_materials(m, _is_plant(mi.name)); lib[str(mi.name)] = m
+		props.free()
+	for z: String in (world.get("zones", []) as Array) + [str(world.get("far", ""))]:
+		var g := _glb("%s/%s.glb" % [dir, z]) if z != "" else null
+		if g == null: continue
+		g.name = z; root.add_child(g)
+		for mi: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
+			_set_materials(mi.mesh, false); counts.pieces += 1; counts.triangles += _tris(mi.mesh)
+			if str(mi.name).contains("water") or z == str(world.get("far", "")): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.add_to_group("rebuilt")
+		_instances(g, _json("%s/%s.json" % [dir, z]), lib)
+	for h: Dictionary in world.get("hittables", []):
+		var i := int(h.prop)
+		if i >= road.prop_pos.size() or not lib.has(h.shape): continue
+		var mi := MeshInstance3D.new(); mi.name = "hit_%d" % i; mi.mesh = lib[h.shape]
+		mi.set_meta("reimagined_prop", true)          # drawn as a 3D model: no lamp-facing copy (car_lights.gd)
+		root.add_child(mi); mi.global_transform = Transform3D(Basis(Vector3.UP, float(h.yaw)), road.prop_pos[i])
+		prop_meshes[i] = [mi]; prop_rest[mi] = mi.global_transform
+	print("Rebuilt: %s, %d meshes, %d triangles, %d instances, %d ms" % [track, counts.pieces, counts.triangles, counts.instances, Time.get_ticks_msec() - t0])
+
+static func _tris(m: Mesh) -> int:
+	var n := 0
+	for s in m.get_surface_count(): n += (m as ArrayMesh).surface_get_array_index_len(s) / 3
+	return n
+
+static func _is_plant(n: String) -> bool:
+	return PLANTS.any(func(p: String) -> bool: return n.begins_with(p))
+
+static func _glb(path: String) -> Node3D:
+	if not FileAccess.file_exists(path): return null
+	var doc := GLTFDocument.new(); var st := GLTFState.new()
+	if doc.append_from_file(ProjectSettings.globalize_path(path), st, NO_COMPRESSION) != OK: return null
+	return doc.generate_scene(st) as Node3D
+
+## Plants, houses, lamps ... of one zone: a MultiMesh per piece and shape, plants with a second, simpler one far away.
+func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
+	for k: String in zone.get("pieces", {}):
+		for shape: String in zone.pieces[k]:
+			if not lib.has(shape): continue
+			var rows: Array = zone.pieces[k][shape]
+			counts.instances += rows.size()
+			var centre := Vector3.ZERO
+			for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
+			var mm := _multimesh(lib[shape], rows, centre)
+			var near := _place(parent, mm, centre, "%s_%s_%s" % [parent.name, k, shape])
+			var reach := 0.0
+			for p: String in REACH:
+				if shape.begins_with(p) and not shape.ends_with("_far"): reach = REACH[p]
+			if NO_SHADOW.has(shape): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if lib.has(shape + "__far"):
+				near.visibility_range_end = LOD_NEAR
+				var mf := _multimesh(lib[shape + "__far"], rows, centre)
+				var far := _place(parent, mf, centre, near.name + "_far"); far.visibility_range_begin = LOD_NEAR; far.visibility_range_end = reach
+				far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else: near.visibility_range_end = reach
+
+func _place(parent: Node3D, mm: MultiMesh, at: Vector3, n: String) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.name = n; mi.position = at; parent.add_child(mi); mi.add_to_group("rebuilt_inst")
+	return mi
+
+static func _multimesh(m: Mesh, rows: Array, centre: Vector3) -> MultiMesh:
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true; mm.mesh = m; mm.instance_count = rows.size()
+	for i in rows.size():
+		var r: Array = rows[i]
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, r[3]).scaled_local(Vector3(r[4], r[5], r[4])), Vector3(r[0], r[1], r[2]) - centre))
+		mm.set_instance_color(i, Color(r[6], r[7], r[8]))
+	return mm
+
+# --- materials ---
+func _set_materials(m: Mesh, plant: bool) -> void:
+	for s in m.get_surface_count():
+		var o := m.surface_get_material(s)
+		var n := o.resource_name if o != null else "rb_solid"
+		m.surface_set_material(s, material("rb_leaf" if plant else n.get_slice(".", 0)))
+
+func material(n: String) -> ShaderMaterial:
+	if not _mats.has(n):
+		var m := ShaderMaterial.new(); m.shader = load(SHADERS + n.trim_prefix("rb_") + ".gdshader"); m.resource_name = n
+		m.set_shader_parameter("noise_tex", noise()); _mats[n] = m
+	return _mats[n]
+
+## Seamless noise, 256 texels: r, g, b = three independent fields (0 ... 1).
+func noise() -> ImageTexture:
+	if _noise == null:
+		var im := Image.create_empty(256, 256, false, Image.FORMAT_RGB8); var ch: Array[Image] = []
+		for k in 3:
+			var f := FastNoiseLite.new(); f.seed = 11 + k; f.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH; f.frequency = 1.0 / 42.0; f.fractal_octaves = 5
+			ch.append(f.get_seamless_image(256, 256))
+		for y in 256:
+			for x in 256: im.set_pixel(x, y, Color(ch[0].get_pixel(x, y).r, ch[1].get_pixel(x, y).r, ch[2].get_pixel(x, y).r))
+		im.generate_mipmaps(); _noise = ImageTexture.create_from_image(im)
+	return _noise
+
+# --- sky and water ---
+## The table's sky into the environment (false: nothing changed); the haze and the car's coat take its colours.
+func apply_sky(env: Environment, sl: SceneLight) -> bool:
+	if not active or root == null: return false
+	var look: Dictionary = table.get("look", {}); var q: Dictionary = look.get("sky", {})
+	var m := material("rb_sky")
+	for k in ["zenith", "mid", "horizon"]: m.set_shader_parameter(k, Color(str(q.get(k, "#88aacc"))))
+	m.set_shader_parameter("clouds", float(q.get("clouds", 0.4)))
+	if sky == null: sky = Sky.new(); sky.sky_material = m
+	env.sky = sky
+	var w: Dictionary = look.get("water", {}); var wm := material("rb_water")
+	for k in ["deep", "mid", "shallow"]: wm.set_shader_parameter(k, Color(str(w.get(k, "#226688"))))
+	wm.set_shader_parameter("foam", float(w.get("foam", 0.8))); wm.set_shader_parameter("horizon", Color(str(q.get("horizon", "#ccddee"))))
+	sl.haze_auto_color = Color(str(q.get("horizon", "#ccddee")))
+	CarMesh.sky_material = null; CarMesh.sky_top = Color(str(q.get("zenith", "#3366aa"))); CarMesh.sky_horizon = sl.haze_auto_color
+	update_sun(sl)
+	return true
+
+## The sun's direction into the sky and the water (SceneLight.coat_sun_changed: also when its sliders move).
+func update_sun(sl: SceneLight) -> void:
+	if not active or sl == null or sl.sun == null: return
+	var d := sl.sun.global_transform.basis.z.normalized()
+	for n in ["rb_sky", "rb_water"]: material(n).set_shader_parameter("sun_dir", d)
+
+func far_plane(other: float) -> float:
+	return float(table.get("far_plane", other)) if active and root != null else other
+
+# --- panel ---
+## Panel tab "Reimagined", group "Rebuilt track": the switch (default off, --rebuilt); reloads the track.
+func add_control(box: VBoxContainer, reload: Callable) -> void:
+	_check = CheckBox.new(); _check.text = "Rebuilt track (blockout, CL1)"; _check.focus_mode = Control.FOCUS_NONE
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: _check.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	_check.button_pressed = enabled
+	_check.tooltip_text = "A completely new world around the same road (docs/REBUILT.md), instead of the original scenery or the Reimagined look.\nNeeds the world built by tools/rebuilt/build_world.py. Reloads the track. --rebuilt"
+	_check.toggled.connect(func(on: bool) -> void:
+		enabled = on
+		reload.call())
+	box.add_child(_check)
+
+## Off without a reload (the other look has just been switched on).
+func switch_off() -> void:
+	enabled = false
+	if _check != null: _check.set_pressed_no_signal(false)

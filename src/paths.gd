@@ -10,6 +10,7 @@ const ANALYSIS := "res://gamedata/analysis"           # output of the analysis t
 const LIGHTS := "res://data/lights"
 const MATERIALS := "res://data/materials"
 const REIMAGINED := "res://data/reimagined"
+const REBUILT := "res://data/rebuilt"
 # models, textures, fonts and shaders
 const REIMAGINED_ASSETS := "res://assets/reimagined"
 const FONTS := "res://assets/fonts"
@@ -31,6 +32,13 @@ static func road_json(track: String) -> String:
 
 static func track_glb(track: String) -> String:
 	return track_file(track, ".glb")
+
+## The design table of a track's Rebuilt world, and the folder with the world built from it (tools/rebuilt).
+static func rebuilt_json(track: String) -> String:
+	return "%s/%s.json" % [REBUILT, track]
+
+static func rebuilt_dir(track: String) -> String:
+	return "%s/%s/rebuilt" % [TRACKS, track]
 
 ## The folder of a track's texture variant (T, R).
 static func variant_dir(track: String, variant: String) -> String:

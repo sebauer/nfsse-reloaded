@@ -406,6 +406,7 @@ const SPEC_CODE := """		if (sun_spec * road_gloss > 0.0 && cndl > 0.0) {
 ## it, but drew all of it up to 30 times a second).
 const DETAIL_LAYER := 1 << 12
 
+var _check: CheckBox                  # the panel's switch
 var enabled := false                  # --reimagined / the panel's "Reimagined track" (--modern: deprecated alias)
 var photo := PHOTO_DEFAULT            # the panel's "Original <-> photo" (--reimaginedmix=<0..1>)
 var upscaled := true                  # the panel's "Upscaled textures" (--noupscale): use gamedata/tracks/<T>/upscale/ when it exists
@@ -867,7 +868,7 @@ func update_sun() -> void:
 ## "Upscaled textures (if built)" (default on, --noupscale; reloads) and the slider "Original ↔ photo" 0 ... 1
 ## (PHOTO_DEFAULT, --reimaginedmix=<k>), applied at once (set_photo).
 func add_control(box: VBoxContainer, reload: Callable) -> void:
-	var cb := CheckBox.new(); cb.text = "Reimagined track (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
+	var cb := CheckBox.new(); _check = cb; cb.text = "Reimagined track (experimental, CL1)"; cb.focus_mode = Control.FOCUS_NONE
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: cb.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	cb.button_pressed = enabled
 	cb.tooltip_text = "Road and terrain with photographed PBR materials, painted lines from the shader and an HDRI sky\ninstead of the game's textures and horizon picture. Prototype: only CL1 has a material table (data/reimagined/CL1.json).\nReloads the track. --reimagined"
@@ -907,6 +908,11 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	_fill_look_options({}, "", false)
 
 ## The panel's "Look variant" list for the current track: its variants, the table's default marked.
+## Off without a reload (the Rebuilt look has just been switched on, rebuilt_world.gd).
+func switch_off() -> void:
+	enabled = false
+	if _check != null: _check.set_pressed_no_signal(false)
+
 func _fill_look_options(vs: Dictionary, def: String, usable: bool) -> void:
 	if _look_opt == null: return
 	_look_opt.clear()
