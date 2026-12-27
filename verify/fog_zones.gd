@@ -15,7 +15,7 @@ extends SceneTree
 #     3c. AL2 / AL22 and their T (2312 nodes, open): no fog outside the lake zone (exactly 0 before 500 and after 1140),
 #        the zone's density and colour from the crest before the lake over the lake and the bridge (590-1100), rising
 #        all the way up from the forest hollow (500-590), AL22 the same as AL2 at every 0.01
-#        segment; AL1, AL3, CY1, TR2 have no zones. "No fog" = haze 0 on T, the new day light's thin 0.0005 on the standard.
+#        segment; AL1, AL3, CY1, TR2 have no zones. "No fog" = haze 0 on T, DAY_SCENE's thin 0.0005 (AL1 0.0004) on the standard.
 #     3d. CL1 / CL1 T (1920 nodes, open): exactly the haze default 0.0006 before 125 and after 615, the promenade's
 #        sea mist 225-565 (day 0.0012, T 0.004), rising all the way over the beach road 125-225; CL1 T in its haze_color.
 #     4. volumetric fog (LIGHT_SCENE "vol_fog", vol_density, apply_vol_settings): every entry without it leaves
@@ -29,6 +29,9 @@ extends SceneTree
 #        haze colour; with it the factor follows its range continuously within light ... 1, TR3's forest (860-928) is
 #        darker (< 1), the ramp 928-950 lies between, its village, start, climb and heights are exactly 1 (the
 #        village's mist stays 0.010), and ambient energy and haze colour follow it live; the short form {"zone": i}.
+#     7. horizon haze ("horizon_haze"): the painted ground band's amount is 1 - exp(-track haze x dist) on AL1, AL2, AL22 and
+#        CY1 by day, the same along the whole road (AL2's lake zone does not add to it), and 0 on everything else, on
+#        every T and with "Haze" 0; the band's rows lie inside the picture, above its skyline row.
 # Prints PASS / FAIL, exits 1 on a FAIL.
 var fails := 0
 var checks := 0
@@ -46,9 +49,9 @@ func _road(t: String) -> Array:
 	if t == "CL1": return [1920, false]
 	return [1024, t.begins_with("TR")]
 
-## The haze of AL1, AL2, AL22, AL3, CY1 and TR2: SceneLight.DAY_SCENE's thin one, none on T and with --olddaylight.
-static func _thin(v: String) -> float:
-	return 0.0005 if v == "" and SceneLight.day_light else 0.0
+## The haze of AL1, AL2, AL22, AL3, CY1 and TR2: SceneLight.DAY_SCENE's thin one, none on T.
+static func _thin(v: String, t := "") -> float:
+	return (0.0004 if t == "AL1" else 0.0005) if v == "" else 0.0
 
 func _initialize() -> void:
 	var sl := SceneLight.new()
@@ -172,8 +175,8 @@ func _initialize() -> void:
 	for t in ["AL1", "AL3", "CY1", "TR2"]:
 		for v in ["", "T"]:
 			var ls := SceneLight.light_scene(t, v)
-			_expect(float(ls.get("haze", -1.0)) == _thin(v) and not ls.has("fog_zones") and not ls.has("horizon_fog"),
-				"%s%s: want haze %.4f without zones" % [t, "/" + v if v != "" else "", _thin(v)])
+			_expect(float(ls.get("haze", -1.0)) == _thin(v, t) and not ls.has("fog_zones") and not ls.has("horizon_fog"),
+				"%s%s: want haze %.4f without zones" % [t, "/" + v if v != "" else "", _thin(v, t)])
 	# TR3's zones (count 1024, closed): cores and the slope between
 	var tr3: Array = SceneLight.light_scene("TR3").fog_zones
 	var c := Color.WHITE
@@ -327,6 +330,27 @@ func _initialize() -> void:
 		_expect(float(hm.get_shader_parameter("fog_amount")) == 0.0, "%s: Haze 0 leaves horizon fog" % key)
 		sl.haze_k = 1.0; sl.apply_post()
 		print("%s: horizon fog max %.2f, largest step %.4f per 0.01 segment" % [key, mx, worst])
+	# horizon haze (DAY_SCENE "horizon_haze", horizon_haze_amount, apply_horizon_fog -> haze_amount, haze_rows)
+	for key in keys:
+		var t: String = key.get_slice("/", 0); var v: String = key.get_slice("/", 1) if key.contains("/") else ""
+		sl.track_name = t; sl.variant = v; sl.fog_s = NAN; sl.haze_k = 1.0; sl.apply_post()
+		var ls := SceneLight.light_scene(t, v); var road := _road(t)
+		var has: bool = v == "" and t in ["AL1", "AL2", "AL22", "CY1"]
+		_expect(ls.has("horizon_haze") == has, "%s: horizon_haze %s, want %s" % [key, ls.has("horizon_haze"), has])
+		var want := 1.0 - exp(-float(ls.get("haze", 0.0)) * float(ls.horizon_haze.dist)) if has else 0.0
+		for s: float in [0.0, 545.0, 900.0]:
+			sl.set_fog_pos(s, road[0], road[1])
+			_expect(absf(float(hm.get_shader_parameter("haze_amount")) - want) < 1e-6, "%s: horizon haze %f at %.0f, want %f" % [key, hm.get_shader_parameter("haze_amount"), s, want])
+		if not has: continue
+		var hr: Vector2 = hm.get_shader_parameter("haze_rows")
+		var f := "%s/%s/%s_horizon.json" % [GamePaths.TRACKS, t, t]
+		var row := float(JSON.parse_string(FileAccess.get_file_as_string(f)).horizon_row) if FileAccess.file_exists(f) else 1e6
+		_expect(hr.x > 0.0 and hr.x < hr.y and hr.y < row, "%s: haze rows %s, the skyline is row %.0f" % [key, hr, row])
+		_expect((hm.get_shader_parameter("fog_color") as Color).is_equal_approx(sl.env.fog_light_color), "%s: the band's haze colour is not the 3D haze's" % key)
+		sl.haze_k = 0.0; sl.apply_post()
+		_expect(float(hm.get_shader_parameter("haze_amount")) == 0.0, "%s: Haze 0 leaves horizon haze" % key)
+		sl.haze_k = 1.0
+		print("%s: horizon haze %.2f from picture row %.0f down, none above %.0f" % [key, want, hr.y, hr.x])
 	sl.free()
 	print("%s fog_zones: %d checks, %d failed" % ["PASS" if fails == 0 else "FAIL", checks, fails])
 	quit(1 if fails > 0 else 0)

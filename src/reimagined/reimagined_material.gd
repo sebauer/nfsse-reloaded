@@ -70,6 +70,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
+uniform vec3 gi_rest = vec3(0.0);   // SDFGI only (sdfgi.gd _apply_rest): the weak light the terrain gives off in its voxels, never drawn
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D a_alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D a_nor : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -335,6 +336,7 @@ void fragment() {
 	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - ph) * grad);
 	vec3 n = normalize(nb + l.n * bend);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION += gi_rest;   // SDFGI's voxel pass
 	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
@@ -357,6 +359,7 @@ uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
 uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
+uniform float gi_low = 1.0e6;   // ... and the most luminance it has below the horizon there
 // hero sky (a look variant's sky "zenith", "sun_cap", "sun_disk"; all neutral by default). Nothing of it reaches
 // below `zenith_el.x` degrees, so the sea's and the landscape's horizon taps (SKY_PARAMS) still match the sky there.
 uniform vec3 zenith = vec3(1.0);                 // x the blue (not the clouds) from zenith_el.x to .y degrees up
@@ -388,6 +391,7 @@ void sky() {
 	if (fog_amount > 0.0) {
 		c = mix(c, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
+	if (AT_CUBEMAP_PASS && EYEDIR.y < 0.0) c *= min(1.0, gi_low / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-5));
 	if (AT_CUBEMAP_PASS) c = mix(c, gi_tint.rgb * dot(c, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 	COLOR = c;
 }

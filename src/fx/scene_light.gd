@@ -14,7 +14,6 @@ class_name SceneLight
 extends Node
 
 signal sun_moved            ## the sun's rotation changed since the props' shadow copies were turned (sun_shadow_rot)
-signal day_light_changed    ## "New day light" was switched: glare, cockpit and SDFGI take the scene's values again
 signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat's glint) was set again
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
@@ -233,15 +232,17 @@ const LIGHT_PRESETS := {
 	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
 		"ambient_color": Color(0.93, 0.95, 1.0), "glare": 0.0},
 }
-## New day light (Reloaded, 2026-12-27, for the owner's review; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the
-## track's LIGHT_SCENE entry on its standard textures and the R variant (day_fields; merged by light_scene), never on a
-## T variant and never under Reimagined's own light (look_track). Off = "New day light" / --olddaylight: LIGHT_SCENE alone,
-## the light of before. TEMPORARY switch: once the owner has decided, the winner goes into LIGHT_SCENE (mind that the
-## T entries inherit from there) and this table, day_light and the checkbox go.
+## Day light (Reloaded, 2026-12-27; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the track's LIGHT_SCENE entry on its
+## standard textures and the R variant (day_on, day_fields; merged by light_scene), never on a T variant and never under
+## Reimagined's own light (look_track). A table of its own because both start from the track's LIGHT_SCENE entry: in
+## there, these values would reach them too. So on the tracks listed here the LIGHT_SCENE entry is the base of the T variant
+## (also of its cockpit reference, Cockpit.probe_ref) and of the look, and holds what they share with the day (fog zones,
+## grade ...); tune the day here.
+## (TR4 and TR5 have no T: TR5's entry and TR4's haze_color and cockpit show nowhere.)
 ## The day tracks take DAY_PRESET first (a warm sun, a cool and weaker ambient: shadows cooler and deeper), then their own
 ## fields. "lit" (instead of "sun") = the luminance of a level sunlit white surface, sun and ambient together; the sun's
 ## factor is worked out from it (day_fields), because the light colours are less luminous than white (linear 0.90 and
-## 0.79): the old white light has 1.01, TR5 0.86. sun_rot: the heading of the brightest part of the painted sky; most
+## 0.79): SUN_ENERGY and AMBIENT_ENERGY in white at 50° give 1.01. sun_rot: the heading of the brightest part of the painted sky; most
 ## pictures repeat every 90°, of the equal headings the one that has the sun beside the road most of the way, on CY2 and
 ## CY3 behind the car (from the side the street walls shade the whole road). "ambient" 1.0 on AL2, AL3: their rock and
 ## forest are painted dark and shade much of the road. "tunnel_ambient" is worked out too (day_fields). haze_color: the painted hills or low sky just above the picture's skyline.
@@ -249,14 +250,18 @@ const LIGHT_PRESETS := {
 const DAY_PRESET := {"sun_rot": Vector3(-38, 30, 0), "sun_color": Color(1.0, 0.95, 0.87), "ambient": 0.8,
 	"ambient_color": Color(0.82, 0.91, 1.0), "lit": 1.08, "glare": 0.0}
 const DAY_SCENE := {
-	"AL1": {"sun_rot": Vector3(-38, 72, 0), "haze": 0.0005, "haze_color": Color(0.32, 0.42, 0.58)},
-	"AL2": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
-	"AL22": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
+	"AL1": {"sun_rot": Vector3(-38, 72, 0), "haze": 0.0004, "haze_color": Color(0.29, 0.39, 0.53),
+		"horizon_haze": {"dist": 1800.0, "row": 64.0, "fade": 12.0}},
+	"AL2": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG,
+		"horizon_haze": DAY_AL2_HORIZON_HAZE},
+	"AL22": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG,
+		"horizon_haze": DAY_AL2_HORIZON_HAZE},
 	"AL3": {"sun_rot": Vector3(-38, 72, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.58)},
 	"CL1": {"sun_rot": Vector3(-38, -130, 0)},
 	"CL2": {"sun_rot": Vector3(-35, -85, 0)},
 	"CL3": {"sun_rot": Vector3(-35, -86, 0)},
-	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60)},
+	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60),
+		"horizon_haze": {"dist": 800.0, "row": 60.0, "fade": 20.0}},
 	"CY2": {"sun_rot": Vector3(-38, 170, 0)},
 	"CY3": {"sun_rot": Vector3(-38, 162, 0)},
 	"TR1": {"sun_rot": Vector3(-38, -135, 0), "lit": 1.0},
@@ -270,7 +275,8 @@ const DAY_SCENE := {
 }
 ## The lake zone's mist over AL2's thin haze gives the painted horizon the amount it had (0.63: only the extra counts).
 const DAY_AL2_HORIZON_FOG := {"dist": 2475.0, "max": 0.85, "fall": 25.0}
-static var day_light := not "--olddaylight" in OS.get_cmdline_user_args()
+## The painted forest and hills in the thin haze (0.45; "row" = their top edge). In the lake zone the fog's 0.63 is the larger one.
+const DAY_AL2_HORIZON_HAZE := {"dist": 1200.0, "row": 72.0, "fade": 10.0}
 static var look_track := ""           # the track Reimagined has its own look for (ReimaginedMaterial.begin_track): no DAY_SCENE there
 static var _day := {}                  # day_fields' results
 const AMBIENT_K_MAX := 1.5
@@ -337,6 +343,11 @@ const VOL_FOG_K_MAX := 3.0
 ## dist)) with the density at the camera (zones, × "Haze"; only the zones' extra mist counts, so the thin default
 ## haze leaves the horizon clear), full at and below eye level, fading out over "fall" degrees above it.
 ## Without the entry: 0, the shader's mix is skipped (bit-exact). A variant inherits the track's entry.
+## Horizon haze (Reloaded, 2026-12-27, docs/LIGHTING.md "Horizon haze"): the painted ground band (forest, city) in the
+## track's own constant haze, as the far 3D land before it. DAY_SCENE "horizon_haze" {"dist": m, "row": r, "fade": rows}:
+## amount = 1 - exp(-track haze × dist), i.e. the band stands "dist" m away, full from the picture's row "row" (the band's
+## top edge) down, fading out over "fade" rows above it. Zone and haze never add up: the shader takes the larger one.
+## None on AL3 (painted blue-grey mountains, the haze's own tone) and TR2 (no long views).
 ## Zone light (Reloaded, docs/LIGHTING.md "Zone light", 2026-12-10): LIGHT_SCENE "zone_light" {"from", "to", "fade",
 ## "fade_in", "fade_out" (segments, as a fog zone), "light": f} darkens (f < 1) or brightens the scene in its own
 ## stretch of road (or {"zone": i, "light": f}: the range of fog_zones[i]): factor = lerp(1, f, fog_zone_weight of
@@ -484,6 +495,8 @@ var fog_count := 0                     # node count and closed flag of the loade
 var fog_closed := false
 var horizon_mat: ShaderMaterial        # the sky material apply_horizon_fog last set, and what it set
 var horizon_amount_now := -1.0
+var horizon_haze_now := -1.0
+var horizon_rows_now := Vector2.ZERO
 var horizon_col_now := Color()
 var horizon_fall_now := 0.0
 var light_zone_now := 1.0              # zone light factor in use (zone_light_factor; sun, ambient and haze colour × it)
@@ -556,9 +569,9 @@ static func prop_shadow_classes(track: String) -> Dictionary:
 
 ## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
 ## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.
-func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D) -> Variant:
+func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D, v := PackedVector3Array()) -> Variant:
 	var c := Vector3.ZERO; var t := Vector3.ZERO
-	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if v.is_empty(): v = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]    # `v`: the caller has them already
 	for a in v.size():
 		c += g * v[a] / v.size()
 		for b in range(a + 1, v.size()):
@@ -642,21 +655,32 @@ static func horizon_fog_amount(ls: Dictionary, dens: float, base: float) -> floa
 	var a := 1.0 - exp(-(dens - base) * float(hf.get("dist", 350.0)))
 	return minf(float(hf.get("max", 0.6)), a)
 
-## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, fog_color, fog_fall), set only
-## when they change: amount from horizon_fog_amount, colour = the haze colour `col` as the 3D fog gets it (zones,
-## zone light).
+## Horizon haze amount of LIGHT_SCENE entry `ls` for the track's own haze `base` (per m, × "Haze" already): 1 - exp(-base ×
+## "dist"); 0 without "horizon_haze".
+static func horizon_haze_amount(ls: Dictionary, base: float) -> float:
+	if not ls.has("horizon_haze"): return 0.0
+	return 1.0 - exp(-maxf(base, 0.0) * float(ls.horizon_haze.dist))
+
+## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, haze_amount, haze_rows, fog_color,
+## fog_fall), set only when they change: amounts from horizon_fog_amount and horizon_haze_amount, colour = the haze
+## colour `col` as the 3D fog gets it (zones, zone light).
 ## Skies without the uniforms (the flat test-ground sky) are left alone.
 func apply_horizon_fog(ls: Dictionary, dens: float, base: float, col: Color) -> void:
 	if env == null or env.sky == null or not (env.sky.sky_material is ShaderMaterial): return
 	var m := env.sky.sky_material as ShaderMaterial
 	if m.shader == null or not m.shader.code.contains("fog_amount"): return
 	var a := horizon_fog_amount(ls, dens, base) if track_name != "" else 0.0
+	var b := horizon_haze_amount(ls, base) if track_name != "" else 0.0
 	var q := Color(col.r, col.g, col.b)
 	var fall := float((ls.get("horizon_fog", {}) as Dictionary).get("fall", 15.0))
-	if m == horizon_mat and a == horizon_amount_now and (a == 0.0 or (q == horizon_col_now and fall == horizon_fall_now)): return
-	horizon_mat = m; horizon_amount_now = a; horizon_col_now = q; horizon_fall_now = fall
-	m.set_shader_parameter("fog_amount", a)
-	if a > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
+	var hh: Dictionary = ls.get("horizon_haze", {}); var r := float(hh.get("row", 1.0))
+	var rows := Vector2(r - float(hh.get("fade", 1.0)), r)      # the picture's rows without haze and with all of it
+	if m == horizon_mat and a == horizon_amount_now and b == horizon_haze_now \
+			and ((a == 0.0 and b == 0.0) or (q == horizon_col_now and fall == horizon_fall_now and rows == horizon_rows_now)): return
+	horizon_mat = m; horizon_amount_now = a; horizon_haze_now = b; horizon_rows_now = rows; horizon_col_now = q; horizon_fall_now = fall
+	m.set_shader_parameter("fog_amount", a); m.set_shader_parameter("haze_amount", b)
+	if a > 0.0 or b > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
+	if b > 0.0: m.set_shader_parameter("haze_rows", rows)
 
 ## The camera's place on the road for the fog zones (main.gd _tunnel_light, every frame): fractional segment `s`
 ## (TrackRoad.along_f), the road's node count and closed flag. Only tracks with "fog_zones" change anything.
@@ -755,7 +779,7 @@ func car_sun() -> void:
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
 ## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
-## DAY_SCENE where it applies (day_on), not with `day` false.
+## DAY_SCENE where it applies (day_on), not with `day` false (the T variants' base: Cockpit.probe_ref, day_fields).
 static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
 static func light_scene(track: String, v: String = "", day := true) -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
@@ -769,7 +793,7 @@ static func light_scene(track: String, v: String = "", day := true) -> Dictionar
 
 ## Whether DAY_SCENE lies over the light of track `track`, variant `v`.
 static func day_on(track: String, v: String = "") -> bool:
-	return day_light and v != "T" and track != look_track and DAY_SCENE.has(track)
+	return v != "T" and track != look_track and DAY_SCENE.has(track)
 
 ## The LIGHT_SCENE fields DAY_SCENE lays over track `track`: DAY_PRESET (not with "preset" false) and the track's own,
 ## with the sun's factor that gives a level sunlit surface the luminance "lit".
@@ -782,19 +806,12 @@ static func day_fields(track: String) -> Dictionary:
 		var amb := AMBIENT_ENERGY * float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance()
 		var full := sin(deg_to_rad(-(out.sun_rot as Vector3).x)) * (out.sun_color as Color).srgb_to_linear().get_luminance()
 		out["sun"] = (float(out.lit) - amb) / (full * SUN_ENERGY); out.erase("lit")
-	# deep in a tunnel the flat ambient stays what it was: many have no lamps, the sky's cooler light does not get there
+	# deep in a tunnel the flat ambient keeps LIGHT_SCENE's luminance: many have no lamps, the sky's cooler light does not get there
 	var was := light_scene(track, "", false)
 	out["tunnel_ambient"] = float(was.get("tunnel_ambient", TUNNEL_AMBIENT_MIN)) * float(was.get("ambient", 1.0)) \
 			/ (float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance())
 	_day[track] = out
 	return out
-
-## The panel's "New day light": the scene again with or without DAY_SCENE; main.gd takes the rest from day_light_changed.
-func set_day_light(on: bool) -> void:
-	if on == day_light: return
-	day_light = on
-	apply()
-	day_light_changed.emit()
 
 ## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
 ## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
@@ -1030,10 +1047,6 @@ func add_sun_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
 		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
 	reset_sun()
-	var day := CheckBox.new(); day.text = "New day light"; day.focus_mode = Control.FOCUS_NONE
-	day.button_pressed = day_light
-	day.tooltip_text = "Temporary, to compare: the new light of the day tracks and TR4; off = the light of before. --olddaylight"
-	day.toggled.connect(set_day_light); box.add_child(day)
 	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
