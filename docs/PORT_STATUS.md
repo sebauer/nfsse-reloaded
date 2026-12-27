@@ -663,7 +663,8 @@ the game:
   the map are drawn at that fraction of the game's size, anchored at their outer bottom corner (tachometer bottom
   left, map bottom right), so they keep their distance to the window's edges. The bar and the start lights keep
   their size. 1.0 gives exactly the game's layout.
-- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph),
+- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph;
+  the text is renewed 10 times per second),
   left aligned just below the bar (start lights included); with the HUD hidden (`F8`) or without the HUD art it moves
   up to the top left corner.
 

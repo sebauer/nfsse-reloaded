@@ -420,8 +420,9 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   behaviour for little gain): planning apart from the tick, decisions of far cars less often. Next for the tick: the C++
   port below. The single frames of 60 ... 90 ms and the shorter ones were things set up at their first use (the first
   gravel stones, HUD glyphs, prop planes read back for the headlight shadows): prepared during loading since 2026-12-27
-  (docs/SETUP.md "Loading"); 45 s of AL1 / CL1 T with the full field then had no frame over 20 ms except three of an AI
-  tick on CL1 T (20 ... 22 ms). Left: the cost per drawn frame (particles, skid marks, about 1 ms GPU not explained).
+  (docs/SETUP.md "Loading"); in 45 s of AL1 / CL1 T with the full field the only frames over 20 ms left were 0 ... 3 AI ticks
+  (20 ... 23 ms, with another Godot running). The F3 text is laid out 10 times per second instead of every frame: about
+  0.5 ms per frame less. Left: the cost per drawn frame (particles, skid marks, about 1 ms GPU not explained).
 - [ ] **AI in C++ (GDExtension), at the end of the development** (owner 2026-12-27: yes, but only when the AI's content is
   settled: afterwards every AI change needs a compiler run). Same algorithm, same results: `verify/field_trace.gd` must
   stay identical (same order of operations, same mix of 32 and 64 bit). Scope: `ai_tactics.gd`, large parts of

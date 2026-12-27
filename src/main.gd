@@ -16,6 +16,8 @@ var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholde
 var cam: Camera3D
 var hud: Label
 var debug_overlay: DebugOverlay   # top left (F3): `hud` is its text, its log_label the drive log's line
+const HUD_TEXT_S := 0.1       # s (real time) between two debug texts: a new one is laid out again (0.5 ms)
+var hud_text_wait := 0.0       # ... until the next one; 0 = in this frame
 var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --nodebugmap hides it at startup)
 var status: Label
 var sliders := {}            # param -> HSlider
@@ -2651,6 +2653,7 @@ func _set_inspect(on: bool) -> void:
 		inspect.was_paused = paused
 		set_paused(true); pause_box.visible = false
 	inspect.set_active(on, cam)
+	hud_text_wait = 0.0                      # the text with / without the pose at once
 	if not on:
 		if not inspect.was_paused: set_paused(false)
 		pause_box.visible = paused
@@ -2722,19 +2725,10 @@ func _process(dt: float) -> void:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	_car_lights(fdt)
-	var d := car.dbg
-	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
-		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
-		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
-		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
-		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
-		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
-	if inspect.active:
-		hud.text += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
-	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
-	if opponents.size() > 1 and road != null:
-		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	hud_text_wait -= dt
+	if not debug_overlay.visible: hud_text_wait = 0.0      # off (F3): not built, fresh when it is switched on
+	elif hud_text_wait <= 0.0 or loading.shot_path != "":   # (--shot: the picture's own frame)
+		hud_text_wait = HUD_TEXT_S; hud.text = _hud_text()
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
@@ -2781,6 +2775,23 @@ func _process(dt: float) -> void:
 				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## The debug overlay's text (F3).
+func _hud_text() -> String:
+	var d := car.dbg
+	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
+	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
+		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
+		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
+		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+	if inspect.active:
+		t += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
+	if opponent != null and road != null: t += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
+	if opponents.size() > 1 and road != null:
+		t += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	return t
 
 ## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
 ## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.
