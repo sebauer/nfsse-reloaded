@@ -2443,6 +2443,57 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   `verify/car_shade.gd` ("Light in the shade"): the factor's ends, no double darkening at a tunnel, and with a renderer
   the table itself on AL1 (node 925 in the shade, 960 in the sun with the car standing there).
 
+### Own reflections (prototype, 2026-12-27)
+
+Panel "Own reflections (prototype)" (Car tab, "Advanced: paint & reflections"), `--ownreflect=<0|1>`, default off; the
+player's car only. Off, nothing is captured and the picture is the one without it. A prototype for the owner's review.
+
+**Why.** The paint showed nothing of the game world: "Sky in coat" and "Horizon in coat" paint the horizon picture along the
+reflection vector over trees and hills (AL2 seg 387: switching "Reflect scenery" off changes the bonnet by 10.6 of 255,
+switching those terms off by 46), and Godot's own reflection of the probe can neither be read nor strengthened in our shader.
+
+**Capture** (`src/car/car_env.gd`, `CarEnv`): one SubViewport with one camera at the car draws one face of a cube map
+at a time (`FACE` 256 px, at most `FACE_HZ` 120 faces a second), the most overdue one; faces the camera sees mirrored come round
+more often. A CompositorEffect copies the linear HDR picture (no tone mapping, no grade) into an RGBA16F cube, makes its mip
+levels, takes the blue out of the sky pixels (`METAL_SKY`, only where the depth buffer is empty, so not out of green trees)
+and stores 1 / distance in alpha (0 = sky). The cars, glare quads, fog cones, probe quads and `DETAIL_LAYER` are left out as in
+the probe; no bloom, SSAO, SDFGI, volumetric fog or lamp shadows, `FAR` 400 m.
+
+**The sun's shadows.** Every viewport renders the sun's four cascades again: per face GPU 0.05 -> 0.30 ms and render CPU
+0.42 -> 0.61 ms (AL1 seg 925), GPU 0.11 -> 0.40 ms, CPU 0.30 -> 0.57 ms (CL1 Reimagined seg 100). Godot leaves out lights whose `layers` a
+camera does not see, so while this is on the sun is on `SUN_LAYER` (every other camera sees it) and the capture has a copy without
+shadows on `COPY_LAYER`. What the missing shadows would show close to the car is put back in the shader (`env_seen`): the
+car's own shadow on the road (a box towards the sun), and the ground near by at the share of sun around the car
+(`CarMesh.sun_share`, "Light in the shade").
+
+**Shader** (`ENV_GLSL` and the `own` parts of `BODY_LIT_SHADER`): paint, glass and lamp lenses mirror this one picture. Weight
+= the coat's Schlick reflectance + ("Sky in coat" x its wider Fresnel + "Horizon in coat" x its grazing term) x `sky_level`, so the
+art-directed strength stays; below the horizon only `OWN_GROUND` of the second part. The "Coat limit" works on the radiance
+itself. The painted sky terms and Godot's probe reflection (`SPECULAR`) are off for these classes. Rims and chrome stay on the
+probe, and the opponents too, so the probe still runs.
+
+**Lag and seams.** A face is up to 50 ms old (100 ms at 60 FPS: 7 m at 250 km/h), and the car is 4 m long. `env_seen` therefore
+looks for the point that the ray from this pixel hits, with the stored distances and the place each face was drawn from, and
+reads the cube in the direction in which that place saw it; for rays into the road it starts from the road plane under the
+car. Measured against faces drawn afresh for every picture (AL2 seg 383, 250 km/h, the car's right side): mean difference
+1.3 of 255 at 60 FPS and 2.2 at 240 FPS, as much as the anti-aliasing alone makes with this off (1.4 and 2.3). The cube's
+own filter hides the face borders. More than `JUMP` m in one frame (a reset): all faces anew, the old path until then.
+
+**Dark paint.** Woods take the bright sky out of the paint, and at first dark green paint sank into black (AL1 seg 935, share
+of paint pixels below 8: 4.5 % -> 16.8 %). `SCENERY_LIFT` adds 0.04 x the scene's ambient to everything but the sky:
+3.1 %. At 0.1 the woods were as bright as the sky between them.
+
+**Tunnels and dark scenes.** The whole thing is x `boost_weight()`: the old path there, and no capture at 0. So no lamp is
+brighter in the paint than before (CY2 tunnel seg 636 and TR4 seg 1008: no face drawn, the picture within the noise).
+
+**Cost** (2560 x 1440, driving 150 km/h, three runs, `--perf="own reflections"`): AL1 seg 925 (forest, 3.8 ms a frame) 0.40 ... 0.45 ms frame
+time, main plus capture viewport GPU 0.0 and render CPU 0.17 ... 0.20 ms; CL1 Reimagined seg 100 (open, 5.4 ms) 0.13 ... 0.20 ms, GPU 0.07 ... 0.11,
+CPU 0.13 ... 0.25 ms. The probe was on in both.
+
+**Known limits.** What is mirrored is the track as it is: a dark blue sky (AL) stands hardly brighter than sunlit trees, so
+trees are not dark outlines there. No other cars, grass or bushes in it. Trees are lit as if nothing shaded them. Pixelated
+sprites and the hard ends of the painted woods show in close views. Not SSAO-occluded (emission).
+
 ### Light reflections on the car
 
 Reloaded only, part of "Car materials" (the author's decision 2026-12-04: every light source of the track must

@@ -359,7 +359,7 @@ func _build_probe() -> void:
 	# camera's cull mask (found 2026-12-10: with PROBE_LAYERS alone only the ambient reached the quads). The track and
 	# props are on layer 1 too, but nothing of them lies in this 0.55 m deep box inside the car (the quads are opaque
 	# and fill the picture, anything behind them is hidden).
-	probe_cam.cull_mask = PROBE_LAYERS | 1; probe_cam.environment = probe_env
+	probe_cam.cull_mask = PROBE_LAYERS | 1 | CarEnv.SUN_LAYER; probe_cam.environment = probe_env
 	probe_root.add_child(probe_cam); probe_cam.current = true
 
 ## The probe normal for camera `cam`: the camera's up tilted PROBE_TILT_DEG back towards the driver (also without a

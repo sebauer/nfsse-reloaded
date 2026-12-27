@@ -125,6 +125,7 @@ var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
+var car_env: CarEnv          # "Own reflections (prototype)": the surroundings of the player's car (car_env.gd)
 var car_shade: CarShade      # sun or shade around the cars (car_shade.gd)
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var sdfgi: Sdfgi             # Reloaded: dynamic global illumination (sdfgi.gd, --nosdfgi)
@@ -760,6 +761,7 @@ func _build_world() -> void:
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	car_shade = CarShade.new(); car_shade.name = "car_shade"; add_child(car_shade); car_shade.setup(sun)
 	scene_light.sun_moved.connect(car_shade.restart)       # (after the props' shadow copies were turned)
+	car_env = CarEnv.new(); car_env.name = "car_env"; add_child(car_env); car_env.setup(sun)
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
 	sdfgi = Sdfgi.new(self); add_child(sdfgi)
@@ -2163,7 +2165,7 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
 ## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>), "Light in the shade" 0 ... 1 (--carshade=<k>), "Metallic base" 0 ... 1
-## (--metalbase=<k>; GLB cars, with "Metallic base on all cars" / --metalbaseall every car) and "Lamp reflections" 0 ... 1
+## (--metalbase=<k>; GLB cars, with "Metallic base on all cars" / --metalbaseall every car), "Own reflections (prototype)" (--ownreflect=<0|1>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
@@ -2171,6 +2173,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	CarMesh.scenery = not "--noscenery" in args
 	CarMesh.matview = "--matview" in args
 	CarMesh.metal_base_all = "--metalbaseall" in args
+	CarMesh.own_reflect = "--ownreflect=1" in args
 	for a in args:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
@@ -2236,6 +2239,10 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var mba := CheckBox.new(); mba.text = "Metallic base on all cars"; mba.button_pressed = CarMesh.metal_base_all
 	mba.focus_mode = Control.FOCUS_NONE; box.add_child(mba)
 	mba.toggled.connect(func(on: bool) -> void: CarMesh.metal_base_all = on; refresh.call())
+	var own := CheckBox.new(); own.text = "Own reflections (prototype)"; own.button_pressed = CarMesh.own_reflect
+	own.tooltip_text = "Paint, glass and lamp lenses of your car mirror the real surroundings (trees, slopes, rails, sky), captured at the car,\ninstead of the probe and the painted sky. Off in tunnels and dark scenes. --ownreflect=<0|1>"
+	own.focus_mode = Control.FOCUS_NONE; box.add_child(own)
+	own.toggled.connect(func(on: bool) -> void: CarMesh.own_reflect = on; refresh.call())
 	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
 			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
 			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
@@ -2710,6 +2717,7 @@ func _process(dt: float) -> void:
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
+	car_env.update(dt, car_mesh, cam, env)             # after the car's daylight and place
 	_car_lights(fdt)
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]

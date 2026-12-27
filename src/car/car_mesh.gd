@@ -567,6 +567,15 @@ const METAL_SKY_LAYER := 1 << 20
 const METAL_CAR_LAYER := 1 << 21
 const PLAIN_CAR_LAYER := 1 << 22
 const CAR_GROUP := "car_meshes"
+## Own reflections (prototype 2026-12-27; panel "Own reflections (prototype)", own_reflect, --ownreflect=<0|1>, default off;
+## the player's car): paint, glass and lamp lenses mirror one picture, the surroundings captured at the car (CarEnv: scenery
+## and sky, linear), instead of Godot's probe reflection plus the painted sky ("Sky in coat", "Horizon in coat", the glass's
+## sky), which knew nothing of trees and hills and lay over them. The weight is those terms' together: the coat's Schlick
+## reflectance + (sky_boost × its wider Fresnel + horizon_gain × the grazing term) × sky_level, now on whatever is there;
+## below the horizon only OWN_GROUND of the second part (a lit road in it was a grey veil on black doors, see GROUND_ALBEDO).
+## The coat limit works on the radiance itself. × boost_w: in tunnels and dark scenes the old path. Rims and chrome stay on
+## the probe.
+const OWN_GROUND := 0.35
 
 static var materials_on := true         # "Car materials"
 static var reflect_strength := 1.0      # "Reflection strength"
@@ -588,6 +597,7 @@ static var car_shade := CAR_SHADE           # "Light in the shade" (--carshade=<
 static var horizon_gain := HORIZON_GAIN     # "Horizon in coat" (--horizon=<k>): grazing sky / ground in the coat, 0 ... 2
 static var metal_base := METAL_BASE_DEFAULT # "Metallic base" (--metalbase=<k>): 0 ... 1, 0 = off (METAL_*; the cars drawn from a GLB)
 static var metal_base_all := false          # "Metallic base on all cars" (--metalbaseall): the original cars too
+static var own_reflect := false             # "Own reflections (prototype)" (--ownreflect=<0|1>): CarEnv
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
 static var dome_at := Vector4.ZERO      # the centre of the player's probe, w = 1 while it shows the less blue sky (sky_swap_metal)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
@@ -889,6 +899,68 @@ void sky_swap_metal(vec3 p, vec3 n, vec3 v, mat4 inv_view, float spec, float k, 
 }
 """
 
+## Own reflections (CarEnv): the captured surroundings in direction r seen from the world position p.
+const ENV_GLSL := """
+uniform samplerCube env_cube : filter_linear_mipmap, repeat_disable;   // radiance, 1 / distance (0 = sky)
+uniform vec4 env_u[9];          // where each face was drawn from (+x -x +y -y +z -z); world -> the car's box as -1 ... 1 (3 rows)
+uniform vec4 own_refl = vec4(0.0);   // weight (0: nothing of this runs), "Sky in coat" x sky_level, "Horizon in coat" x sky_level, OWN_GROUND
+vec3 own_car(vec4 p) { return vec3(dot(env_u[6], p), dot(env_u[7], p), dot(env_u[8], p)); }
+uniform vec2 own_shade = vec2(1.0);  // a level surface in the shade / in the sun; the same for the car's surroundings (sun_share)
+vec3 env_from(vec3 d) {
+	vec3 a = abs(d);
+	if (a.x >= a.y && a.x >= a.z) return env_u[d.x > 0.0 ? 0 : 1].xyz;
+	if (a.y >= a.z) return env_u[d.y > 0.0 ? 2 : 3].xyz;
+	return env_u[d.z > 0.0 ? 4 : 5].xyz;
+}
+// the face's picture was drawn from another place (the car's middle, some frames ago): the direction in which that place
+// saw the point the ray from p hits, found with the distances in the picture; blurred ones, so that edges do not tear
+// The capture has no sun shadows: the ground in the car's own shadow (a box towards the sun) is darkened here, and the
+// ground near by, by the share of sun the car's surroundings get ("Light in the shade")
+vec3 env_seen(vec3 p, vec3 r, float lod) {
+	vec3 d = r; float dist = 1.0e4; float road = 1.0e4;
+	vec3 o = own_car(vec4(p, 1.0));
+	// a first guess for what goes down: the road plane under the car (at 250 km/h a face is some metres old, more than the
+	// road beside the doors is away)
+	float fall = own_car(vec4(r, 0.0)).y;
+	if (fall < -1e-3) {
+		dist = max((-1.0 - o.y) / fall, 0.0);
+		if (dist < 8.0) road = dist;         // so near by nothing lies below it
+		d = p - env_from(vec3(r.x, r.y - 1.0, r.z)) + r * dist;
+		d = p - env_from(d) + r * dist;
+	}
+	for (int i = 0; i < 2; i++) {
+		float inv = textureLod(env_cube, d, max(lod, 2.0)).a;
+		vec3 q = p - env_from(d);
+		float b = dot(q, r);
+		float dc = 1.0 / max(inv, 1e-4);
+		float s2 = b * b - dot(q, q) + dc * dc;
+		float hit = sqrt(max(s2, 0.0)) - b;
+		if (s2 > 0.0 && hit > 0.0) dist = min(hit, road);     // else the ray never comes near what was seen there: as it was
+		d = q + r * dist;
+	}
+	vec3 c = textureLod(env_cube, d, lod).rgb;
+	if (dist < 60.0) {
+		float sh = mix(own_shade.y, 1.0, max(smoothstep(15.0, 60.0, dist), smoothstep(-0.2, 0.05, r.y)));
+		if (dist < 12.0) {
+			o += own_car(vec4(r * dist, 0.0));
+			vec3 l = own_car(vec4(sun_dir, 0.0));
+			l = mix(vec3(1e-5), l, step(vec3(1e-5), abs(l)));
+			vec3 t0 = (-1.0 - o) / l; vec3 t1 = (1.0 - o) / l;
+			vec3 lo = min(t0, t1); vec3 hi = max(t0, t1);
+			float th = min(hi.x, min(hi.y, hi.z)) - max(max(lo.x, max(lo.y, lo.z)), 0.0);     // m of the car on the way to the sun
+			sh = min(sh, mix(1.0, own_shade.x, smoothstep(0.0, 0.6, th)));
+		}
+		c *= sh;
+	}
+	return c;
+}
+// the cube's level for a reflection vector: a face's texels per unit of r at its middle
+float env_lod(vec3 r) {
+	float w = max(length(dFdx(r)), length(dFdy(r)));
+	return clamp(log2(max(w * 0.5 * float(textureSize(env_cube, 0).x), 1.0)), 0.0, 5.0);
+}
+"""
+
 ## The metallic base coat's part of the body shader (METAL_*): metal_l goes from fragment() to light() (CAR_LIGHT_GLSL).
 const METAL_GLSL := """
 #define METAL_BASE
@@ -958,7 +1030,7 @@ vec3 sky_shaped(vec3 r) {
 }
 // the shaped sky at metal_sky.w of its saturation, by k (METAL_SKY)
 vec3 less_blue(vec3 c, float k) { return mix(c, mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, metal_sky.w), k); }
-""" + SKY_SWAP_GLSL + """
+""" + SKY_SWAP_GLSL + ENV_GLSL + """
 uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_HALO
 uniform vec3 sun_glint_lim = vec3(0.25, 11.0, 30.0);        // COAT_SUN_FRESNEL_MAX, COAT_SUN_GLINT_KNEE
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
@@ -1053,6 +1125,12 @@ void fragment() {
 			metal_l = vec4(mc / max(ALBEDO, vec3(1e-5)), 1.0 / (1.0 - mk * (1.0 - metal_mix.x)));
 		}
 		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
+		float own = own_refl.x;
+		vec3 wpos = vec3(0.0); float wlod = 0.0;
+		if (own > 0.0) {
+			wpos = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+			wlod = env_lod(reflect(-normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz), normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz)));
+		}
 		if (a.w > 0.0) {
 			// the clear coat (COAT_F0, Schlick) rides on Godot's specular path, so it reflects what that path
 			// sees: the "Reflect scenery" probe (scenery and sky) or, without it, the sky's radiance cubemap.
@@ -1065,7 +1143,7 @@ void fragment() {
 			// read here, so its radiance is estimated from the sky picture in the reflection direction and the
 			// coat's F0 scaled by knee(y) / y (bright skies and scenery compressed, dark ones unchanged)
 			float ks = knee_scale(dot(env_est(cw_r), vec3(0.2126, 0.7152, 0.0722)), coat_knee.x, coat_knee.y);
-			SPECULAR = clamp(sqrt(f0c * ks / 0.16), 0.0, 1.0);
+			SPECULAR = clamp(sqrt(f0c * ks * (1.0 - own) / 0.16), 0.0, 1.0);
 			float nv = clamp(dot(cw_n, cw_v), 0.0, 1.0);
 			float fr = f0c + (min(50.0 * f0c, 1.0) - f0c) * pow(1.0 - nv, 5.0);
 			ALBEDO *= 1.0 - fr;      // what the coat reflects does not reach the base coat
@@ -1073,7 +1151,7 @@ void fragment() {
 				mc *= 1.0 - fr;
 				if (metal_dome < 1.0) {
 					vec3 add;
-					SPECULAR = clamp(sqrt(sky_swap(cw_r, f0c * ks, nv, mk * (1.0 - metal_dome), add) / 0.16), 0.0, 1.0);
+					SPECULAR = clamp(sqrt(sky_swap(cw_r, f0c * ks * (1.0 - own), nv, mk * (1.0 - metal_dome), add) / 0.16), 0.0, 1.0);
 					EMISSION += add;
 				}
 			}
@@ -1086,7 +1164,17 @@ void fragment() {
 			float coat = a.w * refl_k;
 			// horizon in the coat (HORIZON_GAIN, art-directed): grazing sky above, ground below the line
 			float gz = graze.x * pow(1.0 - nv, graze.y) * (1.0 - smoothstep(graze_up.x, graze_up.y, cw_n.y));
-			if ((sky_boost > 0.0 || gz > 0.0) && coat > 0.0) {
+			if (own > 0.0) {
+				// own reflections (CarEnv): the real surroundings, once, with the weights of the coat and the sky terms
+				vec3 ev = env_seen(wpos, cw_r, min(wlod + 5.0 * a.x, 5.0));
+				float f0o = 0.04 * coat_gain;
+				float wo = own_refl.y * (f0o + (1.0 - f0o) * pow(1.0 - nv, sky_shape.w))
+						+ own_refl.z * pow(1.0 - nv, graze.y) * (1.0 - smoothstep(graze_up.x, graze_up.y, cw_n.y));
+				wo *= mix(own_refl.w, 1.0, smoothstep(-0.25, 0.0, cw_r.y));
+				EMISSION += own * (fr + coat * min(wo, max(1.0 - fr, 0.0)))
+						* ev * knee_scale(dot(ev, vec3(0.2126, 0.7152, 0.0722)), coat_knee.x, coat_knee.y);
+			}
+			if ((sky_boost > 0.0 || gz > 0.0) && coat > 0.0 && own < 1.0) {
 				// sky in the coat (SKY_BOOST, art-directed): the horizon picture above the horizon line
 				float f0s = 0.04 * coat_gain;
 				float fsk = f0s + (1.0 - f0s) * pow(1.0 - nv, sky_shape.w);
@@ -1096,7 +1184,7 @@ void fragment() {
 				// at most what is left up to a full mirror (1 - fr): grazing edges cannot turn into chrome
 				float wsk = min(sky_boost * fsk + gz * graze.z, max(1.0 - fr, 0.0));
 				float hl = smoothstep(sky_shape.y, sky_shape.z, up);
-				EMISSION += coat * (wsk * hl * skc * ks + min(gz, max(1.0 - fr, 0.0)) * (1.0 - hl) * ground_col);
+				EMISSION += (1.0 - own) * coat * (wsk * hl * skc * ks + min(gz, max(1.0 - fr, 0.0)) * (1.0 - hl) * ground_col);
 			}
 			float nl = dot(cw_n, sun_dir);
 			if (nl > 0.0 && coat > 0.0) {
@@ -1152,7 +1240,16 @@ void fragment() {
 					EMISSION += add;
 				}
 			}
-			EMISSION += boost_w * refl_k * e.z * graze.z * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * gsk * gks;
+			EMISSION += (1.0 - own) * boost_w * refl_k * e.z * graze.z * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * gsk * gks;
+			if (own > 0.0) {
+				// own reflections: glass and lenses mirror the same picture
+				vec3 ev = env_seen(wpos, gw_r, max(wlod, 1.0));
+				float f0g = 0.16 * SPECULAR * SPECULAR;
+				float fg = f0g + (min(50.0 * f0g, 1.0) - f0g) * pow(1.0 - gnv, 5.0);
+				float wg = boost_w * refl_k * e.z * graze.z * gf * mix(own_refl.w, 1.0, smoothstep(-0.25, 0.0, gw_r.y));
+				EMISSION += own * ev * (fg + min(wg, 1.0 - fg) * knee_scale(dot(ev, vec3(0.2126, 0.7152, 0.0722)), coat_knee.x, coat_knee.y));
+				SPECULAR *= sqrt(1.0 - own);
+			}
 		}
 		if (boost_w > 0.0) {
 			// car fill light (CAR_FILL): the ambient once more on side and down-facing faces turned from the sun
@@ -2068,6 +2165,43 @@ func _set_shade_params() -> void:
 		m.set_shader_parameter("metal_amb", amb * shade_set)
 		m.set_shader_parameter("sky_boost", sb)
 		m.set_shader_parameter("graze", Vector3(horizon_gain * bw * ks, HORIZON_POW, sky_level()))
+	_set_own_params()
+
+var _env_mats: Array[ShaderMaterial] = []
+var _own_shade := Vector2(-1.0, -1.0)
+var env_tex: TextureCubemapRD           # own reflections: the captured surroundings (CarEnv), null = the old path
+
+## Own reflections, per drawn frame (CarEnv.update): the cube (null = not available) and its faces' places.
+func set_env(t: TextureCubemapRD, at: PackedVector3Array) -> void:
+	if t == null and env_tex == null: return
+	if t != env_tex: env_tex = t; _env_mats.clear(); _own_shade = Vector2(-1.0, -1.0); _set_own_params()
+	if t == null: return
+	# the car's own shadow on the ground (env_seen): its box, from the road up
+	var half := Vector3(body_box.size.x, body_box.end.y, body_box.size.z) * 0.5
+	var box := global_transform * Transform3D(Basis.from_scale(half.maxf(0.1)), Vector3(body_box.get_center().x, half.y, body_box.get_center().z))
+	var inv := box.affine_inverse()
+	var u := PackedVector4Array()
+	for q in at: u.append(Vector4(q.x, q.y, q.z, 0.0))
+	for i in 3: u.append(Vector4(inv.basis.x[i], inv.basis.y[i], inv.basis.z[i], inv.origin[i]))
+	var amb := (sky.get("amb", Vector3(0.4, 0.4, 0.4)) as Vector3).dot(Vector3(0.2126, 0.7152, 0.0722))
+	var lit := (sky.get("sun_col", Vector3.ONE) as Vector3).dot(Vector3(0.2126, 0.7152, 0.0722)) * maxf((sky.get("sun_dir", Vector3.UP) as Vector3).y, 0.0)
+	var ks := amb / maxf(amb + lit, 1e-4)
+	var sh := Vector2(ks, snappedf(lerpf(ks, 1.0, sun_share), 0.01))
+	if _env_mats.is_empty():             # the materials that can show paint, glass or a lens (a GLB's have one class each)
+		for l: Array in look:
+			var c: Variant = (l[0] as ShaderMaterial).get_shader_parameter("glb_cls")
+			if c == null or MAT_CLASSES[c] in ["paint", "glass", "light"]: _env_mats.append(l[0])
+	for m in _env_mats:
+		m.set_shader_parameter("env_u", u)
+		if sh != _own_shade: m.set_shader_parameter("own_shade", sh)
+	_own_shade = sh
+
+func _set_own_params() -> void:
+	var k := boost_weight() if env_tex != null and own_reflect and materials_on else 0.0
+	for l: Array in look:
+		var m := l[0] as ShaderMaterial
+		if env_tex != null: m.set_shader_parameter("env_cube", env_tex)
+		m.set_shader_parameter("own_refl", Vector4(k, sky_boost * sky_level(), horizon_gain * sky_level(), OWN_GROUND))
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
 ## the tunnel look (TUNNEL_LOOK) in. The ends 0 and 1 are always set exactly (outside: tunnel = 0, shaders as before).
