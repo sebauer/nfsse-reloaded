@@ -126,7 +126,7 @@ var crash_cam := CrashCamera.new()  # the game's camera mode logic around a cras
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
-var sdfgi: Sdfgi             # Reloaded: experimental dynamic global illumination, off by default (sdfgi.gd, --sdfgi)
+var sdfgi: Sdfgi             # Reloaded: dynamic global illumination (sdfgi.gd, --nosdfgi)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var reimagined := ReimaginedMaterial.new()     # Reloaded: the optional Reimagined (reimagined_material.gd, --reimagined)
 var reimagined_props := ReimaginedProps.new()  # ... its 3D roadside props (reimagined_props.gd)
