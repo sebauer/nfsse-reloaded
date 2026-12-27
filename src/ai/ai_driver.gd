@@ -371,6 +371,7 @@ var power_hi := 1.0                # power_scale on straights at k = 1 (1 + rb_p
 var vtop_hi := 0.0                 # top speed with power_scale power_hi
 var _vtop_ov := 0.0                # > 0: the profile's top speed while building the behind profile
 var _lim := {}                     # the lateral / braking tables the profile uses (cal, or cal_grip's while building the behind one)
+var _lim_hi := {}                  # cal_grip's tables for grip_hi (set with vmax_hi: _alt_profiles)
 var _alt_lo := {}
 var _alt_hi := {}
 var _fl_air := 0                  # the last _flight_ok: ticks in the air, take-off and landing node
@@ -413,6 +414,93 @@ func _load_profiles() -> void:
 	vmax.resize(road.count)
 	_backward(vlim, vmax)
 	if rubber: _alt_profiles()
+	_tables()
+
+# --- tables (pure speed: the tactics and the lazy line read the same values for 40 ... 110 nodes at every decision) ---
+# Nothing here changes a result: every entry is computed by the expression it replaces, in the precision that had
+# (PackedFloat64Array where the value went on as a 64-bit variable). Checked by verify/field_trace.gd.
+
+## What the AI needs of the road's nodes, the same for every driver on it (road.ai_tab; the road data does not change
+## after the load). Arrays "per place" are indexed by the unwrapped node i + TAB_PAD, i = -TAB_PAD ... count + PATH_MAX +
+## TAB_PAD, so that a stretch of them is one slice() on circuits and past the ends of open roads too.
+class RoadTab extends RefCounted:
+	var seg := PackedFloat32Array()    # per place: m to the next node (at least 0.1) ...
+	var seg64 := PackedFloat64Array()  # ... unrounded
+	var lo := PackedFloat32Array()     # per place: the tarmac for a car's centre (EDGE_MARGIN inside the verges)
+	var hi := PackedFloat32Array()
+	var kr := PackedFloat32Array()     # per place: the road's own curvature (1/m, + = left)
+	var pos := PackedVector2Array()    # per place: the node (x, z) and the unit vector to its right
+	var right := PackedVector2Array()
+	var grip := PackedFloat64Array()   # per node: grip_c
+
+const TAB_PAD := 8                 # nodes a car's place may lie outside 0 ... count - 1 (TrackRoad.along_f: at most 4)
+
+var t_vmax := PackedFloat32Array() # per place: vmax, vmax_hi, vmax_lo (empty without rubber band)
+var t_vhi := PackedFloat32Array()
+var t_vlo := PackedFloat32Array()
+var _t_air := PackedByteArray()    # per node: _air_near
+var _t_cum := PackedFloat64Array()    # the line's length up to node i, exact (AiTactics._f_ahead); circuits: two laps
+var _t_line := PackedFloat32Array()   # per place: line_off + offset, for _t_offset (line_tab)
+var _t_offset := NAN
+
+func road_tab() -> RoadTab:
+	if road.ai_tab == null: road.ai_tab = _build_road_tab()
+	return road.ai_tab
+
+func _build_road_tab() -> RoadTab:
+	var t := RoadTab.new(); var r := road
+	for i in range(-TAB_PAD, r.count + AiTactics.PATH_MAX + TAB_PAD + 1):
+		var a := r.node(i); var b := r.node(i + 1)
+		var pa := Vector2(r.pos[a].x, r.pos[a].z)
+		var s := maxf(pa.distance_to(Vector2(r.pos[b].x, r.pos[b].z)), 0.1)
+		t.seg64.append(s); t.seg.append(s)
+		t.lo.append(-r.verge_l[a] + EDGE_MARGIN); t.hi.append(r.verge_r[a] - EDGE_MARGIN)
+		var k := t.lo.size() - 1
+		if t.lo[k] > t.hi[k]: t.lo[k] = (t.lo[k] + t.hi[k]) * 0.5; t.hi[k] = t.lo[k]
+		t.kr.append(wrapf(r.heading[b] - r.heading[a], -PI, PI) / s)
+		t.pos.append(pa); t.right.append(Vector2(-cos(r.heading[a]), sin(r.heading[a])))
+	for i in r.count: t.grip.append(_grip_c_at(i))
+	return t
+
+## The driver's own tables, at the end of _load_profiles (the only place that sets the line and the profiles it drives).
+func _tables() -> void:
+	t_vmax = _per_place(vmax); t_vhi = _per_place(vmax_hi); t_vlo = _per_place(vmax_lo)
+	_t_offset = NAN
+	_t_air.resize(road.count)
+	for i in road.count: _t_air[i] = int(_air_near(i))
+	# the sums of the 32-bit lengths `slen` (0.1 ... some m: at most 27 bits after the point, together under 2^17 m) have no
+	# rounding error in 64 bits
+	_t_cum.clear(); _t_cum.append(0.0)
+	for i in road.count * (2 if road.closed else 1): _t_cum.append(_t_cum[i] + slen[i % road.count])
+
+## A per-node array as one "per place" (RoadTab).
+func _per_place(x: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	if x.size() != road.count: return out
+	for i in range(-TAB_PAD, road.count + AiTactics.PATH_MAX + TAB_PAD + 1): out.append(x[road.node(i)])
+	return out
+
+## Per place: the racing line + offset (the checks move `offset` while it drives).
+func line_tab() -> PackedFloat32Array:
+	if _t_offset != offset:
+		_t_line = _per_place(line_off)
+		for j in _t_line.size(): _t_line[j] = _t_line[j] + offset
+		_t_offset = offset
+	return _t_line
+
+## target_at of the nodes i0 ... i0 + n - 1.
+func targets(i0: int, n: int) -> PackedFloat32Array:
+	var j0 := i0 + TAB_PAD
+	var out := t_vmax.slice(j0, j0 + n)
+	if rb_k == 0.0: return out                                 # (no blend, no cap)
+	var vcap := rb_cap()
+	if vmax_hi.size() != vmax.size():                          # (profile_at: no blend)
+		for k in n: out[k] = minf(out[k], vcap)
+		return out
+	var alt := t_vhi if rb_k > 0.0 else t_vlo
+	var w := absf(rb_k)
+	for k in n: out[k] = minf(lerpf(out[k], alt[j0 + k], w), vcap)
+	return out
 
 ## The key of the line and profile in _base_cache (track, car, nodes, strength, keep_lane).
 func _profile_key() -> String:
@@ -620,6 +708,7 @@ func _alt_profiles() -> void:
 		strength = s0 if hi else strength_lo
 		_vtop_ov = vtop_hi if hi else 0.0
 		_lim = cal_grip(car.pbs, grip_hi) if hi else cal
+		if hi: _lim_hi = _lim
 		air = alt.air
 		var lim := (alt.vlim as PackedFloat32Array).duplicate()
 		var out := PackedFloat32Array(); out.resize(road.count)
@@ -826,9 +915,29 @@ func v_for_curv(k: float, i := -1) -> float:
 		var v := vtop
 		while v > 3.0:
 			_kcap.append(strength * lat_limit(v) / (v * v)); v -= 0.5
+		_kcap_top = _block_tops(_kcap)
 	var c := strength * grip_c(i) if i >= 0 else 0.0
-	for m in _kcap.size():
-		if _kcap[m] + c / (vtop - 0.5 * m) >= k: return vtop - 0.5 * m
+	return _search_speed(_kcap, _kcap_top, c, vtop, k)
+
+const KCAP_BLOCK := 16
+
+## The largest entry of every KCAP_BLOCK entries of a v_for_curv table.
+static func _block_tops(tab: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for m in tab.size():
+		if m % KCAP_BLOCK == 0: out.append(tab[m])
+		elif tab[m] > out[out.size() - 1]: out[out.size() - 1] = tab[m]
+	return out
+
+## v_for_curv's search: the first entry m of `tab` (speed vt - m / 2) with tab[m] + c / speed >= k, as a speed; 3 without
+## one. A block none of whose entries can reach k (its largest entry `tops`, c at the block's best speed) is passed over.
+static func _search_speed(tab: PackedFloat32Array, tops: PackedFloat32Array, c: float, vt: float, k: float) -> float:
+	var n := tab.size()
+	for b in tops.size():
+		var m0 := b * KCAP_BLOCK; var m1 := mini(m0 + KCAP_BLOCK, n)
+		if tops[b] + c / (vt - 0.5 * (m1 - 1 if c > 0.0 else m0)) < k: continue
+		for m in range(m0, m1):
+			if tab[m] + c / (vt - 0.5 * m) >= k: return vt - 0.5 * m
 	return 3.0
 
 ## The road's change of the grip at node i per m/s of speed (CarModel._track_bonus, 0x4071c: added to the lateral cap
@@ -837,6 +946,9 @@ func v_for_curv(k: float, i := -1) -> float:
 ## vertical curvature is taken over 5 nodes, of the slope with single-node glitches taken out (median of 3; TR4 node
 ## 436 has one).
 func grip_c(i: int) -> float:
+	return road_tab().grip[i]
+
+func _grip_c_at(i: int) -> float:
 	var a := i - 2; var b := i + 3
 	if not road.closed: a = maxi(a, 1); b = mini(b, road.count - 2)
 	var c := 0.0
@@ -865,6 +977,7 @@ func _slope_med(i: int) -> float:
 	return maxf(minf(x, y), minf(maxf(x, y), z))
 
 var _kcap := PackedFloat32Array()
+var _kcap_top := PackedFloat32Array()   # its _block_tops
 var _kcap_strength := -1.0
 var _kcap_lim := {}
 var _kcap_vtop := -1.0
@@ -881,12 +994,13 @@ func brake_decel(v: float) -> float:
 	return _interp(_lim.brake if not _lim.is_empty() else cal.brake, v)
 
 static func _interp(tab: Array, v: float) -> float:
-	var sp: Array = CAL_SPEEDS
-	if v <= sp[0]: return tab[0]
-	for i in range(1, sp.size()):
-		if v <= sp[i]:
-			return lerpf(tab[i - 1], tab[i], (v - sp[i - 1]) / (sp[i] - sp[i - 1]))
-	return tab[tab.size() - 1]
+	# the first entry i with v <= CAL_SPEEDS[i], without a search: from 10 on (i = 1) every 5 m/s
+	if v <= CAL_SPEEDS[0]: return tab[0]
+	if not v <= CAL_SPEEDS[CAL_SPEEDS.size() - 1]: return tab[tab.size() - 1]
+	var i := maxi(int(ceilf(v / 5.0)) - 1, 1)
+	if v > CAL_SPEEDS[i]: i += 1                               # (the division rounded down onto the entry)
+	var a: float = CAL_SPEEDS[i - 1]; var b: float = CAL_SPEEDS[i]
+	return lerpf(tab[i - 1], tab[i], (v - a) / (b - a))
 
 func _profile(redo := PackedByteArray()) -> void:
 	var n := road.count
@@ -1045,14 +1159,14 @@ func lat_eff(v: float) -> float:
 	var l := strength * lat_limit(v)
 	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return l
 	if rb_k < 0.0: return lerpf(l, strength_lo * lat_limit(v), -rb_k)
-	return lerpf(l, strength * _interp(cal_grip(car.pbs, grip_hi).lat, v), rb_k)
+	return lerpf(l, strength * _interp(_lim_hi.lat, v), rb_k)
 
 ## ... the braking deceleration (m/s^2) at speed v, the same way.
 func brake_eff(v: float) -> float:
 	var l := strength * brake_decel(v)
 	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return l
 	if rb_k < 0.0: return lerpf(l, strength_lo * brake_decel(v), -rb_k)
-	return lerpf(l, strength * _interp(cal_grip(car.pbs, grip_hi).brake, v), rb_k)
+	return lerpf(l, strength * _interp(_lim_hi.brake, v), rb_k)
 
 ## ... the top speed of the full-throttle estimates (_lazy_need, racecraft's gain check) the same way: behind, the
 ## base one blended towards vtop_hi (the behind profile's, with the more power of power_hi) by rb_k; else the base one.
@@ -1067,7 +1181,7 @@ func v_curv_eff(k: float, i := -1) -> float:
 	var v := v_for_curv(k, i)
 	if rb_k == 0.0 or vmax_hi.size() != vmax.size(): return v
 	var hi := rb_k > 0.0
-	var lim: Dictionary = cal_grip(car.pbs, grip_hi) if hi else cal
+	var lim: Dictionary = _lim_hi if hi else cal
 	var va := _curv_speed(absf(k), i, strength if hi else strength_lo, lim, vtop_hi if hi else float(cal.vtop),
 			_kcap_hi if hi else _kcap_lo)
 	return lerpf(v, va, absf(rb_k))
@@ -1082,12 +1196,8 @@ func _curv_speed(k: float, i: int, s: float, lim: Dictionary, vt: float, cache: 
 		var t := PackedFloat32Array(); var v := vt
 		while v > 3.0:
 			t.append(s * _interp(lim.lat, v) / (v * v)); v -= 0.5
-		cache.s = s; cache.vt = vt; cache.lim = lim; cache.t = t
-	var tab: PackedFloat32Array = cache.t
-	var c := s * grip_c(i) if i >= 0 else 0.0
-	for m in tab.size():
-		if tab[m] + c / (vt - 0.5 * m) >= k: return vt - 0.5 * m
-	return 3.0
+		cache.s = s; cache.vt = vt; cache.lim = lim; cache.t = t; cache.b = _block_tops(t)
+	return _search_speed(cache.t, cache.b, s * grip_c(i) if i >= 0 else 0.0, vt, k)
 
 # --- driving ---
 
@@ -1516,6 +1626,19 @@ func _ref_base(f: float) -> float:
 	if lz_on: return line + (lz_t - line) * (1.0 - _lz_q(f).x)
 	return line
 
+## _ref_base of the nodes i0 ... i0 + n - 1 (without a plan: the tactics' "solo").
+func ref_base_nodes(i0: int, n: int) -> PackedFloat32Array:
+	if fin_side == 0 and not rc.active:
+		var out := line_tab().slice(i0 + TAB_PAD, i0 + TAB_PAD + n)
+		if not lz_on: return out
+		for k in n:
+			var line := line_off[road.node(i0 + k)] + offset
+			out[k] = line + (lz_t - line) * (1.0 - (_lz_q(float(i0 + k)).x if lz_len != INF else 0.0))
+		return out
+	var o := PackedFloat32Array(); o.resize(n)
+	for k in n: o[k] = _ref_base(float(i0 + k))
+	return o
+
 ## The reference's allowed range at fractional node f (m right of the node line): EDGE_MARGIN inside the verges.
 func _edges(f: float) -> Vector2:
 	var i := int(floorf(f)); var u := f - floorf(f)
@@ -1764,18 +1887,26 @@ func _lazy_need(f: float, v: float) -> Vector3:
 	var vp2 := maxf(v, 0.0) * maxf(v, 0.0)
 	var i := int(floorf(f))
 	var d := -(f - floorf(f)) * slen[road.node(i)]
+	# (profile_at of a whole node, _lz_k_at and lat_limit at an unchanged speed in place: some 100 nodes per tick)
+	var closed := road.closed; var last := road.count - 1
+	var prof := vmax; var alt := vmax_hi if rb_k > 0.0 else vmax_lo
+	var blend := rb_k != 0.0 and vmax_hi.size() == vmax.size(); var w := absf(rb_k)
+	var ugrip := LAZY_U * grip; var vl := NAN; var ul := 0.0      # ul = ugrip x lat_limit(vl)
 	while d <= LAZY_SCAN:
-		if not road.closed and i >= road.count - 1: break
-		var n := road.node(i)
-		var p := profile_at(float(i))
+		if not closed and i >= last: break
+		var n := i if i >= 0 and i <= last else road.node(i)
+		var p: float = lerpf(prof[n], alt[n], w) if blend else prof[n]
 		var vp := minf(sqrt(vp2), minf(vt, p))
 		if p < vt - LAZY_TOP and p < vp + LAZY_DV: return Vector3(maxf(d, 0.0), float(i), vp)
 		if lz_t < lat_lo[n] - 0.02 or lz_t > lat_hi[n] + 0.02: return Vector3(maxf(d, 0.0), float(i), vp)
 		# a flight (at the profile speed, and at the speed the car will have: _flies; slower it takes off a little earlier,
 		# so from LAZY_AIR_NODES before): the line is straight over it (the road may turn below the car: AL1 1428 and 1461
 		# landed on the wall)
-		if _air_near(i) and _flies(n, vp): return Vector3(maxf(d, 0.0), float(i), vp)
-		if vp * vp * absf(_lz_k_at(i)) > LAZY_U * grip * lat_limit(vp): return Vector3(maxf(d, 0.0), float(i), vp)
+		if (_t_air[n] != 0 if closed or i >= 0 else _air_near(i)) and _flies(n, vp): return Vector3(maxf(d, 0.0), float(i), vp)
+		var kh: Variant = _lz_k.get(n)
+		if kh == null: kh = _lz_k_at(i)
+		if vp != vl: vl = vp; ul = ugrip * lat_limit(vp)
+		if vp * vp * absf(kh) > ul: return Vector3(maxf(d, 0.0), float(i), vp)
 		var ds := slen[n]
 		vp2 = minf(vp2, p * p)
 		vp2 += 2.0 * a0 * maxf(1.0 - vp2 / (vt * vt), 0.0) * ds / CarModel.POS_SCALE

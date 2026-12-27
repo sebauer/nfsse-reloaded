@@ -185,7 +185,6 @@ var g_kcap := PackedFloat32Array() # the curvature the car holds at the free run
 var g_hard := PackedFloat32Array() # the bend a path can have there if the car brakes for it (1/m)
 var g_left := PackedFloat32Array() # the curvature the line leaves there (1/m; see _frame)
 var g_least := PackedFloat32Array() # the least bend of a move there
-var g_ksm := PackedFloat32Array()  # |the road's curvature| there, smoothed
 var g_lcv := PackedFloat32Array()  # |the racing line's curvature| there
 var _elo := PackedFloat32Array()
 var _xlo := PackedFloat32Array()
@@ -288,12 +287,10 @@ static var trace := OS.get_cmdline_user_args().has("--tac-trace")   # a line eve
 func _see(ai: AiDriver) -> void:
 	obs.clear()
 	var car := ai.car; var road := ai.road
-	var me := _half(car, road)
-	_hw = me.x; _hl = me.y
-	_my_lat = road.lateral(car.segment, car.pos)
-	var hm := road.heading[road.node(car.segment)]
-	_my_vlat = CarCollision._vel(car).dot(Vector2(-cos(hm), sin(hm)))
-	var fme := road.along_f(car.segment, car.pos)
+	var me := View.of(car, road)                             # (not crashed here, update: its place is car.pos)
+	_hw = me.half.x; _hl = me.half.y
+	_my_lat = me.lat; _my_vlat = me.vlat
+	var fme := me.f
 	var reach := CarModel.POS_SCALE * maxf(ai.vtop_eff(), 30.0) * HORIZON_T + 30.0
 	var past := ai.stop_node < 0 or ai.road.closed or ai._past_line()   # circuits: below
 	# circuits with the race's laps (RaceOrder): on its last lap the cars that finished and stand past the line ahead
@@ -307,8 +304,8 @@ func _see(ai: AiDriver) -> void:
 		if not past and c.segment >= ai.stop_node: known.erase(c); continue
 		if to_line > 0 and ai.race.finished(c) and posmod(c.segment - car.segment, road.count) >= to_line:
 			known.erase(c); continue
-		var p := CarCollision._pos(c)
-		var fa := road.along_f(c.segment, p)
+		var w := View.of(c, road)
+		var fa := w.f
 		var d := _dist(ai, fme, fa)
 		var in_reach := d <= reach and d >= -LOOK_BEHIND
 		var in_sight := false
@@ -322,12 +319,7 @@ func _see(ai: AiDriver) -> void:
 			if see_all: known.erase(c)
 			else: _recall(ai, c, fme, reach, in_reach)
 			continue
-		var h := road.heading[road.node(c.segment)]
-		var vel := CarCollision._vel(c)
-		var vo := vel.dot(Vector2(sin(h), cos(h)))
-		var ho := _half(c, road)
-		var lat := road.lateral(c.segment, p)
-		var vlat := vel.dot(Vector2(-cos(h), sin(h)))
+		var vo := w.vo; var ho := w.half; var lat := w.lat; var vlat := w.vlat
 		var seen: Vector2 = _lat_seen.get(c, Vector2(-10.0, 0.0))
 		if int(seen.x) == _ticks - 1 and absf(lat - seen.y) < LAT_JUMP: vlat = (lat - seen.y) * CarModel.TICK / CarModel.POS_SCALE
 		_lat_seen[c] = Vector2(_ticks, lat)
@@ -347,6 +339,34 @@ func _see(ai: AiDriver) -> void:
 		known[c] = o
 		obs.append(o)
 	_fme = fme
+
+## A car's place and speed on the road as _see takes them, the same for every AI: kept with the car (CarModel.ai_view)
+## and measured again when anything they come from has changed (every car moves once per tick, up to 7 AIs look at it).
+class View extends RefCounted:
+	var f := 0.0                       # TrackRoad.along_f
+	var lat := 0.0                     # m right of the node line
+	var vo := 0.0                      # its speed along the road ...
+	var vlat := 0.0                    # ... and across it (+ = right)
+	var half := Vector2.ZERO           # _half
+	var _road: TrackRoad = null        # what they were measured from
+	var _seg := 0
+	var _pos := Vector2.ZERO
+	var _vel := Vector2.ZERO
+	var _heading := 0.0
+	var _box := Vector3.ZERO
+
+	static func of(c: CarModel, road: TrackRoad) -> View:
+		var w: View = c.ai_view
+		var p := CarCollision._pos(c); var vel := CarCollision._vel(c)
+		if w == null: w = View.new(); c.ai_view = w
+		elif w._road == road and w._seg == c.segment and w._pos == p and w._vel == vel and w._heading == c.heading \
+				and w._box == c.crash.half: return w
+		w._road = road; w._seg = c.segment; w._pos = p; w._vel = vel; w._heading = c.heading; w._box = c.crash.half
+		var h := road.heading[road.node(c.segment)]
+		w.f = road.along_f(c.segment, p); w.lat = road.lateral(c.segment, p)
+		w.vo = vel.dot(Vector2(sin(h), cos(h))); w.vlat = vel.dot(Vector2(-cos(h), sin(h)))
+		w.half = AiTactics._half(c, road)
+		return w
 
 ## Line of sight: from the AI's eye (its car's eye height, PBS 0x36c) to the top of the other car's body, its middle or
 ## either side, clear of the road and of the hard walls beside it (TrackRoad.sight_clear). The same in every direction
@@ -450,6 +470,7 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 	var a := maxf(FOLLOW_BRAKE * ai.brake_eff(maxf(v, 1.0)), 1.0)
 	var step := CarModel.POS_SCALE * maxf(v, 0.0) / CarModel.TICK      # the others have moved this tick, the AI not yet
 	var way: CarModel = null
+	var ref0 := NAN; var free := 0.0                         # the reference at the car and its target there (once, when needed)
 	for o: Dictionary in obs:
 		var rel: float = o.d - step
 		var l: float = _hl + o.hl
@@ -461,11 +482,13 @@ func _live(ai: AiDriver, v: float) -> CarModel:
 			# (the two corners that meet: the AI's front and the car's rear, both at the car's rear then, each car along
 			# its own way: the AI's front where its reference is there, the car's rear beside the line there)
 			var fr := _f_ahead(ai, fq, _hl)
-			var mine := _my_lat + ai.ref_lateral_at(fr) - ai.ref_lateral_at(_f)
+			if is_nan(ref0): ref0 = ai.ref_lateral_at(_f); free = ai.target_at(_f)
+			var mine := _my_lat + ai.ref_lateral_at(fr) - ref0
 			var his := lat_pred(o, tm, _line_at(ai, fr))
 			var c: float = absf(his - mine) - _hw - float(o.hw)
+			if c >= CLEAR_SIDE and not dbg_live: continue        # (reach_speed: no limit)
 			if dbg_live: print("      live: gap %.2f tm %.2f, at node %.1f: car there %+.2f (now %+.2f, vrel %+.2f), mine %+.2f (now %+.2f, reference %+.2f -> %+.2f), c %+.2f, run %s" % [gap, tm, fr, his, o.lat, o.vrel, mine, _my_lat, ai.ref_lateral_at(_f), ai.ref_lateral_at(fr), c, cand_run])
-			var fs := reach_speed(c, o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0), ai.target_at(_f))
+			var fs := reach_speed(c, o.v, gap, a, clampf(-o.acc, 0.0, a - 1.0), free)
 			if fs < follow_cap:
 				follow_cap = fs
 				var dec := 0.0
@@ -678,24 +701,21 @@ func _frame(ai: AiDriver) -> void:
 	var reach := CarModel.POS_SCALE * maxf(v + 10.0, 30.0) * HORIZON_T
 	var n := clampi(int(reach / 6.0) + 8, PATH_MIN, PATH_MAX)
 	g_n = n
-	for a: PackedFloat32Array in [g_seg, g_cs, g_line, g_lo, g_hi, g_kr, g_prof, g_rj, _lo, _hi, _tg, _vc]: a.resize(n)
-	g_pos.resize(n); g_right.resize(n)
+	# the nodes' own values from the tables (AiDriver.RoadTab, line_tab, targets): copies, a decision's own
+	var tab := ai.road_tab()
+	var j0 := i0 + AiDriver.TAB_PAD; var j1 := j0 + n
+	g_seg = tab.seg.slice(j0, j1); g_kr = tab.kr.slice(j0, j1)
+	g_lo = tab.lo.slice(j0, j1); g_hi = tab.hi.slice(j0, j1)
+	g_pos = tab.pos.slice(j0, j1); g_right = tab.right.slice(j0, j1)
+	g_line = ai.line_tab().slice(j0, j1)
+	g_prof = ai.targets(i0, n)
+	for a: PackedFloat32Array in [g_cs, g_rj, _lo, _hi, _tg, _vc]: a.resize(n)
+	var seg64 := tab.seg64
 	var cs := 0.0
-	for k in n:
-		var a := r.node(i0 + k); var b := r.node(i0 + k + 1)
-		var pa := Vector2(r.pos[a].x, r.pos[a].z)
-		var seg := maxf(pa.distance_to(Vector2(r.pos[b].x, r.pos[b].z)), 0.1)
-		g_seg[k] = seg; g_cs[k] = cs; cs += seg
-		g_line[k] = ai.line_off[a] + ai.offset
-		g_lo[k] = -r.verge_l[a] + AiDriver.EDGE_MARGIN
-		g_hi[k] = r.verge_r[a] - AiDriver.EDGE_MARGIN
-		if g_lo[k] > g_hi[k]: g_lo[k] = (g_lo[k] + g_hi[k]) * 0.5; g_hi[k] = g_lo[k]
-		g_kr[k] = wrapf(r.heading[b] - r.heading[a], -PI, PI) / seg
-		g_prof[k] = ai.target_at(float(i0 + k))
-		g_rj[k] = ai._rejoin_at(float(i0 + k)).x if ai.rj_len > 0.0 else 0.0
-		g_pos[k] = pa
-		var h := r.heading[a]
-		g_right[k] = Vector2(-cos(h), sin(h))
+	for k in n: g_cs[k] = cs; cs += seg64[j0 + k]
+	if ai.rj_len > 0.0:
+		for k in n: g_rj[k] = ai._rejoin_at(float(i0 + k)).x
+	else: g_rj.fill(0.0)
 	# the others have moved this tick, the AI not yet (lockstep): its place after its own step, to compare like with like
 	g_xm = (_fme - float(i0)) * g_seg[0] + CarModel.POS_SCALE * v / CarModel.TICK
 	g_acc = Vector2(ai.car.power_scale, ai.vtop_eff()); g_cal_acc = ai.cal.acc
@@ -716,6 +736,16 @@ func _frame(ai: AiDriver) -> void:
 		vv = minf(vv + _accel(vv) * STEP_T, vmax) if vmax >= vv else maxf(vmax, vv - g_brk * STEP_T)
 		x += CarModel.POS_SCALE * vv * STEP_T
 		_xf[k] = x; _vf[k] = vv
+	_bends_ok = false
+
+var _bends_ok := false             # _bends ran for this decision's frame
+
+## The rest of the frame, only for a decision that builds a path (_cand; the driver alone needs none of it): the speed
+## of the free run and what a path may bend at every node.
+func _bends(ai: AiDriver) -> void:
+	_bends_ok = true
+	var r := ai.road; var n := g_n; var i0 := p_i0_new; var v := g_v
+	var grip := ai.road_tab().grip
 	g_vfree.resize(n)
 	var sk := 0
 	for k2 in n:
@@ -723,24 +753,25 @@ func _frame(ai: AiDriver) -> void:
 		g_vfree[k2] = _vf[sk] if sk < STEPS else minf(g_prof[k2], maxf(_vf[STEPS], g_prof[k2]))
 	# what a path's bend is measured against (see _cand): the curvature the speed profile lets the car hold at the
 	# speed of the free run there (AiDriver.v_for_curv's limit), the least bend a move always has (the driver's own
-	# merge, REJOIN_ACCEL), and the road's own curvature (what a held lateral asks for), smoothed as the line's
-	g_kcap.resize(n); g_least.resize(n); g_ksm.resize(n); g_lcv.resize(n)
+	# merge, REJOIN_ACCEL)
+	g_kcap.resize(n); g_least.resize(n); g_lcv.resize(n)
+	var vl := NAN; var ll := 0.0                               # ll = lat_eff(vl) / vl^2: the speed is often the last node's
 	for k2 in n:
 		var vk := maxf(g_vfree[k2], AiDriver.REJOIN_V_MIN)
 		var nk := r.node(i0 + k2)
-		g_kcap[k2] = ai.lat_eff(vk) / (vk * vk) + ai.strength * ai.grip_c(nk) / vk
+		if vk != vl: vl = vk; ll = ai.lat_eff(vk) / (vk * vk)
+		g_kcap[k2] = ll + ai.strength * grip[nk] / vk
 		var vpk := CarModel.POS_SCALE * vk
 		g_least[k2] = AiDriver.REJOIN_ACCEL / (vpk * vpk)
 		g_lcv[k2] = absf(ai.curv[nk])
-		var sm := 0.0; var cnt := 0.0
-		for j2 in range(maxi(k2 - AiDriver.CURV_SMOOTH, 0), mini(k2 + AiDriver.CURV_SMOOTH + 1, n)): sm += g_kr[j2]; cnt += 1.0
-		g_ksm[k2] = absf(sm / cnt)
 	# the curvature the line leaves at node k: the least of the nodes the path's curvature there is averaged over
 	g_left.resize(n)
 	var wn := AiDriver.CURV_SMOOTH + 1
+	var rest := PackedFloat64Array(); rest.resize(n)
+	for k2 in n: rest[k2] = g_kcap[k2] - g_lcv[k2]
 	for k2 in n:
 		var lf := INF
-		for j2 in range(maxi(k2 - wn, 0), mini(k2 + wn + 1, n)): lf = minf(lf, g_kcap[j2] - g_lcv[j2])
+		for j2 in range(maxi(k2 - wn, 0), mini(k2 + wn + 1, n)): lf = minf(lf, rest[j2])
 		g_left[k2] = lf
 	# ... and the most a path can bend there if the car brakes for it from now on: the same at the speed a full
 	# braking reaches by that node. Only the tarmac's edge may ask for that (see _cand).
@@ -749,7 +780,8 @@ func _frame(ai: AiDriver) -> void:
 		var vb := sqrt(maxf(v * v - 2.0 * PATH_BRAKE * g_brk * g_cs[k2] / CarModel.POS_SCALE, 0.0))
 		vb = maxf(minf(vb, g_vfree[k2]), AiDriver.REJOIN_V_MIN)
 		var nk := r.node(i0 + k2)
-		g_hard[k2] = maxf(MOVE_GRIP * (ai.lat_eff(vb) / (vb * vb) + ai.strength * ai.grip_c(nk) / vb - g_lcv[k2]), 2.0 * g_least[k2])
+		if vb != vl: vl = vb; ll = ai.lat_eff(vb) / (vb * vb)
+		g_hard[k2] = maxf(MOVE_GRIP * (ll + ai.strength * grip[nk] / vb - g_lcv[k2]), 2.0 * g_least[k2])
 
 var p_i0_new := 0
 
@@ -809,17 +841,19 @@ func _from_plan(ai: AiDriver, o: Dictionary, px: PackedFloat32Array, pd: PackedF
 	if age < 0 or age > PUB_MAX_AGE: return false
 	var cnt := float(ai.road.count)
 	var x0 := 0.0; var d0 := 0.0
+	var qv := p.pub_v; var qf := p.pub_f; var qd := p.pub_d; var closed := ai.road.closed
 	for k in STEPS + 1:
 		var u := (float(k) * STEP_T + float(age) / CarModel.TICK) / STEP_T
 		var j := mini(int(floorf(u)), STEPS - 1); var w := u - float(j)
-		var v := lerpf(p.pub_v[j], p.pub_v[j + 1], minf(w, 1.0))
-		var f := lerpf(p.pub_f[j], p.pub_f[j + 1], minf(w, 1.0))
-		var d := lerpf(p.pub_d[j], p.pub_d[j + 1], minf(w, 1.0))
+		var w1 := minf(w, 1.0)
+		var v := lerpf(qv[j], qv[j + 1], w1)
+		var f := lerpf(qf[j], qf[j + 1], w1)
+		var d := lerpf(qd[j], qd[j + 1], w1)
 		if w > 1.0:                                           # past the plan's end: on at its last speed
-			v = p.pub_v[STEPS]
-			f = p.pub_f[STEPS] + (w - 1.0) * (p.pub_f[STEPS] - p.pub_f[STEPS - 1])
+			v = qv[STEPS]
+			f = qf[STEPS] + (w - 1.0) * (qf[STEPS] - qf[STEPS - 1])
 		var df := f - _fme
-		if ai.road.closed: df = wrapf(df, -cnt * 0.5, cnt * 0.5)
+		if closed: df = wrapf(df, -cnt * 0.5, cnt * 0.5)
 		var x := _x_of(df)
 		if k == 0:
 			x0 = _x_of(float(o.df)) - x; d0 = float(o.lat) - d
@@ -850,14 +884,13 @@ func _need(ai: AiDriver, active: bool, p0: float) -> void:
 
 ## What the driver does alone (line or lazy side), sampled; impossible when it runs into a wall.
 func _cand_solo(ai: AiDriver, walls: Array) -> Dictionary:
-	var d := PackedFloat32Array(); d.resize(g_n)
-	for k in g_n: d[k] = ai._ref_base(float(p_i0_new + k))
+	var d := ai.ref_base_nodes(p_i0_new, g_n)
 	var bad := false
 	for w: Dictionary in walls:
 		var b := _wall_bound(w, ai._ref_base(_f))
 		for k in range(_k_of(w.xa), _k_of(w.xb) + 1):
 			if (d[k] + g_rj[k] - b) * float(w.s) < -0.05: bad = true; break
-	for k in g_n: _vc[k] = g_prof[k]
+	_vc = g_prof.duplicate()
 	var c := {id = "solo", sides = {}, d = d, k = PackedFloat32Array(), i0 = p_i0_new, bad = bad, note = "wall" if bad else ""}
 	_roll(c)
 	return c
@@ -875,6 +908,7 @@ func _wall_bound(w: Dictionary, p0: float) -> float:
 ## A candidate: the base (hold where the line is not needed, the line from the need node on) pushed beside the walls and
 ## beside the cars of `cons` on their side, made drivable from (p0, m0), with its speed limit, driven ahead and scored.
 func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Array, p0: float, m0: float) -> Dictionary:
+	if not _bends_ok: _bends(ai)
 	var n := g_n
 	for k in n:
 		if k >= g_need:
@@ -977,15 +1011,23 @@ func _cand(ai: AiDriver, id: String, sides: Dictionary, cons: Array, walls: Arra
 	var kp := PackedFloat32Array(); kp.resize(n)
 	var r := ai.road
 	var raw := _tg                                             # reuse as scratch
+	raw[0] = NAN; raw[n - 1] = NAN
+	# (as AiDriver._set_line's raw curvature, point by point: each piece between two of them, direction and length, serves
+	# both its ends)
+	var pa := g_pos[0] + g_right[0] * d[0]; var pp := g_pos[1] + g_right[1] * d[1]
+	var dir := atan2(pp.x - pa.x, pp.y - pa.y); var ln := (pp - pa).length()
+	for k in range(1, n - 1):
+		var pb := g_pos[k + 1] + g_right[k + 1] * d[k + 1]
+		var dir1 := atan2(pb.x - pp.x, pb.y - pp.y); var ln1 := (pb - pp).length()
+		raw[k] = wrapf(dir1 - dir, -PI, PI) / maxf((ln + ln1) * 0.5, 0.1)
+		dir = dir1; ln = ln1; pp = pb
+	var off_k := -4                                            # the last node up to k + 3 where the path is off the line
+	for k in mini(3, n):
+		if absf(d[k] - g_line[k]) > 0.02: off_k = k
 	for k in n:
-		if k == 0 or k == n - 1: raw[k] = NAN; continue
-		raw[k] = _k3(g_pos[k - 1] + g_right[k - 1] * d[k - 1], g_pos[k] + g_right[k] * d[k], g_pos[k + 1] + g_right[k + 1] * d[k + 1])
-	for k in n:
-		var on_line := true
-		for j in range(maxi(k - 3, 0), mini(k + 4, n)):
-			if absf(d[j] - g_line[j]) > 0.02: on_line = false; break
+		if k + 3 < n and absf(d[k + 3] - g_line[k + 3]) > 0.02: off_k = k + 3
 		var nn := r.node(p_i0_new + k)
-		if on_line: kp[k] = ai.curv[nn]; continue
+		if off_k < k - 3: kp[k] = ai.curv[nn]; continue        # on the line from k - 3 to k + 3
 		var sum := 0.0; var cnt := 0.0
 		for j in range(maxi(k - AiDriver.CURV_SMOOTH, 1), mini(k + AiDriver.CURV_SMOOTH + 1, n - 1)):
 			sum += raw[j]; cnt += 1.0
@@ -1056,6 +1098,11 @@ func _roll(c: Dictionary) -> void:
 	var xs := PackedFloat32Array(); var ds := PackedFloat32Array(); var vs := PackedFloat32Array()   # the plan (_publish)
 	xs.resize(STEPS + 1); ds.resize(STEPS + 1); vs.resize(STEPS + 1)
 	xs[0] = x; vs[0] = v
+	# the cars' predictions and sizes out of their entries once (25 steps x cars)
+	var pxs: Array[PackedFloat32Array] = []; var pds: Array[PackedFloat32Array] = []; var pvs: Array[PackedFloat32Array] = []
+	var hls := PackedFloat64Array(); var hws := PackedFloat64Array()
+	for o: Dictionary in obs: pxs.append(o.px); pds.append(o.pd); pvs.append(o.pv); hls.append(o.hl); hws.append(o.hw)
+	var no := obs.size()
 	for st in range(1, STEPS + 1):
 		while k < g_n - 2 and g_cs[k + 1] <= x: k += 1
 		var u := clampf((x - g_cs[k]) / g_seg[k], 0.0, 1.0)
@@ -1064,34 +1111,32 @@ func _roll(c: Dictionary) -> void:
 		ds[st - 1] = dm
 		var vmax := lerpf(_vc[k], _vc[mini(k + 1, g_n - 1)], u)
 		var tie := 0.0; var tie_v := INF
-		for oi in obs.size():
-			var o: Dictionary = obs[oi]
-			var px: PackedFloat32Array = o.px
-			var pv: PackedFloat32Array = o.pv
-			var rel := px[st - 1] - x
-			var l: float = _hl + o.hl
+		for oi in no:
+			var rel := pxs[oi][st - 1] - x
+			var l := _hl + hls[oi]
 			if rel <= -l: continue                               # behind
-			var pd: PackedFloat32Array = o.pd
+			var hw := hws[oi]; var pdn := pds[oi][st - 1]; var pvn := pvs[oi][st - 1]    # its place across and speed now
 			if rel >= l:
 				beside[oi] = 0
 				# the corners that meet: the AI's front and the car's rear, both where the car's rear is (its rear beside
 				# the line as its middle is: it follows the line across the road)
-				var kq := _k_of(x + rel - float(o.hl))
-				var cl: float = absf(pd[st - 1] + g_line[kq] - g_line[_k_of(x + rel)] - d[kq] - g_rj[kq]) - _hw - o.hw
-				var fs := reach_speed(cl, pv[st - 1], rel - l, a, 0.0, vmax)
+				var kq := _k_of(x + rel - hls[oi])
+				var cl: float = absf(pdn + g_line[kq] - g_line[_k_of(x + rel)] - d[kq] - g_rj[kq]) - _hw - hw
+				if cl >= CLEAR_SIDE: continue                    # (reach_speed: no limit)
+				var fs := reach_speed(cl, pvn, rel - l, a, 0.0, vmax)
 				if fs < vmax:
 					vmax = fs
 					if way == "": way = "follow"
 			else:
-				var over: float = _hw + float(o.hw) - absf(pd[st - 1] - dm)
+				var over: float = _hw + hw - absf(pdn - dm)
 				if st > 1 and beside[oi] == 0 and over > 0.0:
 					# it came up behind that car and the path lies in it here: its nose does not get past the car's rear
 					# (a car is not driven through). It stays behind it, at that car's speed. Before, the step that put
 					# the nose a hand's width past the rear made the car "beside" and the path through it merely tied:
 					# with the bumpers 0.2 ... 0.5 m apart the same path was free at one decision and following at the
 					# next, 5 ... 9 m of score apart (owner's log, CY1 1443 ... 1461)
-					x = minf(x, px[st - 1] - l)
-					v = minf(v, pv[st - 1]); vmax = minf(vmax, follow_speed(pv[st - 1], 0.0, a))
+					x = minf(x, pxs[oi][st - 1] - l)
+					v = minf(v, pvn); vmax = minf(vmax, follow_speed(pvn, 0.0, a))
 					if way == "": way = "follow"
 					continue
 				beside[oi] = 1
@@ -1099,7 +1144,7 @@ func _roll(c: Dictionary) -> void:
 				# beside: hold. A path into the car costs what the contact costs: its friction ties the AI to that car's
 				# speed, the more the deeper the path lies in it; as long as the path stays there the AI does not get by
 				touch = maxf(touch, over)
-				tie = maxf(tie, minf(over / TIE_OVERLAP, 1.0)); tie_v = minf(tie_v, pv[st - 1])
+				tie = maxf(tie, minf(over / TIE_OVERLAP, 1.0)); tie_v = minf(tie_v, pvn)
 		v = minf(v + _accel(v) * STEP_T, vmax) if vmax >= v else maxf(maxf(vmax, v - g_brk * STEP_T), 0.0)
 		if tie > 0.0 and v > tie_v:
 			v = lerpf(v, tie_v, tie)
@@ -1214,19 +1259,23 @@ func _line_slope(ai: AiDriver, i: int) -> float:
 ## Curvature (1/m, + = left) at node i of the path at a constant lateral `t` (m right of the node line), computed like
 ## AiDriver._set_line does for the racing line (three points, averaged over +- CURV_SMOOTH nodes).
 func k_lat(ai: AiDriver, i: int, t: float) -> float:
-	var r := ai.road
+	var r := ai.road; var tab := ai.road_tab()
+	var c := r.node(i)
+	var ja := c - AiDriver.CURV_SMOOTH; var jb := c + AiDriver.CURV_SMOOTH
+	if not r.closed: ja = maxi(i - AiDriver.CURV_SMOOTH, 1); jb = mini(i + AiDriver.CURV_SMOOTH, r.count - 2)
+	if jb < ja: return 0.0
+	# the points in turn: each piece between two of them (direction, length) serves both nodes at its ends
 	var s := 0.0; var w := 0.0
-	for k in range(-AiDriver.CURV_SMOOTH, AiDriver.CURV_SMOOTH + 1):
-		var j := i + k
-		if not r.closed and (j < 1 or j >= r.count - 1): continue
-		var a := _lat_pt(r, j - 1, t); var p := _lat_pt(r, j, t); var b := _lat_pt(r, j + 1, t)
-		var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
-		s += da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1); w += 1.0
+	var q := AiDriver.TAB_PAD + ja
+	var p := tab.pos[q] + tab.right[q] * t
+	var a := tab.pos[q - 1] + tab.right[q - 1] * t
+	var dir := atan2(p.x - a.x, p.y - a.y); var ln := (p - a).length()      # (the direction from 64-bit differences: not of p - a)
+	for j in range(q + 1, AiDriver.TAB_PAD + jb + 2):
+		var b := tab.pos[j] + tab.right[j] * t
+		var dir1 := atan2(b.x - p.x, b.y - p.y); var ln1 := (b - p).length()
+		s += wrapf(dir1 - dir, -PI, PI) / maxf((ln + ln1) * 0.5, 0.1); w += 1.0
+		dir = dir1; ln = ln1; p = b
 	return s / w if w > 0.0 else 0.0
-
-static func _lat_pt(r: TrackRoad, j: int, t: float) -> Vector2:
-	var n := r.node(j); var h := r.heading[n]
-	return Vector2(r.pos[n].x, r.pos[n].z) + Vector2(-cos(h), sin(h)) * t
 
 ## Half width across and half length along the road of a car's crash box, turned by its heading against the road.
 static func _half(c: CarModel, road: TrackRoad) -> Vector2:
@@ -1253,14 +1302,20 @@ static func _f_ahead(ai: AiDriver, f: float, m: float) -> float:
 	var s: float = maxf(ai.slen[r.node(i)], 0.1)
 	if m <= (1.0 - u) * s: return f + m / s
 	m -= (1.0 - u) * s; i += 1
+	# the node by search instead of node by node: taking the nodes' lengths off m one after the other has no rounding error
+	# (they are 32-bit values, m only gets smaller), so off at once is the same number
+	var cum := ai._t_cum
+	var j := r.node(i)
+	if i >= 0 and cum.size() > j + 1:
+		var c0 := cum[j]
+		var last := cum.size() - 2 if r.closed else r.count - 1      # the search's end: two laps, the last node
+		var e := clampi(cum.bsearch(c0 + m) - 1, j, last)            # cum[e] < c0 + m <= cum[e + 1], but for c0 + m's rounding:
+		while e > j and cum[e] - c0 >= m: e -= 1
+		while e < last and cum[e + 1] - c0 < m: e += 1
+		i += e - j; m -= cum[e] - c0
 	while true:
 		if not r.closed and i >= r.count - 1: return float(i)
 		s = maxf(ai.slen[r.node(i)], 0.1)
 		if m <= s: return float(i) + m / s
 		m -= s; i += 1
 	return f
-
-## Curvature (1/m, + = left) through three points (as AiDriver._set_line's raw curvature).
-static func _k3(a: Vector2, p: Vector2, b: Vector2) -> float:
-	var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
-	return da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1)

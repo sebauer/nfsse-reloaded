@@ -36,6 +36,7 @@ var prop_pos := PackedVector3Array()     # Reloaded axes: node position + offset
 var prop_size := PackedVector2Array()    # bitmap width, height in metres (0 for models)
 var props_at := {}                       # node -> PackedInt32Array of prop indices, in list order
 var knocked := PackedByteArray()         # per prop: 0 = standing, else hit ([0xa5d8], 2 bytes per prop)
+var ai_tab: RefCounted = null             # AiDriver.RoadTab: what the AI needs of the nodes, computed once (AiDriver.road_tab)
 
 static func load_json(path: String) -> TrackRoad:
 	if not FileAccess.file_exists(path): return null
@@ -180,25 +181,42 @@ func sight_clear(sa: int, a: Vector3, sb: int, b: Vector3) -> bool:
 	@warning_ignore("integer_division")
 	if closed: dn = posmod(dn + count / 2, count) - count / 2
 	if dn < 0: return sight_clear(sb, b, sa, a)
+	if _sight_sin.size() != count: _sight_tab()
+	# (the components as 64-bit variables, the tables in locals: this loop runs some 1000 times per tick with a full field)
+	var ax := a.x; var ay := a.y; var az := a.z
 	var ab := b - a
-	for k in range(1, dn + 1):
-		var n := node(sa + k)
-		var p0 := pos[n]; var h := heading[n]
-		var sh := sin(h); var ch := cos(h)
-		var den := ab.x * sh + ab.z * ch                    # the line's advance along the road here
+	var bx := ab.x; var by := ab.y; var bz := ab.z
+	var ps := pos; var ss := _sight_sin; var cs := _sight_cos; var bl := barrier_l; var br := barrier_r
+	for i in range(sa + 1, sa + dn + 1):
+		var n := node(i) if i >= count or i < 0 else i
+		var p0 := ps[n]
+		var sh := ss[n]; var ch := cs[n]
+		var den := bx * sh + bz * ch                        # the line's advance along the road here
 		if den < 1e-3: continue
-		var t := ((p0.x - a.x) * sh + (p0.z - a.z) * ch) / den
+		var t := ((p0.x - ax) * sh + (p0.z - az) * ch) / den
 		if t <= 0.0 or t >= 1.0: continue
-		var lat := (a.x + ab.x * t - p0.x) * -ch + (a.z + ab.z * t - p0.z) * sh
-		if lat < -barrier_l[n]:
+		var lat := (ax + bx * t - p0.x) * -ch + (az + bz * t - p0.z) * sh
+		if lat < -bl[n]:
 			if fence_l[n] == 0: return false
-			lat = -barrier_l[n]
-		elif lat > barrier_r[n]:
+			lat = -bl[n]
+		elif lat > br[n]:
 			if fence_r[n] == 0: return false
-			lat = barrier_r[n]
-		var r := right[n]
-		if a.y + ab.y * t < p0.y + lat * r.y / maxf(sqrt(r.x * r.x + r.z * r.z), 0.1): return false
+			lat = br[n]
+		if ay + by * t < p0.y + lat * right[n].y / _sight_flat[n]: return false
 	return true
+
+# sight_clear's values per node, computed at its first call (the road data does not change after the load): sine and
+# cosine of the heading, the horizontal length of the right vector (at least 0.1)
+var _sight_sin := PackedFloat64Array()
+var _sight_cos := PackedFloat64Array()
+var _sight_flat := PackedFloat64Array()
+
+func _sight_tab() -> void:
+	_sight_sin.resize(count); _sight_cos.resize(count); _sight_flat.resize(count)
+	for n in count:
+		var h := heading[n]; var r := right[n]
+		_sight_sin[n] = sin(h); _sight_cos[n] = cos(h)
+		_sight_flat[n] = maxf(sqrt(r.x * r.x + r.z * r.z), 0.1)
 
 ## Heading difference between this node and the next, radians, wrapped.
 func heading_step(seg: int) -> float:
