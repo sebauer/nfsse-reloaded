@@ -561,13 +561,17 @@ func start_track(t: String, v: String) -> void:
 	sun_shadow_rot = sun.rotation_degrees
 
 ## The glb materials of `track`'s one-plane roadside bitmaps whose sun shadow comes from a copy turned to the sun (plants,
-## bodies with depth), as a set; every other bitmap casts it as it stands. data/lights/prop_shadows.json, hand-made.
+## bodies with depth), as a set; every other bitmap casts it as it stands (prop_shadow_depths). data/lights/prop_shadows.json, hand-made.
 static func turned_prop_shadows(track: String) -> Dictionary:
 	var out := {}
 	for m in prop_shadow_classes(track).get("turn", []): out[str(m)] = true
 	return out
 
-## The entry {"turn": [...], "fixed": [...]} of `track` in prop_shadows.json ({} if none; a string = that track's).
+## The other bitmaps of `track`: glb material -> depth in m of the body that casts its sun shadow (0 = the plane alone).
+static func prop_shadow_depths(track: String) -> Dictionary:
+	return prop_shadow_classes(track).get("fixed", {})
+
+## The entry {"turn": [...], "fixed": {material: depth}} of `track` in prop_shadows.json ({} if none; a string = that track's).
 static func prop_shadow_classes(track: String) -> Dictionary:
 	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.PROP_SHADOWS))
 	if not js is Dictionary: push_warning("cannot read " + GamePaths.PROP_SHADOWS); return {}

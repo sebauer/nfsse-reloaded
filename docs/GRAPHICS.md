@@ -128,11 +128,21 @@ the picture (`data/lights/prop_shadows.json`, made by hand, per track and glb ma
 - `turn`: plants and bodies with depth (trees, cacti, rocks, animals, balloons, barrels). The copy is turned about
   the plane's vertical centre line to face the sun.
 - `fixed`: flat and built things (signs, gantries, railings, street lamps, banners, buildings). The copy stays in the
-  plane, so the shadow keeps the direction of the gantry or bridge and starts at the foot of the mast. A plane
-  that stands edge-on to the sun casts only a thin line, or nothing visible: on CY1 (sun across the road) 162 of the
-  295 fixed props stand within 15 degrees of that, among them 110 of the 174 street lamps and 5 of the 7 gantries.
+  plane, so the shadow keeps the direction of the gantry or bridge and starts at the foot of the mast. A plane alone
+  would cast only a hairline when the sun shines along it (on CY1, 162 of the 295 fixed props stand within 15 degrees of
+  that), so the copy has a mesh of its own: the plane plus a body with the picture's outline, extruded to both sides
+  (`src/track/prop_shadow_body.gd`). The file gives its depth in m per material: 0.12 for small signs, 0.25 for lamps, 1 for
+  gantry trusses, the width of the post for lattice posts, more for houses and vehicles. Depth 0 (the plane alone) is
+  for light, sparks, water, single-colour pictures and animations whose outline changes (e.g. TR1's fan, TR2's flags,
+  TR4's Ferris wheels).
 
-A material missing from the file counts as fixed; `verify/prop_shadows.gd` finds missing and unused entries. Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
+The body is made at load from the opaque texels of the standard picture, as boxes that stay inside its outline (holes
+stay open); all props of one material and size share it. The triangles the fixed copies cast: 78,888 on CY1, at most
+95,426 (TR6). The T variant keeps the body of the standard picture; the outline differs visibly only on CY2 (chimneys,
+`foreground/11`). A lamp's shadow is clear near the car but still faint beyond about 43 m, where the shadow map's third
+range begins: its texel is 9 cm there (3 cm before it), and the soft filter spreads the 25 cm mast over several texels.
+
+A material missing from the file counts as fixed with depth 0; `verify/prop_shadows.gd` finds missing and unused entries. Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
 
 Tunnels (node modes 4, 7, 9, 12, 13): the scene light is not changed there. The sun's shadow of the tunnel roof
 darkens the road by itself, so a tunnel is darker than the game's unlit drawing (on purpose; the earlier tunnel light

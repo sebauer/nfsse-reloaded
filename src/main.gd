@@ -73,6 +73,8 @@ var beam_angle_fixed := NAN           # --beamangle=<deg>: the beam stands at th
 var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
 var prop_rest := {}          # such a node -> its standing global transform
 var prop_turned := {}        # glb material names of the track's one-plane props whose sun shadow is turned to the sun
+var prop_depth := {}         # the other ones: glb material name -> depth of its shadow body in m (PropShadowBody)
+var prop_bodies: PropShadowBody
 var prop_drawn := PackedByteArray()   # road.knocked as last drawn
 var prop_anim: Array[Dictionary] = []  # animated prop descriptions of the track (_collect_prop_anim)
 var animated_props := true    # game panel "Animated props" (--staticprops: off = the glb's first frame, as before)
@@ -1054,6 +1056,7 @@ func set_beam(on: bool) -> void:
 func _collect_props(model: Node3D) -> void:
 	prop_meshes.clear(); prop_rest.clear()
 	prop_turned = SceneLight.turned_prop_shadows(road.track_name)
+	prop_depth = SceneLight.prop_shadow_depths(road.track_name); prop_bodies = PropShadowBody.new()
 	prop_drawn = PackedByteArray(); prop_drawn.resize(road.knocked.size())
 	var re := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
 	var stack: Array[Node] = [model]
@@ -1082,12 +1085,17 @@ func _head_shadow_layer(nd: Node) -> void:
 ## lies knocked over); the plane itself casts none and its material receives none, else a crossing copy would shade
 ## half of it. For plants and bodies with depth (_sun_shadow_turns) the copy is turned about the plane's vertical
 ## centre line to face the sun; flat and built things (signs, gantries, railings, lamps, banners) keep it in the
-## plane itself, else their shadow leaves the posts or the bridge they belong to. Reloaded only.
+## plane itself, else their shadow leaves the posts or the bridge they belong to, with a mesh of its own: the plane plus
+## a body of the picture's outline (prop_depth, PropShadowBody), so it is not a hairline edge-on. Reloaded only.
 func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 	var x: Variant = mi.global_transform
 	if _sun_shadow_turns(mi): x = scene_light.sun_shadow_xform(mi, mi.global_transform)
 	if x == null: return
-	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
+	var mesh := mi.mesh; var m := mesh.surface_get_material(0)
+	var depth: float = prop_depth.get(m.resource_name, 0.0) if m != null else 0.0
+	var solid := prop_bodies.build(mi, depth) if depth > 0.0 else []
+	if not solid.is_empty(): mesh = solid[0]; x = solid[1]
+	var copy := MeshInstance3D.new(); copy.mesh = mesh; copy.name = "sun_shadow"
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	mi.add_child(copy); copy.global_transform = x
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

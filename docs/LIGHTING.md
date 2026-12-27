@@ -525,9 +525,11 @@ section 1.8). Details: GRAPHICS.md "Car materials",
 
 The sun (`DirectionalLight3D`) casts shadows of everything: track, roadside props (one-plane bitmaps through a
 shadow-only copy, `_add_sun_facing_shadow`) and the car. Sun knobs: table 2.1. The copy of a plant or a body with
-depth faces the sun; the copy of a flat or built prop (sign, gantry, railing, lamp, banner) stays in its plane. The
-classes are the `turn` / `fixed` lists per track in `data/lights/prop_shadows.json` (glb material names; to change one,
-move the name to the other list, then run `verify/prop_shadows.gd`).
+depth faces the sun; the copy of a flat or built prop (sign, gantry, railing, lamp, banner) stays in its plane and has
+a body of the picture's outline, so its shadow is not a hairline when the sun shines along the plane. Knobs:
+`data/lights/prop_shadows.json`, per track by glb material name: the `turn` list and `fixed` with the body's depth in m
+(0 = the plane alone). A larger depth makes the shadow of a prop that stands edge-on to the sun wider. After a change
+run `verify/prop_shadows.gd`.
 
 Pool lights cast the car's shadow only (`track_lights.gd` `car_shadows`, called from `_tunnel_light` after
 `car_lights`): every pool light has `shadow_caster_mask = CarMesh.CAR_LAYER` (the layer the car's body, wells and

@@ -27,6 +27,7 @@ var main: Node
 var f := 0
 var fails := 0
 var checks := 0
+var loaded := {}     # prop plane -> its shadow copy's global transform before the sun moved
 
 func _initialize() -> void:
 	_check_formulas()
@@ -211,7 +212,7 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 	for arr: Array in (main.get("prop_meshes") as Dictionary).values():
 		for nd: Node in arr:
 			var c := nd.get_node_or_null("sun_shadow") as MeshInstance3D
-			if c != null: copies.append(c)
+			if c != null: copies.append(c); loaded[nd] = c.global_transform
 	var ak: float = sl.ambient_k; var bk: float = sl.brightness_k; var sc0: float = sl.shadow_contrast
 	for p: Vector2 in [Vector2(10, 0), Vector2(30, 90), Vector2(60, 200), Vector2(85, 359), Vector2(2, 45)]:
 		es.value = p.x; hs.value = p.y                     # as the user drags them (value_changed)
@@ -250,7 +251,7 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 		if x != null and c.global_transform.is_equal_approx(x as Transform3D): back += 1
 	_expect(back == copies.size(), "%s reset: %d of %d prop shadow copies back" % [tname, back, copies.size()])
 
-## Where the sun shadow copy of prop plane `nd` belongs: turned to the sun, or (flat and built props) in the plane itself.
+## Where the sun shadow copy of prop plane `nd` belongs: turned to the sun, or (flat and built props) where it was at load.
 func _shadow_want(sl: SceneLight, nd: MeshInstance3D) -> Variant:
-	var rest: Transform3D = (main.get("prop_rest") as Dictionary)[nd]
-	return sl.sun_shadow_xform(nd, rest) if main.call("_sun_shadow_turns", nd) else rest
+	if not main.call("_sun_shadow_turns", nd): return loaded[nd]
+	return sl.sun_shadow_xform(nd, (main.get("prop_rest") as Dictionary)[nd])
