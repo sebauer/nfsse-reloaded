@@ -258,7 +258,7 @@ const DAY_SCENE := {
 		"horizon_haze": DAY_AL2_HORIZON_HAZE},
 	"AL3": {"sun_rot": Vector3(-38, 72, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.58)},
 	"CL1": {"sun_rot": Vector3(-38, -130, 0)},
-	"CL2": {"sun_rot": Vector3(-35, -85, 0), "lit": 0.95},     # the left slopes face the sun
+	"CL2": {"sun_rot": Vector3(-35, -85, 0)},
 	"CL3": {"sun_rot": Vector3(-35, -86, 0)},
 	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60),
 		"horizon_haze": {"dist": 800.0, "row": 60.0, "fade": 20.0}},
