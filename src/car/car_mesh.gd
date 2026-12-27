@@ -322,9 +322,11 @@ const MAT_PARAMS := {
 ## (1 - that reflectance): what the coat reflects does not reach the base coat.
 ## Panel "Coat reflection" (coat_sky_gain, --coatsky=<k>, 0 ... 3, default COAT_SKY_GAIN). 1 = physical (F0 0.04);
 ## above 1 art-directed (2026-12-16, after the model of Forza / GT: their paint reflects far more than a real coat
-## would on a low-poly body seen from the chase camera): the default 1.15 = F0 0.046 (the owner's "+15 %" of the way
-## from physical to d7b2906's 2, which was far too strong; with the coat limit), at 2 the face-on panels (bonnet, roof, boot) mirror twice
-## as much, grazing stays a mirror; at 3 (F0 0.12) the paint starts to look like plastic. Until
+## would on a low-poly body seen from the chase camera): at 2 the face-on panels (bonnet, roof, boot) mirror twice
+## as much, grazing stays a mirror. "Probe at maximum" (2026-12-27, the owner's decision): the default is 3 (F0 0.12),
+## with the painted sky terms (SKY_BOOST, HORIZON_GAIN) and the limit (COAT_KNEE) at 0: the painted sky knows no trees or
+## hills and made the car look like chrome; the probe shows the real scenery. Before: 1.15 = F0 0.046 (the owner's "+15 %"
+## of the way from physical to d7b2906's 2, which was far too strong together with the painted sky). Until
 ## 2026-12-16 the coat was damped to f0 0.007, f90 0.35 (gain 0.175 here) because a sunlit white surface and the LDR
 ## sky picture are both about 1.0. COAT_LAMP_GAIN keeps that old strength where the probe may mirror lamps (tunnel
 ## lamps, street lamps, neon: they must not get brighter in the paint): in a tunnel (by its amount, 1 - daylight) and
@@ -335,12 +337,13 @@ const MAT_PARAMS := {
 ## (the sea on the coast tracks): with the probe off the lower sides reflect it at grazing angles (the probe shows
 ## the real ground).
 const COAT_F0 := 0.04
-const COAT_SKY_GAIN := 1.15
+const COAT_SKY_GAIN := 3.0
 const COAT_LAMP_GAIN := 0.175
 const COAT_BOOST_FADE_POW := 8.0
 ## Sky in the coat (art-directed, Reloaded 2026-12-16; panel "Sky in coat", sky_boost, --skyboost=<k>, 0 ... 3, default
 ## SKY_BOOST): the probe is 256 px and the chase view mostly mirrors road and grass, so on top of Godot's reflection
-## the coat adds the sky once more as emission: the track's horizon picture mapped as the sky (main.gd
+## the coat can add the sky once more as emission (off by default since 2026-12-27, before 0.225: it knows no trees or
+## hills, so it shone through them and made the car look like chrome; COAT_SKY_GAIN "probe at maximum"): the track's horizon picture mapped as the sky (main.gd
 ## HORIZON_SHADER via sky_material; above it the zenith fill colour sky_top), on the test ground a gradient from
 ## sky_horizon to sky_top over SKY_GRADIENT (sin of the elevation). Only for reflection directions above the horizon:
 ## it fades in over SKY_EDGE (sin of the elevation from SKY_EDGE.x to .y), a crisp horizon line across doors and
@@ -352,7 +355,7 @@ const COAT_BOOST_FADE_POW := 8.0
 ## × coat × reflection strength × daylight (refl_k: gone in tunnels), 0 in "dark" scenes. It never shows lamps (it is
 ## a picture of the sky only), so it cannot carry lamp reflections. Not occluded: under a bridge it fades only by the
 ## tunnel amount.
-const SKY_BOOST := 0.225
+const SKY_BOOST := 0.0
 const SKY_GRADIENT := 0.5
 const SKY_EDGE := Vector2(-0.01, 0.04)
 const SKY_FRESNEL_POW := 3.0
@@ -375,13 +378,15 @@ const SKY_SATURATION := 0.4
 ## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
 ## zenith 0.2 linear against 0.06 ... 0.09, so the same knob gives the same perceived coat on both). Per sky source,
 ## not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones; a per-track
-## normalisation to the sky's own brightness would undo exactly that. Default 0.12 (the owner's classic tuning: at the
+## normalisation to the sky's own brightness would undo exactly that. Default 0 = off since 2026-12-27 ("probe at maximum",
+## COAT_SKY_GAIN: the estimate comes from the painted sky, which knows no trees or hills); it also limited the sky in glass
+## and lenses (MAT_LOOK), so that is unlimited too. Before: 0.12 (the owner's classic tuning: at the
 ## default coat the boot / roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36
 ## (37.5), CL1 seg 300 15 (16)); Reimagined 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
 ## HDRI 0.12 clamped the clouds out of bonnet and roof; 0.3 brings them back, 0.5 is about the same as off on CL1).
 ## 2026-12-18 (9aaece7 ... this fix) the default was 0.3 for both looks: the classic look's roof and boot mirrored
 ## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
-const COAT_KNEE := 0.12
+const COAT_KNEE := 0.0
 const COAT_KNEE_HDRI := 2.5
 ## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
 ## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
@@ -520,6 +525,8 @@ const METAL_SKY_GAIN := 0.85
 ## exists only where the reflection straddles the horizon (doors, sills, pillars, bumper sides); roof, boot lid and
 ## bonnet seen from the chase cam are grazing too, but mirror only sky there, so the term turned them into a mirror
 ## of the horizon picture's clouds (AL1 seg 20, 2026-12-18). Up-facing panels keep "Sky in coat"'s tuning.
+## Off by default since 2026-12-27 ("probe at maximum", COAT_SKY_GAIN), before 0.9: like "Sky in coat" it knows no trees or
+## hills and made the car look like chrome.
 ## Dark paint fix (2026-12-18): on near-black paints the term was the "mirror blob". Its ground part (GROUND_ALBEDO
 ## 0.12, a lit road grey) was a flat grey added on every side and rear face that looks down into the road,
 ## on top of the probe, which already mirrors the real road there, and the weight (1 - N·V) ^ 2 was broad enough to
@@ -527,7 +534,7 @@ const METAL_SKY_GAIN := 0.85
 ## shows the road) and the weight is sharper, closer to Schlick's ^ 5 (HORIZON_POW 4, HORIZON_GAIN 0.9: 0.37 at N·V
 ## 0.2, was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), so the band sits on the grazing edges and follows the shape. Bright
 ## paints hardly change (their diffuse hides the term).
-const HORIZON_GAIN := 0.9
+const HORIZON_GAIN := 0.0
 const HORIZON_POW := 4.0
 const HORIZON_UP := Vector2(0.3, 0.65)
 const GROUND_ALBEDO := 0.03
