@@ -552,6 +552,11 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   the flag is 0 only in the first race after the start and 1 after a race on any other track. The port took 0; now 1
   (`car_model.gd` `shoulder_surface`): gravel tyre slots 38 / 40 and cockpit shake in the snow, grip unchanged.
 - [ ] Loudness of a logic volume: played as linear amplitude **approx** (the game's mixer curve is not confirmed).
+- [ ] TR6, the bridge behind the mine: the sample repeats much too fast while driving over it, which sounds very odd (the
+  author, 2026-12-27). Likely cause, not checked yet: slot 33 is restarted on every tick (`sound_logic.gd`, "bridge";
+  `car_sound.gd` `_start(bridge, ..)`), ported that way from the EXE (`0x5356d`) and noted above as unconfirmed by ear. To
+  find out: what the original really sounds like there (whether its sound driver restarts a sample that is still
+  playing), then e.g. let the sample play out or tie the repeats to the speed.
 
 ## Views and graphics
 
@@ -1012,9 +1017,9 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   Same day, after the author's test (AL3 seg 612: bright road under dark painted walls did not fit): the long tunnels
   of AL1, AL3 and CL2 keep their painting (`"keep"` entries in the list, survive a rerun) and the ambient darkening is
   off (`TUNNEL_AMBIENT_MIN` 1.0); only the bridges and arches of CY1, CY2, TR1, TR5 are unpainted.
-- [ ] Painted sides: the game also paints sun and shade into the open road's walls and verges. Step 1 (CY1, CY2, CY3)
-  built 2026-12-27, to be checked by the author in the game: 14 dark pictures show their bright twin (hand-made list
-  `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). To drive: CY1 60, 492-512 (the
+- [x] Painted sides: the game also paints sun and shade into the open road's walls and verges. Step 1 (CY1, CY2, CY3)
+  built 2026-12-27, checked by the author the same day (good): 14 dark pictures show their bright twin (hand-made list
+  `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). Places: CY1 60, 492-512 (the
   underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
   Step 2 started 2026-12-27: AL2 / AL22 and AL3 (16 pictures: rock, meadow, tree walls, AL3's left canyon wall),
   checked by the author 2026-12-27 (good). Places: AL2 324, 816-871 (cliff on the right), 1600, 1916-2079 and 2080-2311 (rock
