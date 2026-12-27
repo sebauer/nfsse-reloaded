@@ -169,6 +169,8 @@ const SHADOW_BLUR := 1.5          # omni shadow_blur (default 1.0): a lamp is no
 
 static var enabled := true        # "Track lights" (--nolights)
 static var strength := 1.0        # "Light strength" (--lightstrength=<k>)
+static var scene_gain := 1.0       # SceneLight "lamps" / "lamp_reach" of the scene (TR4): × energy and range of the
+static var scene_reach := 1.0      # pool lights in the open. What they light gets it, their image in the car's paint does not (car_lights)
 static var distance := 1.0        # "Light distance" (--lightdistance=<k or m>): × FADE_NEAR / FADE_FAR and the window
 static var shadow_count := 8      # "Car shadows from lights" (--lightshadows=<n>, 0 ... SHADOW_MAX, 0 = off)
 static var shadow_min := SHADOW_MIN_SCORE   # "Light shadow threshold" (--lightshadowmin=<f>, 0 ... SHADOW_MIN_MAX)
@@ -317,7 +319,7 @@ func car_lights(p: Vector3) -> int:
 	for k in refl_n:
 		var i := int(near[k].y); var li := pool_lamp[i]
 		var cls: Dictionary = lamp_class[li]
-		var rad := float(cls.get("radiance", 0.0)) * pool[i].light_energy / float(cls.energy)
+		var rad := float(cls.get("radiance", 0.0)) * pool[i].light_energy / (float(cls.energy) * (maxf(scene_gain, 0.01) if cls.has("outside") else 1.0))
 		var c := anim_color(li).srgb_to_linear()   # light_color is sRGB, the shader works linear
 		refl_ps[k] = Vector4(lamp_raw[li].x, lamp_raw[li].y, lamp_raw[li].z, float(cls.get("size", 0.3)))
 		refl_cl[k] = Vector4(c.r * rad, c.g * rad, c.b * rad, float(cls.get("length", 0.0)))
@@ -447,8 +449,11 @@ func update(cam: Camera3D, seg: int, tunnel: float, dt: float) -> void:
 		if li >= 0 and pool_w[p] > 0.0:
 			var cls: Dictionary = lamp_class[li]
 			var fade := 1.0 - smoothstep(fade_near(), fade_far(), cp.distance_to(lamp_pos[li]))
-			var gain := strength * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
+			var open := cls.has("outside")                 # not the tunnels' own classes: their light is right as it is
+			var gain := strength * (scene_gain if open else 1.0) * lerpf(float(cls.get("outside", OUTSIDE_GAIN)), 1.0, inside)
 			e = float(cls.energy) * gain * lamp_gain[li] * pool_w[p] * fade * _flicker(cls, li) * anim_gain(li)
+			var reach := float(cls["range"]) * (scene_reach if open else 1.0)
+			if l.omni_range != reach: l.omni_range = reach
 			if lamp_anim[li] >= 0: l.light_color = anim_color(li)     # a frame table with colours: the frame's
 			var ve := float(cls.get("vol", 1.0)) * vol_gain           # scattering in the volumetric fog (SceneLight vol_fog)
 			ve *= 1.0 - smoothstep(vol_near, vol_far, cp.distance_to(lamp_pos[li]))   # the bell fades before the fog's end

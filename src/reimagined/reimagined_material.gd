@@ -121,6 +121,7 @@ struct Lay { vec3 c; vec3 n; float r; float ao; };
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+	if (PROJECTION_MATRIX[3][3] > 0.5) NORMAL = -NORMAL;   // orthogonal = SDFGI's voxel pass (sdfgi.gd): it takes the lit side of a voxel from here, and the glb's normals point inwards
 	world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -334,6 +335,7 @@ void fragment() {
 	vec3 nb = normalize(abs(det) * ng - orig_bump * near * (1.0 - ph) * grad);
 	vec3 n = normalize(nb + l.n * bend);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
 """
@@ -354,6 +356,7 @@ uniform float gamma = 1.0;           // ... and its contrast: > 1 deepens the bl
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
 // hero sky (a look variant's sky "zenith", "sun_cap", "sun_disk"; all neutral by default). Nothing of it reaches
 // below `zenith_el.x` degrees, so the sea's and the landscape's horizon taps (SKY_PARAMS) still match the sky there.
 uniform vec3 zenith = vec3(1.0);                 // x the blue (not the clouds) from zenith_el.x to .y degrees up
@@ -385,6 +388,7 @@ void sky() {
 	if (fog_amount > 0.0) {
 		c = mix(c, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
+	if (AT_CUBEMAP_PASS) c = mix(c, gi_tint.rgb * dot(c, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 	COLOR = c;
 }
 """
@@ -505,6 +509,7 @@ func begin_track(track: String, variant: String, post: PostFx) -> void:
 		if vs.has(look_name): look_now = vs[look_name]
 		else: look_name = ""
 	SceneLight.look_scene = {}
+	SceneLight.look_track = track if enabled and track != "" and not load_table(track).is_empty() else ""   # its own light, not DAY_SCENE
 	var sc := scene_fields(track, look_now)
 	if not sc.is_empty(): SceneLight.look_scene[track] = sc
 	if post != null: post.tone = look_now.get("tone", {})

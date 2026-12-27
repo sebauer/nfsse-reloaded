@@ -126,6 +126,7 @@ var crash_cam := CrashCamera.new()  # the game's camera mode logic around a cras
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
+var sdfgi: Sdfgi             # Reloaded: experimental dynamic global illumination, off by default (sdfgi.gd, --sdfgi)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
 var reimagined := ReimaginedMaterial.new()     # Reloaded: the optional Reimagined (reimagined_material.gd, --reimagined)
 var reimagined_props := ReimaginedProps.new()  # ... its 3D roadside props (reimagined_props.gd)
@@ -325,6 +326,7 @@ uniform float top_fade_rows = 0.0;
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
 
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
@@ -352,6 +354,7 @@ void sky() {
 		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
 		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
+	if (AT_CUBEMAP_PASS) COLOR = mix(COLOR, gi_tint.rgb * dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 }
 """
 
@@ -750,9 +753,13 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
+	scene_light.day_light_changed.connect(func() -> void:      # "New day light": what else follows the scene
+		post.apply(); sdfgi.load_track()
+		if cockpit != null: cockpit.reset_light())
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
+	sdfgi = Sdfgi.new(self); add_child(sdfgi)
 	track_mat.refl = post.road_refl                     # the road reflections follow "Road gloss" (track_material.gd)
 	track_lights = TrackLights.new(); track_lights.name = "track_lights"; add_child(track_lights)
 	car_lights = CarLights.new(); car_lights.name = "car_lights"; add_child(car_lights)    # not under `body` (hidden from the seat)
@@ -1022,6 +1029,7 @@ func _load_track(i: int) -> void:
 	track_lights.load_track(road, variant)
 	scene_light.apply()
 	post.apply()                      # the track's colour grade; the eye adaptation snaps to the new place
+	sdfgi.load_track()                # (off: nothing)
 	cam_heading = car.heading; cam_seg = car.segment; body_up = Vector3.UP
 	game_hud.reset()
 
@@ -1774,6 +1782,7 @@ func _build_ui() -> void:
 	post.add_aa_controls(g_quality)
 	_add_render_scale_control(g_quality)
 	post.add_ao_control(g_quality)
+	sdfgi.add_controls(g_quality)
 	_add_horizon_mirror_control(g_gfx_adv)
 	reimagined.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	reimagined_grass.add_control(g_nature, func() -> int: return cam_seg)
@@ -3033,11 +3042,13 @@ func _update_mirror() -> void:
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
 	if fill == null:
-		mirror_cam.environment = scene_light.mirror_open_env   # null (the world's) unless volumetric fog is on (SceneLight)
+		if scene_light.mirror_open_env == null: scene_light.mirror_open_env = sdfgi.mirror_env()   # (null while SDFGI is off)
+		mirror_cam.environment = scene_light.mirror_open_env   # null (the world's) unless volumetric fog (SceneLight) or SDFGI is on
 	else:
 		if scene_light.mirror_env == null:
 			scene_light.mirror_env = env.duplicate(); scene_light.mirror_env.volumetric_fog_enabled = false
 		var me := scene_light.mirror_env
+		me.sdfgi_enabled = false
 		me.background_mode = Environment.BG_COLOR; me.background_color = fill
 		me.ambient_light_energy = env.ambient_light_energy
 		mirror_cam.environment = me

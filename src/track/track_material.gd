@@ -53,6 +53,7 @@ varying vec3 world_n;
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+	if (PROJECTION_MATRIX[3][3] > 0.5) NORMAL = -NORMAL;   // orthogonal = SDFGI's voxel pass (sdfgi.gd): it takes the lit side of a voxel from here, and the glb's normals point inwards
 }
 void fragment() {
 	// v held inside the texture's first and last texel centre of the mip level in use (the u axis still repeats): every
@@ -71,6 +72,7 @@ void fragment() {
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
 	%s
+	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
 """

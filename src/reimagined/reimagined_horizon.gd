@@ -184,6 +184,7 @@ void fragment() {
 	col = mix(col, col_sand * mix(vec3(1.0), dg, 0.3), sand);
 	col *= 0.86 + 0.28 * n_c;
 	vec4 ae = aerial_mix(world_p, CAMERA_POSITION_WORLD, rim);
+	if (PROJECTION_MATRIX[3][3] > 0.5) ae = vec4(0.0);   // SDFGI's voxel pass (sdfgi.gd): the land's colour, no haze as light
 	ALBEDO = col * (1.0 - ae.a);
 	EMISSION = ae.rgb * ae.a;
 	ROUGHNESS = 1.0; SPECULAR = 0.0; METALLIC = 0.0;

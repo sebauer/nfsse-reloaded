@@ -14,6 +14,7 @@ class_name SceneLight
 extends Node
 
 signal sun_moved            ## the sun's rotation changed since the props' shadow copies were turned (sun_shadow_rot)
+signal day_light_changed    ## "New day light" was switched: glare, cockpit and SDFGI take the scene's values again
 signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat's glint) was set again
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
@@ -232,6 +233,46 @@ const LIGHT_PRESETS := {
 	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
 		"ambient_color": Color(0.93, 0.95, 1.0), "glare": 0.0},
 }
+## New day light (Reloaded, 2026-12-27, for the owner's review; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the
+## track's LIGHT_SCENE entry on its standard textures and the R variant (day_fields; merged by light_scene), never on a
+## T variant and never under Reimagined's own light (look_track). Off = "New day light" / --olddaylight: LIGHT_SCENE alone,
+## the light of before. TEMPORARY switch: once the owner has decided, the winner goes into LIGHT_SCENE (mind that the
+## T entries inherit from there) and this table, day_light and the checkbox go.
+## The day tracks take DAY_PRESET first (a warm sun, a cool and weaker ambient: shadows cooler and deeper), then their own
+## fields. "lit" (instead of "sun") = the luminance of a level sunlit white surface, sun and ambient together; the sun's
+## factor is worked out from it (day_fields), because the light colours are less luminous than white (linear 0.90 and
+## 0.79): the old white light has 1.01, TR5 0.86. sun_rot: the heading of the brightest part of the painted sky; most
+## pictures repeat every 90°, of the equal headings the one that has the sun beside the road most of the way, on CY2 and
+## CY3 behind the car (from the side the street walls shade the whole road). "ambient" 1.0 on AL2, AL3: their rock and
+## forest are painted dark and shade much of the road. "tunnel_ambient" is worked out too (day_fields). haze_color: the painted hills or low sky just above the picture's skyline.
+## "glare" 0: these skies paint no sun (TR5 does).
+const DAY_PRESET := {"sun_rot": Vector3(-38, 30, 0), "sun_color": Color(1.0, 0.95, 0.87), "ambient": 0.8,
+	"ambient_color": Color(0.82, 0.91, 1.0), "lit": 1.08, "glare": 0.0}
+const DAY_SCENE := {
+	"AL1": {"sun_rot": Vector3(-38, 72, 0), "haze": 0.0005, "haze_color": Color(0.32, 0.42, 0.58)},
+	"AL2": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
+	"AL22": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
+	"AL3": {"sun_rot": Vector3(-38, 72, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.58)},
+	"CL1": {"sun_rot": Vector3(-38, -130, 0)},
+	"CL2": {"sun_rot": Vector3(-35, -85, 0)},
+	"CL3": {"sun_rot": Vector3(-35, -86, 0)},
+	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60)},
+	"CY2": {"sun_rot": Vector3(-38, 170, 0)},
+	"CY3": {"sun_rot": Vector3(-38, 162, 0)},
+	"TR1": {"sun_rot": Vector3(-38, -135, 0), "lit": 1.0},
+	"TR2": {"sun_rot": Vector3(-38, 138, 0), "haze": 0.0005, "haze_color": Color(0.36, 0.47, 0.55)},
+	"TR5": {"sun_rot": Vector3(-22, 0, 0), "lit": 0.95, "glare": 1.0},     # its painted sun
+	"TR6": {"sun_rot": Vector3(-38, -130, 0), "lit": 1.0},
+	# the night track: no preset. A weak bluish moon and sky instead of the white day sun, the lamps carry the road
+	# ("lamps", "lamp_reach": × the energy / range of its pool lights, TrackLights.scene_gain, scene_reach)
+	"TR4": {"preset": false, "ambient": 0.55, "sun": 0.8, "sun_color": Color(0.70, 0.82, 1.0), "ambient_color": Color(0.75, 0.84, 1.0),
+		"haze_color": Color(0.08, 0.10, 0.16), "cockpit": 0.6, "lamps": 3.0, "lamp_reach": 1.5},
+}
+## The lake zone's mist over AL2's thin haze gives the painted horizon the amount it had (0.63: only the extra counts).
+const DAY_AL2_HORIZON_FOG := {"dist": 2475.0, "max": 0.85, "fall": 25.0}
+static var day_light := not "--olddaylight" in OS.get_cmdline_user_args()
+static var look_track := ""           # the track Reimagined has its own look for (ReimaginedMaterial.begin_track): no DAY_SCENE there
+static var _day := {}                  # day_fields' results
 const AMBIENT_K_MAX := 1.5
 ## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the tonemapper (it sees the picture ×
 ## the tonemap exposure; the Look "Modern" sets the threshold to GLOW_HDR_THRESHOLD × its exposure, PostFx.apply_look). Only pixels
@@ -669,7 +710,7 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	if sun != null: sun.light_volumetric_fog_energy = float(vf.sun_energy) * sunshaft_k
 	if sunshaft_label != null:
 		sunshaft_label.text = "Sun shafts × %.2f (sun in the mist %.2f)" % [sunshaft_k, float(vf.sun_energy) * sunshaft_k]
-	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false
+	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false; mirror_open_env.sdfgi_enabled = false
 	if mirror_env != null: mirror_env.volumetric_fog_enabled = false
 
 ## Weight 0 ... 1 of a fog zone {"from", "to", "fade", "fade_in", "fade_out"} at fractional segment s: 1 inside
@@ -719,10 +760,12 @@ func car_sun() -> void:
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
-## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's.
+## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
+## DAY_SCENE where it applies (day_on), not with `day` false.
 static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
-static func light_scene(track: String, v: String = "") -> Dictionary:
+static func light_scene(track: String, v: String = "", day := true) -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
+	if day and day_on(track, v): out.merge(day_fields(track), true)
 	if v == "" and look_scene.has(track): out.merge(look_scene[track], true)
 	if v != "" and LIGHT_SCENE.has(track + "/" + v):
 		var ve: Dictionary = LIGHT_SCENE[track + "/" + v]
@@ -730,10 +773,42 @@ static func light_scene(track: String, v: String = "") -> Dictionary:
 		out.merge(ve, true)
 	return out
 
+## Whether DAY_SCENE lies over the light of track `track`, variant `v`.
+static func day_on(track: String, v: String = "") -> bool:
+	return day_light and v != "T" and track != look_track and DAY_SCENE.has(track)
+
+## The LIGHT_SCENE fields DAY_SCENE lays over track `track`: DAY_PRESET (not with "preset" false) and the track's own,
+## with the sun's factor that gives a level sunlit surface the luminance "lit".
+static func day_fields(track: String) -> Dictionary:
+	if _day.has(track): return _day[track]
+	var own: Dictionary = DAY_SCENE[track]
+	var out: Dictionary = DAY_PRESET.duplicate() if bool(own.get("preset", true)) else {}
+	out.merge(own, true); out.erase("preset")
+	if out.has("lit"):
+		var amb := AMBIENT_ENERGY * float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance()
+		var full := sin(deg_to_rad(-(out.sun_rot as Vector3).x)) * (out.sun_color as Color).srgb_to_linear().get_luminance()
+		out["sun"] = (float(out.lit) - amb) / (full * SUN_ENERGY); out.erase("lit")
+	# deep in a tunnel the flat ambient stays what it was: many have no lamps, the sky's cooler light does not get there
+	var was := light_scene(track, "", false)
+	out["tunnel_ambient"] = float(was.get("tunnel_ambient", TUNNEL_AMBIENT_MIN)) * float(was.get("ambient", 1.0)) \
+			/ (float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance())
+	_day[track] = out
+	return out
+
+## The panel's "New day light": the scene again with or without DAY_SCENE; main.gd takes the rest from day_light_changed.
+func set_day_light(on: bool) -> void:
+	if on == day_light: return
+	day_light = on
+	apply()
+	day_light_changed.emit()
+
 ## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
 ## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
 static func scene_light(track: String, ak: float, v: String = "") -> Vector2:
-	var ls := light_scene(track, v)
+	return entry_light(light_scene(track, v), ak)
+
+## The same of a LIGHT_SCENE entry `ls`.
+static func entry_light(ls: Dictionary, ak: float) -> Vector2:
 	return Vector2(AMBIENT_ENERGY * float(ls.get("ambient", 1.0)) * ak, SUN_ENERGY * float(ls.get("sun", 1.0)))
 
 ## Brightness factor of track `track`: LIGHT_SCENE "brightness" (1.0 if not listed) × bk ("Brightness" slider).
@@ -804,6 +879,7 @@ func apply() -> void:
 	dark = bool(ls.get("dark", false))
 	tunnel_amb_min = float(ls.get("tunnel_ambient", TUNNEL_AMBIENT_MIN))
 	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
+	TrackLights.scene_gain = float(ls.get("lamps", 1.0)); TrackLights.scene_reach = float(ls.get("lamp_reach", 1.0))
 	CarLights.scene_roof = float(ls.get("head_roof", -1.0))   # "Beams under a roof" of this scene (< 0: the slider's)
 	apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot:      # only after a sun slider moved: main.gd turns the prop shadows
@@ -1003,6 +1079,10 @@ func add_sun_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
 		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
 	reset_sun()
+	var day := CheckBox.new(); day.text = "New day light"; day.focus_mode = Control.FOCUS_NONE
+	day.button_pressed = day_light
+	day.tooltip_text = "Temporary, to compare: the new light of the day tracks and TR4; off = the light of before. --olddaylight"
+	day.toggled.connect(set_day_light); box.add_child(day)
 	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
