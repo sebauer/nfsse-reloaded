@@ -178,15 +178,14 @@ const LAMP_REFLECT := 0.8
 ## It gave the glass (roughness 0.1) and the paint's base (roughness 0, the coat's F0) a sun highlight of GGX peak ×
 ## the light's full energy: with the low-sun floor's boost (TR3 at 12° sun 2.95, CL3 T 7.1) a huge blown blot on the
 ## rear window. Instead SUN_SPEC_GLSL adds the sun's specular of the base layer (the class's F0 and roughness, GGX with
-## alpha at least SUN_SPEC_MIN_ALPHA, Smith-Schlick, Schlick Fresnel, × N·L) as emission, with the same treatment as the
+## alpha at least SUN_SPEC_MIN_ALPHA, Smith-Schlick, Schlick Fresnel, × N·L), with the same treatment as the
 ## coat glint: the sun's brightness capped at COAT_SUN_ENERGY_MAX and the peak through COAT_SUN_KNEE, × "Sun glint",
 ## × reflection strength × daylight. The paint's smooth layer gets it only with a "Paint roughness" above the floor
 ## (the coat's F0 at that roughness, next to the coat glint): at the default 0 the glint's core is the sun's image
 ## in the coat (until the merge with the paint rework, 2026-12-18, the floor's lobe was drawn there too: next to the
 ## core + halo glint it was a second, wider image of the same sun, the bonnet's highlight a quarter brighter than
-## in the paint review). Like the glint:
-## not shadowed (emission), and the other lights (opponents' headlights) no longer give the car a Godot highlight (the
-## track lamps have their own term, LIGHT_GLSL).
+## in the paint review). Like the glint shadowed in light() (CAR_LIGHT_GLSL, sun_hl). The other lights (opponents'
+## headlights) no longer give the car a Godot highlight (the track lamps have their own term, LIGHT_GLSL).
 const SUN_SPEC_MIN_ALPHA := 0.0036
 const SUN_SPEC_GLSL := """
 uniform vec3 sun_dir = vec3(0.321, 0.766, 0.557);   // towards the sun (world; SceneLight.SUN_ROTATION_DEG)
@@ -204,7 +203,7 @@ float sun_knee_at(float g, float x, float y) {
 float sun_knee(float g) { return sun_knee_at(g, sun_spec.y, sun_spec.z); }
 // the sun's colour, normalised to its brightest channel
 vec3 sun_hue() { return sun_col / max(max(max(sun_col.r, sun_col.g), sun_col.b), 1e-4); }
-// the sun's specular of one lobe (f0, roughness) as emission (world-space normal / view), knee'd, × "Sun glint"
+// the sun's specular of one lobe (f0, roughness) as radiance (world-space normal / view), knee'd, × "Sun glint"
 vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
 	vec3 n = normalize((inv_view * vec4(nrm, 0.0)).xyz);
 	vec3 v = normalize((inv_view * vec4(view, 0.0)).xyz);
@@ -239,10 +238,21 @@ vec3 sun_specular(vec3 nrm, vec3 view, mat4 inv_view, vec3 f0, float rough) {
 ## HEAD_WHITE on what the lamp adds to the pixel (albedo × light, brightest channel). Without it a car's back facing
 ## the beam head-on got about 1 / HEAD_K = 10 × the grazing road beside it and blew out white. The lamp reflections in
 ## the paint (LIGHT_GLSL, the probe) are emission / environment, not light(): untouched.
+## The sun's highlights in the sun's shadow (2026-12-27): fragment() works out all of them (the coat's glint core and
+## halo, the flakes' sheen and sparkle, sun_specular on glass, chrome, trim, lenses, rims and rubber) as finished
+## radiance, caps and knees included, and hands the sum on in sun_hl; light() adds it to SPECULAR_LIGHT × ATTENUATION,
+## which for the sun is its shadow alone (the factor the diffuse has: soft edge, fade at the shadow distance, 1 without
+## shadows). Until then they were EMISSION, which knows no shadow, and stayed under trees and behind hills. In the sun
+## the picture is the same: Godot adds SPECULAR_LIGHT to the pixel as it adds EMISSION, not × ALBEDO, metallic or the
+## light's energy. SSAO would dim it by its direct-light share, but in a shader that writes AO that share counts only
+## with Environment.ssao_ao_channel_affect, which is 0 here.
 const CAR_LIGHT_GLSL := """
 uniform vec4 head_car = vec4(0.9, 0.1, 10.0, 0.6);   // HEAD_MARK (2 × HEAD_SPECULAR), HEAD_K, "Headlights on cars", HEAD_WHITE
 uniform vec2 head_onset = vec2(-0.035, 0.005);      // CarLights.HEAD_ONSET
+varying vec3 sun_hl;                                // the sun's highlights of this pixel (from fragment()), radiance
 void light() {
+	// no colour, energy, albedo or metallic in it: in the sun exactly what fragment() worked out
+	if (LIGHT_IS_DIRECTIONAL) SPECULAR_LIGHT += sun_hl * ATTENUATION;
 #ifdef METAL_BASE
 	// the metallic base coat (METAL_*): the sun also as the flakes' lobe, shadowed like its diffuse; every other lamp
 	// gives the diffuse the paint has without the layer (ALBEDO is only METAL_DIFFUSE of it)
@@ -382,7 +392,7 @@ const COAT_KNEE_HDRI := 2.5
 ## horizon (haze_auto_color). Below the horizon the knee's estimate is the HDRI's horizon × SKY_GROUND_EST (the probe
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
-## Sun glint on the coat (emission, Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
+## Sun glint on the coat (Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc;
 ## wider and dimmer with "Paint roughness") plus a faint wide halo (COAT_SUN_HALO: width in radians, peak relative to
 ## the core):
@@ -403,8 +413,8 @@ const SKY_GROUND_EST := 0.4
 ## the other sun highlights, SUN_SPEC_GLSL) but that knee × the lobes' area ratio (0.06 / 0.022)² ≈ 7.4: the same
 ## light into the bloom at the limit, and the day sun's core (0.8: 5 head-on, 6 ... 8 on a roof in the chase view) is
 ## below the knee, as tuned in the paint review; at most 30 (CL3 T's sun at grazing angles: 60 without it). The core
-## is above the bloom threshold (1.3 × look exposure), a small halo of bloom stays. Not shadowed (an emission term
-## knows no shadow map): under a tree or a bridge the glint stays; in tunnels it fades with the daylight. Before
+## is above the bloom threshold (1.3 × look exposure), a small halo of bloom stays. In the sun's shadow (trees, hills,
+## the car itself) it goes, by the shadow as drawn (CAR_LIGHT_GLSL, sun_hl); in tunnels it fades with the daylight. Before
 ## part E: radiance 100, no cap, no knee (peak 4 head-on, 100 grazing × sun); before 2026-12-16: peak 3 × (1 ... 2
 ## to grazing), 0.06 rad.
 const COAT_SUN_RADIANCE := 160.0
@@ -1011,6 +1021,7 @@ void fragment() {
 	float wp = dot(cw, vec4(equal(ids, ivec4(0))));     // the paint's weight
 	float mk = wp * metal_base * boost_w;               // the metallic base coat's weight (METAL_*)
 	metal_l = vec4(0.0);
+	sun_hl = vec3(0.0);                                 // the sun's highlights, shadowed in light() (CAR_LIGHT_GLSL)
 	// roughness not blended but the largest weight's: a mix of smooth paint and rough trim passes through the middle
 	// roughnesses, whose broad sun highlight drew a bright line along every border near the glint
 	a.x = cls_a[id].x; e.x = cls_e[id].x;
@@ -1069,7 +1080,7 @@ void fragment() {
 			// the sun's specular of this smooth layer (Godot's own is off: specular_disabled; SUN_SPEC_GLSL), only
 			// with a "Paint roughness" above the highlights' floor: at the floor (the default 0) the sun's image
 			// in the coat is the glint below (core + halo), and the floor's GGX lobe would be a second, wider one
-			if (refl_k > 0.0 && ROUGHNESS * ROUGHNESS > sun_min_a) EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(f0c * ks), ROUGHNESS);
+			if (refl_k > 0.0 && ROUGHNESS * ROUGHNESS > sun_min_a) sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, vec3(f0c * ks), ROUGHNESS);
 			// sun glint (COAT_SUN_RADIANCE): the sun's image in the same coat, Schlick F0 0.04 at v·h; fades out
 			// in tunnels (refl_k)
 			float coat = a.w * refl_k;
@@ -1101,7 +1112,7 @@ void fragment() {
 				float sf = smoothstep(0.0, 0.15, nl);
 				// the sun disc's brightness (not the low-sun floor's energy boost), then the knee (COAT_SUN_GLINT_KNEE)
 				float g = sun_knee_at(sun_glint.x * fs * lobe * sf * sun_bright(), sun_glint_lim.y, sun_glint_lim.z);
-				EMISSION += coat * sun_spec.w * g * sun_hue();
+				sun_hl += coat * sun_spec.w * g * sun_hue();
 				if (flake.x > 0.0) {
 					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: a wide sun lobe in
 					// the paint's colour; up close, where a flake cell covers more than about a pixel, single
@@ -1119,7 +1130,7 @@ void fragment() {
 					vec3 hue = c.rgb / max(max(c.r, max(c.g, c.b)), 1e-3);
 					// (the metallic base coat has its own lobe for the sheen)
 					vec3 fc = mix(wide * c.rgb * (1.0 - mk), spark * mix(hue, vec3(1.0), 0.3) * flake_spark, near);
-					EMISSION += coat * flake.x * flake.y * fc * sf * (1.0 - fr) * sun_col;
+					sun_hl += coat * flake.x * flake.y * fc * sf * (1.0 - fr) * sun_col;
 				}
 			}
 		}
@@ -1163,7 +1174,7 @@ void fragment() {
 			// the values Godot's path has (the art-directed ones by boost_w: glass, lamp lenses)
 			float sps = mix(a.y, e.y, boost_w);
 			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, a.z);
-			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
+			sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
 		}
 		if (tunnel > 0.0) {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
@@ -1216,6 +1227,7 @@ void fragment() {
 	float rim = 0.0;
 	float rim0 = 0.0;                            // the rim's metal before the art-directed look (lamp and tunnel terms)
 	vec3 base;                                   // the albedo before the art-directed look (lamp and tunnel terms)
+	sun_hl = vec3(0.0);                          // the sun's highlight, shadowed in light() (CAR_LIGHT_GLSL)
 	if (COLOR.r > 0.75) {
 		float g = smoothstep(0.35, 0.5, abs(fract(UV.x * grooves) - 0.5)) * step(0.12, UV.y) * step(UV.y, 0.88);
 		base = rubber * mix(1.0 - 0.35 * g, 0.88, blur);
@@ -1273,7 +1285,7 @@ void fragment() {
 			// path has (the art-directed rim metal and rubber sheen by boost_w)
 			float sps = mix(sp, mix(rubber_look.y, 0.5, rim), boost_w);
 			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, mix(0.5 * rim0, wheel_look.w * rim, boost_w));
-			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
+			sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
 		}
 		if (rim > 0.0 && metal_base * boost_w > 0.0 && metal_dome < 1.0)
 			sky_swap_metal(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, SPECULAR, metal_base * boost_w * (1.0 - metal_dome), ALBEDO, METALLIC, EMISSION);
