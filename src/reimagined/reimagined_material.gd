@@ -907,12 +907,12 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(_look_opt)
 	_fill_look_options({}, "", false)
 
-## The panel's "Look variant" list for the current track: its variants, the table's default marked.
 ## Off without a reload (the Rebuilt look has just been switched on, rebuilt_world.gd).
 func switch_off() -> void:
 	enabled = false
 	if _check != null: _check.set_pressed_no_signal(false)
 
+## The panel's "Look variant" list for the current track: its variants, the table's default marked.
 func _fill_look_options(vs: Dictionary, def: String, usable: bool) -> void:
 	if _look_opt == null: return
 	_look_opt.clear()
