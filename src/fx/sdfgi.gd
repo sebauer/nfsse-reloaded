@@ -41,7 +41,7 @@ const COOL_FULL := 0.5
 ## painted in (1 ... 2 %: a voxel stores 5 bits per channel, most of it became exactly 0 and bounced nothing).
 const TUNNEL_DEFAULT := 0.5
 const WALL_ALBEDO := 0.3
-## Outdoors, not in the evening variants T (_apply_rest). SHADE_DEFAULT: the light the terrain gives back to a ray that
+## Outdoors (_apply_rest). SHADE_DEFAULT: the light the terrain gives back to a ray that
 ## meets it instead of the sky, as a share of the flat ambient. The tracks' rock is painted so dark that nearly nothing
 ## came back: AL3's canyon road, which sees a quarter of the sky, was left with a quarter of the light, its rock black.
 ## LOW_MAX: the most light from below the horizon, × the sky's from above. Below the picture the sky shader repeats its
@@ -161,17 +161,13 @@ func _apply_tint() -> void:
 	tint_now = tint_k * smoothstep(0.0, COOL_FULL, cool)
 	var t := Color(s.x * pow(a.x / s.x, tint_now), s.y * pow(a.y / s.y, tint_now), s.z * pow(a.z / s.z, tint_now))
 	var l := t.get_luminance()
-	_set_tint(Color(t.r / l, t.g / l, t.b / l), smoothstep(0.0, 0.25, tint_now), 1.0e6 if _evening() else LOW_MAX * sky_lum)
+	_set_tint(Color(t.r / l, t.g / l, t.b / l), smoothstep(0.0, 0.25, tint_now), LOW_MAX * sky_lum)
 	_tint_text()
 
 func _set_tint(c: Color, amount: float, low := 1.0e6) -> void:
 	var sky := (main.env as Environment).sky
 	var m := sky.sky_material as ShaderMaterial if sky != null else null
 	if m != null: m.set_shader_parameter("gi_tint", Vector4(c.r, c.g, c.b, amount)); m.set_shader_parameter("gi_low", low)
-
-## The evening (and weather) textures keep SDFGI's light as their skies give it.
-func _evening() -> bool:
-	return main.variant == "T"
 
 ## The energy that puts open ground at the flat ambient's level, x the slider. SDFGI's result as a whole is scaled by
 ## it, so the sun's share is divided by it again: the bounced sunlight keeps its true relation to the sun. The tunnel
@@ -276,7 +272,7 @@ func _apply_rest() -> void:
 	var c := (main.env as Environment).ambient_light_color.srgb_to_linear() * (sl.ambient_track / _level)
 	var f := Vector3(c.r, c.g, c.b)
 	for m: Material in _terrain:
-		if m is ShaderMaterial: (m as ShaderMaterial).set_shader_parameter("gi_rest", Vector3.ZERO if _evening() else f * shade_k)
+		if m is ShaderMaterial: (m as ShaderMaterial).set_shader_parameter("gi_rest", f * shade_k)
 	for m: ShaderMaterial in _copy_mats.values(): m.set_shader_parameter("gi_rest", f * (tunnel_k * sl.tunnel_amb_min))
 	_tint_text()
 
@@ -308,7 +304,7 @@ func add_controls(box: VBoxContainer) -> void:
 	tunnel_label = PostFx._gold_label("Light left in tunnels with SDFGI, as a share of the flat ambient; the lamps' bounced light comes on top. --sdfgitunnel=<x>")
 	PostFx._slider_row(box, tunnel_label, 1.0, tunnel_k, func(v: float) -> void:
 		tunnel_k = v; _tint_text(); _renew())
-	shade_label = PostFx._gold_label("Light the terrain gives back where it hides the sky (canyons, cuttings), as a share of the flat ambient;\nnot in the evening variants. 0 = only the sky's and the sun's. --sdfgishade=<x>")
+	shade_label = PostFx._gold_label("Light the terrain gives back where it hides the sky (canyons, cuttings), as a share of the flat ambient.\n0 = only the sky's and the sun's. --sdfgishade=<x>")
 	PostFx._slider_row(box, shade_label, SHADE_MAX, shade_k, func(v: float) -> void:
 		shade_k = v; _tint_text(); _renew())
 	_label(); _tint_text()

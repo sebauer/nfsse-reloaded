@@ -1729,8 +1729,8 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
   the sky's mean, and the terrain is an open shell: it shone in under the walls' feet as a glowing band in the dark
   canyon. The radiance map (not the visible sky) now holds at most `LOW_MAX` × the sky's light from above there. Of the standard
   pictures only AL3's is far over it (TR5 1.4, TR3 1.1).
-- **Not in the T variants** (`_evening`): both would change them (AL3 T's canyon twice as bright). It has the same
-  glowing wall feet and a nearly black car; open, the owner's decision.
+- **The T variants too** (the owner's decision, 2026-12-27): AL3 T's canyon had the same glowing wall feet, a blood-red
+  road and a nearly black car. The sunsets keep their warm light (CL3 T, TR1 T in the table).
 
   | Linear luminance (Modern), before -> after | Whole picture | Road beside the car |
   |---|---|---|
@@ -1740,7 +1740,9 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
   | AL2 1600 (rock shade) | 0.037 -> 0.041 | 0.012 -> 0.020 (flat ambient 0.018) |
   | CY2 330 (street walls) | 0.183 -> 0.188 | 0.022 -> 0.026 |
   | AL1 200, AL3 1335 (open) | 0.107 -> 0.108, 0.211 -> 0.211 | 0.113 -> 0.115, 0.196 -> 0.203 |
-  | AL1 1602 (tunnel), CL3 T 143 | unchanged | unchanged |
+  | AL1 1602 (tunnel) | unchanged | unchanged |
+  | AL3 T 584 (canyon) | 0.040 -> 0.052 | 0.013 -> 0.054 |
+  | CL3 T 143, TR1 T 79 (open) | 0.116 -> 0.120, 0.151 -> 0.152 | 0.017 -> 0.018, 0.142 -> 0.145 |
 
   Ruled out: a brighter painted zenith (AL3's is only 13 % under the sky's mean, AL2's 23 %); raising the walls' colour alone (-61 %
   instead of -64 %); only steep faces giving light back (the rock stays darker). The limit now is the painted rock.
@@ -2014,7 +2016,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
 | "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
 | "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |
-| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`, `_evening`; `gi_rest` in TRACK_SHADER and ReimaginedMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the T variants, nor in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL2 1600; no change: AL1 200, AL3 1335, CL3 T 143 |
+| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`; `gi_rest` in TRACK_SHADER and ReimaginedMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL3 T 584, AL2 1600; hardly any change: AL1 200, AL3 1335, CL3 T 143, TR1 T 79 |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
 | Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
 | Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
