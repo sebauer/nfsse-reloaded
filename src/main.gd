@@ -2159,13 +2159,15 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
-## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>) and "Lamp reflections" 0 ... 1
+## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>), "Metallic base" 0 ... 1
+## (--metalbase=<k>; GLB cars, with "Metallic base on all cars" / --metalbaseall every car) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
 	CarMesh.scenery = not "--noscenery" in args
 	CarMesh.matview = "--matview" in args
+	CarMesh.metal_base_all = "--metalbaseall" in args
 	for a in args:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
@@ -2177,6 +2179,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
 		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
 		if a.begins_with("--carfill="): CarMesh.car_fill = clampf(float(a.substr(10)), 0.0, 2.0)
+		if a.begins_with("--metalbase="): CarMesh.metal_base = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a.begins_with("--horizon="): CarMesh.horizon_gain = clampf(float(a.substr(10)), 0.0, 2.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
@@ -2220,6 +2223,12 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
+	_look_slider(box, "Metallic base", CarMesh.metal_base,
+			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles, a less blue sky in the coat\n(%.2f = default, 0 = off). Only cars drawn from a GLB, or all with the switch below. Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
+			func(v: float) -> void: CarMesh.metal_base = v; refresh.call())
+	var mba := CheckBox.new(); mba.text = "Metallic base on all cars"; mba.button_pressed = CarMesh.metal_base_all
+	mba.focus_mode = Control.FOCUS_NONE; box.add_child(mba)
+	mba.toggled.connect(func(on: bool) -> void: CarMesh.metal_base_all = on; refresh.call())
 	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
 			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
 			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
