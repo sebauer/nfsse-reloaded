@@ -16,6 +16,8 @@ var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholde
 var cam: Camera3D
 var hud: Label
 var debug_overlay: DebugOverlay   # top left (F3): `hud` is its text, its log_label the drive log's line
+const HUD_TEXT_S := 0.1       # s (real time) between two debug texts: a new one is laid out again (0.5 ms)
+var hud_text_wait := 0.0       # ... until the next one; 0 = in this frame
 var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --nodebugmap hides it at startup)
 var status: Label
 var sliders := {}            # param -> HSlider
@@ -494,6 +496,7 @@ func _ready() -> void:
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	if loads: await _load_end()
+	else: _warm_up()                     # the test ground: nothing loads
 
 # --- loads in steps (loading.gd) ---
 
@@ -501,6 +504,8 @@ func _ready() -> void:
 const LOAD_TRACK := 1.0
 const LOAD_CAR := 0.3
 const LOAD_MODEL := 0.2
+const LOAD_WARM := 0.2
+const WARM_FRAMES := 2             # drawn frames of _warm_up (a particle system is processed one frame after its first draw)
 
 ## Runs `job` (a function of main.gd / race_setup.gd that loads through track_load, set_field, set_opponent, ...) as
 ## one load: in a window in steps with the loading overlay (load_stepped; the scene tree paused meanwhile: no physics
@@ -524,6 +529,7 @@ func _load_begin() -> bool:
 ## time) and the tree runs again. --shotload: quits once the overlay has been saved.
 func _load_end() -> void:
 	if loading.stepping:
+		await _warm_up()
 		await get_tree().process_frame
 		get_tree().paused = false
 	load_ms = loading.end()
@@ -533,6 +539,27 @@ func _load_end() -> void:
 	if AiCache.hits + AiCache.writes + AiCache.bad > 0:
 		print("AI cache: %d entries read, %d written, %d ignored (so far; %s)" % [AiCache.hits, AiCache.writes, AiCache.bad, AiCache.root])
 	if loading.shot_taken: get_tree().quit()
+
+## What the race would set up at its first use, prepared at the end of a load (after a car change too): the HUD's glyphs, the
+## particle effects, the first skid mark, every car's lights (docs/SETUP.md "Loading"). The last three are drawn for
+## WARM_FRAMES frames by the main view and the mirror (the pipelines depend on the viewport's settings) without anything to
+## see, so it works with or without the overlay and with the tree paused or not. Nothing headless.
+func _warm_up() -> void:
+	if DisplayServer.get_name() == "headless": return
+	await loading.step("Effects…", LOAD_WARM, false)
+	game_hud.warm_up()
+	_warm_effects(true)
+	for i in WARM_FRAMES: await get_tree().process_frame
+	_warm_effects(false)
+
+func _warm_effects(on: bool) -> void:
+	fx.warm_up(on); skids.warm_up(on)
+	car_lights.warm_up(on, cam.global_transform)
+	for o: Opponent in opponents:
+		if o.lights != null: o.lights.warm_up(on, cam.global_transform)
+	if cockpit.loaded():                 # the mirror: its size and environment; seen or not, _update_camera sets it again
+		_update_mirror(); mirror_cam.transform = cam.transform
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 ## A car's PBS JSON from gamedata/cars/ ({} if there is none).
 func car_pbs(id: String) -> Dictionary:
@@ -560,7 +587,7 @@ func load_plan(track: bool, car_: bool, ids: Array, strength: float, rubber: boo
 			wt += (0.01 if AiDriver.calibrated(pbs) else float(AiDriver.WARM_COST[0])) + float(AiDriver.WARM_COST[1])
 			if rubber: wt += float(AiDriver.WARM_COST[2]) + float(AiDriver.WARM_COST[3])
 	if ai and rubber and not AiDriver.calibrated(car.pbs): wt += float(AiDriver.WARM_COST[0])
-	loading.plan(wt)
+	loading.plan(wt + (LOAD_WARM if DisplayServer.get_name() != "headless" else 0.0))
 
 ## Stepped load: the AI parts of opponent car `id` (k of n) for `strength` / `rubber` on the current road built
 ## ahead (_warm_pbs). Nothing when not stepping: the sync path builds them in Opponent.set_road.
@@ -952,7 +979,7 @@ func _load_track(i: int) -> void:
 	track_overlaps.load_track(null, null, "")
 	road_lines = null
 	road = null
-	if car_lights != null: car_lights.auto_reset()
+	if car_lights != null: car_lights.auto_reset(); car_lights.prop_cache.clear()
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
 	lighthouse = null                 # freed with track_root
 	if i > 0:
@@ -1066,7 +1093,10 @@ func _collect_props(model: Node3D) -> void:
 		if not prop_meshes.has(i): prop_meshes[i] = []
 		(prop_meshes[i] as Array).append(nd)
 		prop_rest[nd] = (nd as Node3D).global_transform
-		if road.prop_type[i] == 4 and nd is MeshInstance3D: _add_sun_facing_shadow(nd)
+		if road.prop_type[i] == 4 and nd is MeshInstance3D:
+			var v: PackedVector3Array = (nd as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			_add_sun_facing_shadow(nd, v)
+			car_lights.cache_prop(nd, v)          # the lamp-facing copies (CarLights.facing_xform)
 
 ## 3D roadside models and two-sided bitmaps (two planes at right angles) cast into the car's headlights as they are:
 ## their meshes join CarLights.HEAD_SHADOW_LAYER (the one-plane bitmaps get lamp-facing copies, car_lights.gd).
@@ -1079,8 +1109,8 @@ func _head_shadow_layer(nd: Node) -> void:
 ## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy turned about the plane's vertical centre
 ## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
 ## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
-func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
-	var x: Variant = scene_light.sun_shadow_xform(mi, mi.global_transform)
+func _add_sun_facing_shadow(mi: MeshInstance3D, v: PackedVector3Array) -> void:
+	var x: Variant = scene_light.sun_shadow_xform(mi, mi.global_transform, v)
 	if x == null: return
 	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
@@ -1485,7 +1515,7 @@ func _build_ui() -> void:
 	var pbox := _ui_panel_box(layer); phys_panel = pbox.get_parent().get_parent() as PanelContainer; phys_panel.visible = false
 	ui_panel.visibility_changed.connect(_place_panels); _place_panels()
 
-	car_select = OptionButton.new(); car_select.item_selected.connect(_on_car_selected)
+	car_select = OptionButton.new(); car_select.item_selected.connect(func(i: int) -> void: _on_car_selected(i); _warm_up())
 	car_select.focus_mode = Control.FOCUS_NONE
 	box.add_child(car_select)
 	track_select = OptionButton.new(); track_select.item_selected.connect(func(i: int) -> void: run_load(_track_job.bind(i)))
@@ -2623,6 +2653,7 @@ func _set_inspect(on: bool) -> void:
 		inspect.was_paused = paused
 		set_paused(true); pause_box.visible = false
 	inspect.set_active(on, cam)
+	hud_text_wait = 0.0                      # the text with / without the pose at once
 	if not on:
 		if not inspect.was_paused: set_paused(false)
 		pause_box.visible = paused
@@ -2694,19 +2725,10 @@ func _process(dt: float) -> void:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	_car_lights(fdt)
-	var d := car.dbg
-	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
-		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
-		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
-		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
-		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
-		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
-	if inspect.active:
-		hud.text += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
-	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
-	if opponents.size() > 1 and road != null:
-		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	hud_text_wait -= dt
+	if not debug_overlay.visible: hud_text_wait = 0.0      # off (F3): not built, fresh when it is switched on
+	elif hud_text_wait <= 0.0 or loading.shot_path != "":   # (--shot: the picture's own frame)
+		hud_text_wait = HUD_TEXT_S; hud.text = _hud_text()
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
@@ -2753,6 +2775,23 @@ func _process(dt: float) -> void:
 				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## The debug overlay's text (F3).
+func _hud_text() -> String:
+	var d := car.dbg
+	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
+	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
+		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
+		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
+		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+	if inspect.active:
+		t += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
+	if opponent != null and road != null: t += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
+	if opponents.size() > 1 and road != null:
+		t += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	return t
 
 ## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
 ## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.

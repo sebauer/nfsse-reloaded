@@ -337,7 +337,8 @@ var profile: ImageTexture
 var beam_k := 0.0                       # spot energy per unit of road irradiance (the pattern's normalisation)
 var prop_pool: Array[MeshInstance3D] = []
 var prop_used := 0                      # copies placed in the last update_prop_shadows
-var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose
+var prop_cache := {}                    # prop node -> [centre, widest horizontal extent] at its rest pose (cache_prop; main.gd clears it with the track)
+var warming := false                    # warm_up: every light, glare and cone shown at zero strength
 var lens_glow := 0.0                    # as set on the car (verify)
 var glare: Array[MeshInstance3D] = []   # per head lamp (GLARE_SHADER)
 var cone: Array[MeshInstance3D] = []    # per head lamp (CONE_SHADER)
@@ -434,7 +435,7 @@ static func track_light_consts() -> String:
 ## lamp-facing prop copies (update_prop_shadows; the player's car only).
 func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	for c in get_children(): remove_child(c); c.queue_free()
-	head.clear(); rear = null; prop_pool.clear(); prop_cache.clear(); prop_used = 0
+	head.clear(); rear = null; prop_pool.clear(); prop_used = 0
 	glare.clear(); cone.clear(); glare_mat = null; cone_mat = null; glare_e = 0.0; cone_e = 0.0
 	mesh = m; spots = with_spots; amount = 0.0; brake = 0.0
 	if m == null: return
@@ -560,6 +561,23 @@ func step(dt: float, tgt: float) -> void:
 	if cone_mat != null:
 		cone_mat.set_shader_parameter("energy", cone_e); cone_mat.set_shader_parameter("fog_k", haze)
 	for c in cone: c.visible = cone_e > 0.0
+	if warming: _warm_show()
+
+## Every light, glare and fog cone of this car drawn once ahead of its first use (main.gd _warm_up; `on` for a few drawn
+## frames, then off), at the camera's place `view` and at zero strength: nothing to see. The fades and Auto's state are
+## untouched; off: everything as step() last had it.
+func warm_up(on: bool, view := Transform3D.IDENTITY) -> void:
+	warming = on
+	if mesh == null: return
+	if not on: step(0.0, amount); return
+	global_transform = view.orthonormalized().translated_local(Vector3(0, 0, -5))
+	_warm_show()
+
+func _warm_show() -> void:
+	for s: SpotLight3D in head + [rear]: s.light_energy = 0.0; s.visible = true
+	if glare_mat != null: glare_mat.set_shader_parameter("core", 0.0); glare_mat.set_shader_parameter("halo", 0.0)
+	if cone_mat != null: cone_mat.set_shader_parameter("energy", 0.0)
+	for g in glare + cone: g.visible = true
 
 ## Other cars' fog cones (not the player's): faded out between BEAM_LOD.x and .y m from `view` (the camera), where
 ## they are a few pixels anyway (no pop); applies from the next step.
@@ -616,19 +634,23 @@ func update_prop_shadows(road: TrackRoad, seg: int, prop_meshes: Dictionary) -> 
 			c.global_transform = x; c.visible = true
 	for j in range(prop_used, prop_pool.size()): prop_pool[j].visible = false
 
+## Centre and widest horizontal extent of plane `mi` (vertices `v`) for facing_xform, at its rest pose: main.gd _collect_props
+## at the track's load (reading a mesh back during the race waits for the GPU: up to 16 ms).
+func cache_prop(mi: MeshInstance3D, v: PackedVector3Array) -> void:
+	var g := mi.global_transform
+	var c := Vector3.ZERO; var t := Vector3.ZERO
+	for a in v.size():
+		c += v[a] / v.size()
+		for b in range(a + 1, v.size()):
+			var d := g.basis * (v[b] - v[a]); d.y = 0.0
+			if d.length() > t.length(): t = d
+	prop_cache[mi] = [c, t]
+
 ## Global transform of a copy of plane `mi` turned about its vertical centre line to face point `p` (as
 ## SceneLight.sun_shadow_xform does for the sun); null for a plane without horizontal extent. Centre and extent are cached.
 func facing_xform(mi: MeshInstance3D, p: Vector3) -> Variant:
 	var g := mi.global_transform
-	if not prop_cache.has(mi):
-		var c := Vector3.ZERO; var t := Vector3.ZERO
-		var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		for a in v.size():
-			c += v[a] / v.size()
-			for b in range(a + 1, v.size()):
-				var d := g.basis * (v[b] - v[a]); d.y = 0.0
-				if d.length() > t.length(): t = d
-		prop_cache[mi] = [c, t]
+	if not prop_cache.has(mi): cache_prop(mi, mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	var cc: Vector3 = g * (prop_cache[mi][0] as Vector3)
 	var t: Vector3 = prop_cache[mi][1]
 	var l := cc - p; var want := Vector3(-l.z, 0.0, l.x)

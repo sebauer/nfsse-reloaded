@@ -171,6 +171,7 @@ var grain_log := []              # [{"p", "v", "size", "plane": [height at x = z
 
 var _grit_proc: ParticleProcessMaterial
 var _grit_draw: QuadMesh
+var _warm_grit: GPUParticles3D    # warm_up: a stone emitter that emits nothing
 var _rng := RandomNumberGenerator.new()
 var _smoking := 0                # cars that emitted puffs in the last frame ...
 var _smoking_now := 0            # ... counted in this one
@@ -224,6 +225,21 @@ func set_enabled(on: bool) -> void:
 	if not on:
 		for k in cars:
 			for e in cars[k].grit.values(): (e as GPUParticles3D).emitting = false
+
+## Every effect drawn once ahead of its first use (main.gd _warm_up; `on` for a few drawn frames, then off): its pipelines and
+## buffers cost up to 90 ms in one frame of the race otherwise (the stones). Nothing to see: one puff and one grain that are
+## at the end of their life already (the puff with opacity 0, the grain with size 0), the stones with amount_ratio 0. No car's
+## state and no random number is touched.
+func warm_up(on: bool) -> void:
+	if _warm_grit != null: _warm_grit.queue_free(); _warm_grit = null
+	if not on or not enabled or not is_inside_tree(): return
+	var cam := get_viewport().get_camera_3d()
+	var at := Transform3D(Basis(), cam.global_position if cam != null else Vector3.ZERO)
+	for k in EFFECTS:
+		(emitters[k] as GPUParticles3D).emit_particle(at, Vector3.ZERO, Color(0, 0, 0, 0), Color(0, 1, 0, 1), _FLAGS)
+	grains.emit_particle(at, Vector3.ZERO, Color(0, 0, 0, 1), Color(at.origin.y, GRAIN_LIFE, 0, -1), _FLAGS)
+	_warm_grit = _grit_emitter(); _warm_grit.name = "grit_warm"; _warm_grit.transform = at; _warm_grit.amount_ratio = 0.0
+	add_child(_warm_grit); _warm_grit.emitting = true
 
 ## Dust colour of a track (SmokeSource.dust_for; kept for callers).
 static func dust_for(track: String) -> Color:

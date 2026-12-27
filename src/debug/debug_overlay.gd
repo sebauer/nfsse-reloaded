@@ -11,7 +11,7 @@ const PX_PER_FONT := 88.0        # window height / font size
 const MIN_FONT := 9
 const BG := Color(0, 0, 0, 0.6)
 
-var label := Label.new()         # main.gd sets its text every frame
+var label := Label.new()         # main.gd sets its text every HUD_TEXT_S while the overlay is shown
 ## The drive log's state right under the text (main.gd _drivelog_overlay): red "● REC" while recording, normal while
 ## armed; hidden while empty. Inside the panel, so it follows F3 and the font size.
 var log_label := Label.new()
