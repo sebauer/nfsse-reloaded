@@ -220,10 +220,10 @@ class Shapes:
 
     # ------------------------------------------------------------------ landmarks (one-off)
     def lighthouse(self):
-        m = Mesh(); w, r, s = self.c("white"), self.c("signal"), self.c("rock_pale")
+        m = Mesh(); w, r, s = self.c("white"), self.c("#4a3530"), self.c("rock_pale")
         m.revolve([(8.5, -9), (7.5, 0), (7.5, 1.2), (4.1, 1.2)], s, 16)
         H = 30.0
-        band = [w, w, r, r, w, w, r, r, w]
+        band = [w] * 9
         y = np.linspace(1.2, H, 10); rad = 4.0 - 1.55 * ((y - 1.2) / (H - 1.2)) ** 0.8
         m.revolve(list(zip(rad, y)), band, 16, True)
         m.revolve([(2.4, H), (3.7, H + 0.7), (3.7, H + 1.0), (3.6, H + 1.0), (2.0, H + 1.0)], self.c("dark"), 16)
@@ -233,7 +233,7 @@ class Shapes:
         m.revolve([(1.9, H + 1.0), (1.9, H + 4.2)], self.c("#ffe9a8", 1, 0.9), 12); m.revolve([(2.4, H + 4.2), (2.0, H + 5.0), (0.4, H + 6.4), (0.08, H + 7.2), (0.05, H + 9)], r, 12)
         for yy, az in ((5, 0.6), (12, 2.0), (19, 3.4), (25, 5.0)):
             q = 4.0 - 1.55 * (yy / H) ** 0.8; m.box(q * math.sin(az), yy, q * math.cos(az), 0.9, 1.6, 0.3, self.c("glass"), yaw=az)
-        m.box(13, -5, 3, 13, 9.2, 8, w); self.hip(m, 13, 4.2, 3, 13, 2.6, 8, r); m.box(13, 0.8, 7.03, 8, 1.4, 0.05, self.c("glass"))
+        m.box(13, -5, 3, 13, 9.2, 8, w); self.hip(m, 13, 4.2, 3, 13, 2.6, 8, self.c("terracotta", 0.8)); m.box(13, 0.8, 7.03, 8, 1.4, 0.05, self.c("glass"))
         m.box(24, -5, 0, 5, 7.6, 6, w); self.gable(m, 24, 2.6, 0, 5, 1.8, 6, r, w)
         return m
 

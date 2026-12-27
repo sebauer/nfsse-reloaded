@@ -3,12 +3,23 @@ shader_type spatial;
 // whole numbers count the rooms, the fraction is the place in the room (v down). COLOR.rgb = tint, COLOR.a = 1: lobby / shop, 0.5: coated glass that
 // mirrors more than it shows.
 render_mode cull_disabled;
+#ifdef FADED
+#include "res://src/rebuilt/shaders/fade.gdshaderinc"
+#endif
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
 uniform float inside = 1.0;            // how light the rooms are
 varying vec3 wo;
-void vertex() { wo = MODEL_MATRIX[3].xyz; }
+void vertex() {
+	wo = MODEL_MATRIX[3].xyz;
+#ifdef FADED
+	share = share_at(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD, PROJECTION_MATRIX[3][3]); if (share.x <= 0.0 || share.y >= 1.0) VERTEX = vec3(0.0);
+#endif
+}
 float hash(vec3 p) { p = fract(p * vec3(0.1031, 0.1130, 0.0973)); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
 void fragment() {
+#ifdef FADED
+	if (faded_out(FRAGCOORD.xy, share)) discard;
+#endif
 	vec2 id = floor(UV), q = fract(UV); vec3 k = vec3(id, floor(wo.x + wo.z));
 	float r1 = hash(k + 1.7), r2 = hash(k + 5.1), r3 = hash(k + 9.4); float shop = step(0.75, COLOR.a), coat = step(0.25, COLOR.a) - shop;
 	// the view ray in the frame of the window: x along u, y along v (both in rooms), z into the room (in room widths)

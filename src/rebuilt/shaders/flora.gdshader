@@ -2,6 +2,9 @@ shader_type spatial;
 // Rebuilt: leaves cut from the plant atlas (tools/rebuilt/flora.py). COLOR.rgb x 2 = tint, COLOR.a = occlusion towards the
 // inside of the crown; the normals of the cards already follow the crown.
 render_mode cull_disabled;
+#ifdef FADED
+#include "res://src/rebuilt/shaders/fade.gdshaderinc"
+#endif
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float cut = 0.48;
@@ -17,8 +20,14 @@ void vertex() {
 	float h = clamp(VERTEX.y * 0.09, 0.0, 1.3); float ph = o.x * 0.11 + o.z * 0.07;
 	vec3 w = vec3(sin(TIME * 0.9 + ph) + 0.4 * sin(TIME * 2.3 + ph * 3.1 + VERTEX.x * 0.8), 0.25 * sin(TIME * 1.7 + VERTEX.z + ph), cos(TIME * 0.7 + ph * 1.3) + 0.4 * sin(TIME * 2.1 + VERTEX.z * 0.7));
 	VERTEX += w * h * 0.035 * gust * min(length(VERTEX.xz) * 0.35 + 0.2, 1.2);
+#ifdef FADED
+	share = share_at(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD, PROJECTION_MATRIX[3][3]); if (share.x <= 0.0 || share.y >= 1.0) VERTEX = vec3(0.0);
+#endif
 }
 void fragment() {
+#ifdef FADED
+	if (faded_out(FRAGCOORD.xy, share)) discard;
+#endif
 	vec4 d = texture(diff, UV);
 	// coverage kept in the distance: the smaller the picture, the more generous the edge
 	vec2 px = vec2(textureSize(diff, 0)); vec2 gx = dFdx(UV) * px, gy = dFdy(UV) * px;

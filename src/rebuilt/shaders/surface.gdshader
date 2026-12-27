@@ -2,6 +2,9 @@ shader_type spatial;
 // Rebuilt: everything built that has a material (data/rebuilt/surfaces.json). UV = metres on the surface, COLOR.rgb = colour
 // (linear), COLOR.a = occlusion (0 open ... 1 shut in). The mesh has no tangents: the normal map's frame comes from the uv.
 render_mode cull_disabled;
+#ifdef FADED
+#include "res://src/rebuilt/shaders/fade.gdshaderinc"
+#endif
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D arm : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -21,13 +24,21 @@ uniform float twice = 0.0;             // the colour is a factor stored at half 
 uniform vec2 joints = vec2(0.0);       // m between joints cut into the surface along u and v (0 = none)
 varying vec3 wp;
 varying vec3 wn;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize(mat3(MODEL_MATRIX) * NORMAL); }
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
+#ifdef FADED
+	share = share_at(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD, PROJECTION_MATRIX[3][3]); if (share.x <= 0.0 || share.y >= 1.0) VERTEX = vec3(0.0);
+#endif
+}
 
 float line(float x, float every, float w) {               // 1 in a joint of 9 mm, fading out where it gets too fine
 	float d = abs(fract(x / every + 0.5) - 0.5) * every;
 	return clamp((0.0045 + w * 0.5 - d) / w, 0.0, 1.0) * clamp(0.009 / w, 0.0, 1.0);
 }
 void fragment() {
+#ifdef FADED
+	if (faded_out(FRAGCOORD.xy, share)) discard;
+#endif
 	vec2 uv = UV / size;
 	vec3 d = texture(diff, uv).rgb, a = texture(arm, uv).rgb, t = texture(nor, uv).xyz * 2.0 - 1.0;
 	if (mix_big > 0.0) {                                    // a second lay, turned and larger: no visible repetition

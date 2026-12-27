@@ -21,8 +21,8 @@ class B(Hotel):
         self.m = Mesh(); self.sh, self.rng, self.seed, self.w, self.d = sh, np.random.default_rng(2000 + seed), seed, w, d; self.h = {"accent": acc}
         self.col, self.acc, self.white = rgb(sh.c(col)), rgb(sh.c(acc)), rgb(sh.c("white")); self.metal = metal or ((0.055, 0.06, 0.065, 0.0) if seed % 2 else (0.52, 0.51, 0.49, 0.0)); self.g = 4.2; self.top = 0.0
 
-    def text(self, txt, size, at, col, yaw=0.0, depth=0.10, mat="rb_paint", face=False):
-        v, f = make_text(txt, size, depth, face); self.m.add(np.asarray(v) @ rot_y(yaw).T + np.asarray(at, float), f, col, mat=mat)
+    def text(self, txt, size, at, col, yaw=0.0, depth=0.10, mat="rb_paint", face=False, font="shop"):
+        v, f = make_text(txt, size, depth, face, font); self.m.add(np.asarray(v) @ rot_y(yaw).T + np.asarray(at, float), f, col, mat=mat)
 
     def slab(self, x0, x1, z0, z1, y, mat, col):
         self.m.add([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], [(0, 1, 2), (0, 2, 3)], col, mat=mat)
@@ -129,7 +129,8 @@ def sign_tower(b, at, name, kind, col, seed=0):
     for a in an: m.bar((0, 10.6, 0), (0, 10.6 + 0.95 * math.sin(a), 0.95 * math.cos(a)), 0.05, (0.75, 0.55, 0.14, 0), 4)
     for s in (1, -1):
         for t, k, y, z, c in ((name, min(0.56, W * 0.80 / (0.9 * len(name))), 7.05, 0.4, (0.40, 0.05, 0.03, 0)), ("VACANCY", 0.30, 4.1, 0.2, (0.75, 0.22, 0.05, 0))):
-            v, f = make_text(t, k, 0.05, True); m.add(v @ rot_y(s * PI / 2).T + (s * 0.23, y, z), f, c)
+            script = t == name; t = t.title() if script else t; V, _ = make_text(t, 1.0, 0.05, True, "script" if script else "road"); k = min(k * (1.25 if script else 1), (W * 0.86 if script else 2.4) / np.ptp(V[:, 0]))
+            v, f = make_text(t, k, 0.05, True, "script" if script else "road"); m.add(v @ rot_y(s * PI / 2).T + (s * 0.23, y, z), f, c)
         for i, ch in enumerate(kind): v, f = make_text(ch, 0.62, 0.05, True); m.add(v @ rot_y(s * PI / 2).T + (s * 0.19, 9.15 - 0.80 * i if i < 1 else (6.6 - 0.72 * i + 0.28 if i > 1 else 8.35), 0.0), f, (0.76, 0.74, 0.66, 0)) if len(kind) <= 2 else None
     b.m.merge(m, at)
 
@@ -173,7 +174,7 @@ def dingbat(sh, w, d, col, acc, name, seed, floors=2, far=False):
     if not far:
         F.box(-w / 2 - .05, w / 2 + .05, g - 0.22, g, 0, 0.10, "rb_stucco", b.white); cx = x0 + panel / 2; cy = g + floors * 2.8 * 0.60
         for i in range(8): a = i * PI / 4; r = 0.95 if i % 2 == 0 else 0.55; b.m.use("rb_paint").bar(F.p(cx, cy, 0.05), F.p(cx + r * math.cos(a), cy + r * math.sin(a), 0.05), 0.035, (0.60, 0.46, 0.16, 0), 4)
-        v, _ = make_text(name, 1.0, .1, True); b.text(name, min(0.42, panel * 0.8 / np.ptp(v[:, 0])), F.p(cx, g + 0.75, 0.06), (0.05, 0.05, 0.05, 0))
+        name = name.title(); v, _ = make_text(name, 1.0, .1, False, "script"); b.text(name, min(0.55, panel * 0.82 / np.ptp(v[:, 0])), F.p(cx, g + 0.75, 0.06), (0.05, 0.05, 0.05, 0), font="script")
     b.flat_roof(w, d, H, parapet=0.45, n=0 if far else 2)
     return b
 
@@ -255,7 +256,7 @@ def coast_front(b, G, L, i, far):
         for c in range(4): G.box(x0 + 0.12 + 1.19 * c, x0 + 1.11 + 1.19 * c, 0.13 + 0.57 * r, 0.58 + 0.57 * r, 0.07, 0.095, "rb_wood" if i == 1 else "rb_paint", shade(gar, 1.12))
     G.box(L / 2 - 2.42, L / 2 - 1.18, 0, 2.34, 0, 0.05, "rb_paint", b.white); G.box(L / 2 - 2.3, L / 2 - 1.3, 0.05, 2.22, 0.05, 0.08, "rb_paint", door); G.glass(L / 2 - 2.1, L / 2 - 1.5, 1.45, 2.05, 0.09, (0, 3, 0, 3, i, 0)); G.box(L / 2 - 3.2, L / 2 - 0.4, 2.55, 2.70, 0, 1.15, "rb_wood", wood, 0.5)
     for x in (x0 + 5.2, L / 2 - 0.9): G.box(x - 0.08, x + 0.08, 1.75, 2.10, 0, 0.16, "rb_paint", (0.04, 0.04, 0.042, 0))
-    v, f = make_text(("22114", "8027", "19", "306", "5518")[i], 0.24, 0.03, True); b.m.add([G.p(a[0] + x0 + 6.05, a[1] + 1.55, 0.03) for a in v], f, (0.04, 0.04, 0.042, 0), mat="rb_paint")
+    v, f = make_text(("22114", "8027", "19", "306", "5518")[i], 0.24, 0.03, True, "road"); b.m.add([G.p(a[0] + x0 + 6.05, a[1] + 1.55, 0.03) for a in v], f, (0.04, 0.04, 0.042, 0), mat="rb_paint")
     for k in range(int((L - 7.9) / 0.55)): from_ = x0 + 5.3 + 0.55 * k; b.m.use("rb_leafy").blob(G.p(from_, 0.35, 0.55), (0.42, 0.40 + 0.1 * (k % 2), 0.38), (0.07, 0.10, 0.035, 0.1), 1, 0.35, k); b.m.use("rb_solid")
     b.m.use("rb_metal").bar(G.p(x0 - 0.45, 0, 2.3), G.p(x0 - 0.45, 1.1, 2.3), 0.04, GALV, 4); b.m.use("rb_paint").add([G.p(x0 - 0.45 + a, 1.1 + y, 2.3 + z) for a, y, z in ((-0.11, 0, -0.25), (0.11, 0, -0.25), (0.11, 0, 0.25), (-0.11, 0, 0.25), (-0.11, 0.24, -0.25), (0.11, 0.24, -0.25), (0.11, 0.24, 0.25), (-0.11, 0.24, 0.25))], [(4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)], (0.12, 0.125, 0.13, 0)); b.m.use("rb_solid")
 

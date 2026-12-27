@@ -1,7 +1,7 @@
 """The trees and shrubs of the Californian coast: some cut from the Gravel Rally tree pack (pack_trees.py), the others built
 here from the pack's twigs: redwood, Monterey cypress, blue gum, fern, dune plants. Leaves are cards with the material rb_twigs
 (the colour is the leaf's own, linear; fourth channel = occlusion), their normals follow the crown. For the distance every tree
-has a picture of itself on two crossed cards (rb_far, made by bake_far.py)."""
+has pictures of itself from eight sides (rb_far, made by bake_far.py)."""
 import json
 import math
 import os
@@ -115,7 +115,7 @@ def cypress(i):
 
 
 def redwood(i):
-    """A coast redwood: a fluted reddish trunk, no branch for the first fifteen metres but a few young sprays, then drooping ones."""
+    """A coast redwood: a fluted reddish trunk, no branch for the first fifteen metres, then drooping ones."""
     rng = np.random.default_rng(80 + i); m = Mesh("rb_bark"); H, r0 = ((46.0, 1.25), (38.0, 0.85), (54.0, 1.65))[i]; n = (15, 12, 18)[i]; red = (0.200, 0.122, 0.082)
     ys = np.array([-0.6, 0.0, 0.7, 1.8, 4.0, 9.0, 17.0, 28.0, H * 0.82, H]); rr = r0 * np.array([1.75, 1.60, 1.33, 1.14, 1.0, 0.90, 0.75, 0.52, 0.22, 0.03]); an = np.arange(n) / n * 2 * PI; ph = rng.uniform(0, 6, 3)
     v, c = [], []
@@ -133,8 +133,6 @@ def redwood(i):
         for j in range(4):                                                             # four sprays along a drooping bough
             t = (j + 0.2) / 4; p = d * (r + L * t) + (0, y - 0.35 * L * t * t + 0.10 * L * t, 0); s = 0 if j == 3 else (1 if j % 2 else -1) * rng.uniform(0.5, 0.9); e = np.array([math.sin(a + s), -0.28 - 0.25 * t, math.cos(a + s)])
             twig(m, "redwood", p, e, L * 0.70 * (1 - 0.25 * t), np.array([rng.normal(0, .25), 1, rng.normal(0, .25)]), rng, green, 0.45 * (1 - t) + 0.2 * (1 - q), mid, L * 0.50, 0.10)
-    for k in range(9):                                                                  # young sprays straight from the bark
-        y = rng.uniform(3.5, first); a = rng.uniform(0, 6.28); d = np.array([math.sin(a), 0, math.cos(a)]); r = float(np.interp(y, ys, rr)); twig(m, "redwood", d * r * 0.95 + (0, y, 0), d + (0, -0.35, 0), rng.uniform(1.0, 1.9), (rng.normal(0, .3), 1, rng.normal(0, .3)), rng, np.array(green) * 1.25, 0.2, np.array([0, y - 1, 0]), None, 0.15)
     return m
 
 
@@ -182,17 +180,17 @@ def ice_plant(seed, bloom=True):
 
 
 # --- the far pictures ---
-# shape: (its field in far_diff.webp: x, y, w, h; how it is made)
+# shape: (its field in the first of the eight parts of far_diff.webp: x, y, w, h; how it is made)
 def shapes():
     q = {}; tall, square = 0, 0
 
-    def add(name, make, is_tall):
+    def add(name, make, wide):
         nonlocal tall, square
-        if is_tall: q[name] = ((tall * 128, 0, 128, 512), make); tall += 1
+        if wide: q[name] = ((tall, 0, wide, 512), make); tall += wide
         else: q[name] = ((square % 8 * 256, 512 + square // 8 * 256, 256, 256), make); square += 1
-    for i in range(3): add(f"redwood_{i}", lambda i=i: redwood(i), True)
-    for i, h in enumerate(PALMS): add(f"palm_fan_{i}", lambda i=i, h=h: palm("fan", h, 10 * i + 3), True)
-    for i in range(2): add(f"gum_{i}", lambda i=i: gum(i), True)
+    for i in range(3): add(f"redwood_{i}", lambda i=i: redwood(i), 256)
+    for i, h in enumerate(PALMS): add(f"palm_fan_{i}", lambda i=i, h=h: palm("fan", h, 10 * i + 3), 128)
+    for i in range(2): add(f"gum_{i}", lambda i=i: gum(i), 256)
     for i in range(3): add(f"oak_{i}", lambda i=i: live_oak(i), False)
     for i in range(5): add(f"scrub_{i}", lambda i=i: chaparral(i), False)
     for i in range(2): add(f"cypress_{i}", lambda i=i: cypress(i), False)
@@ -205,12 +203,10 @@ PALMS = (15.0, 18.5, 22.0, 25.5)
 _far = None
 
 
-def far(name, planes=2):
-    """The picture of a shape on crossed cards; its measures come from far.json."""
+def far(name):
+    """The card a shape's far pictures are shown on (src/rebuilt/shaders/far.gdshader turns it); measures from far.json. Its
+    normals carry the place on the card."""
     global _far
     if _far is None: _far = json.load(open(os.path.join(ASSETS, "far", "far.json"), encoding="utf-8"))
-    q = _far[name]; x, y, w, h = q["field"]; R, y0, y1 = q["half"], q["low"], q["high"]; m = Mesh("rb_far"); mid = np.array([0, y0 + 0.35 * (y1 - y0), 0])
-    for k in range(planes):
-        a = k * PI / planes; d = np.array([math.cos(a), 0, math.sin(a)]) * R; v = np.array([-d + (0, y0, 0), d + (0, y0, 0), d + (0, y1, 0), -d + (0, y1, 0)])
-        m.add(v, [(0, 1, 2), (0, 2, 3)], (0.5, 0.5, 0.5, 0.0), True, uv=np.array([(x + 1, y + h - 1), (x + w - 1, y + h - 1), (x + w - 1, y + 1), (x + 1, y + 1)]) / (2048.0, 1024.0), nrm=normals(v, mid, 0.5))
-    return m
+    q = _far[name]; x, y, w, h = q["field"]; R, y0, y1 = q["half"], q["low"], q["high"]
+    return Mesh("rb_far").add([(-R, y0, 0), (R, y0, 0), (R, y1, 0), (-R, y1, 0)], [(0, 1, 2), (0, 2, 3)], (0.5, 0.5, 0.5, 0.0), True, uv=np.array([(x + 1, y + h - 1), (x + w - 1, y + h - 1), (x + w - 1, y + 1), (x + 1, y + 1)]) / 4096.0, nrm=np.array([(-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]) / math.sqrt(3))

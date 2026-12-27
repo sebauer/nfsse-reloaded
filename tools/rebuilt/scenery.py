@@ -148,8 +148,8 @@ class Scenery:
                 for q, yy, sk in zip(p, y, s[keep]):
                     self.m(self.chunk(sk)).use("rb_wood").box(q[0], yy - 0.25, q[2], 0.07, 1.0 + rng.uniform(0.1, 0.45), 0.05, c("timber_grey", rng.uniform(0.6, 0.9)), yaw=rng.uniform(0, 3)); self.m(self.chunk(sk)).use("rb_solid")
             elif k == "logs":
-                self.posts(n0, n1, 0.5, side, 0.55, (0.22, 0.60, 0.22), (0.20, 0.115, 0.075, 0), "rb_bark")
-                self.run(n0, n1, side, 0.55, [(-0.10, 0.44), (0.0, 0.40), (0.10, 0.44), (0.12, 0.54), (0.0, 0.63), (-0.12, 0.54)], (0.24, 0.14, 0.09, 0), closed=True, mat="rb_bark")
+                self.posts(n0, n1, 0.5, side, 0.55, (0.20, 0.60, 0.20), (0.25, 0.175, 0.115, 0), "rb_wood")
+                self.run(n0, n1, side, 0.55, [(-0.10, 0.44), (0.0, 0.40), (0.10, 0.44), (0.12, 0.54), (0.0, 0.63), (-0.12, 0.54)], (0.30, 0.215, 0.145, 0), closed=True, mat="rb_wood")
             elif k == "posts":
                 for s in np.arange(n0, n1, 4.0):
                     p, _ = self.at(s, side, 0.35); self.put("post", *p, self.yaw_road(s) + PI, node=s)
@@ -509,7 +509,7 @@ class Scenery:
         for s in (n0 + 0.4, n0 + 3.3, mid, n1 - 3.4, n1 - 0.3): put(f"palm_fan_{int(rng.integers(3))}", s, 4.0, rng.uniform(0, 6), rng.uniform(0.6, 0.8))
         p, _ = self.at(n1 - 1.4, 1, 14); m.merge(cal.restroom(self.sh).m, (p[0], self.ground(p[[0, 2]])[0] + 0.1, p[2]), self.yaw_road(n1) + PI / 2); g = Mesh("rb_wood"); g.box(0, 0.6, 0, 4.4, 1.3, 0.12, (0.30, 0.20, 0.125, 0), open_bottom=False)
         for x in (-1.9, 1.9): g.box(x, -0.4, 0, 0.2, 2.6, 0.2, us.WOOD)
-        for sg, yw in ((1, 0.0), (-1, PI)): us.text(g, "GULL POINT", 0.40, 0, 1.25, 0.075 * sg, (0.72, 0.66, 0.50, 0), yaw=yw); us.text(g, "SURF BEACH", 0.24, 0, 0.82, 0.075 * sg, (0.72, 0.66, 0.50, 0), yaw=yw)
+        for sg, yw in ((1, 0.0), (-1, PI)): us.text(g, "Gull Point", 0.46, 0, 1.24, 0.075 * sg, (0.72, 0.66, 0.50, 0), yaw=yw, font="script"); us.text(g, "SURF BEACH", 0.24, 0, 0.82, 0.075 * sg, (0.72, 0.66, 0.50, 0), yaw=yw)
         p, _ = self.at(n0 - 0.6, 1, 2.6); m.merge(g, (p[0], self.ground(p[[0, 2]])[0] + 0.1, p[2]), self.yaw_road(n0) + PI)
         for x in np.arange(n0, n1, 1.0):
             for a in (4, 12, 20, 28):
@@ -632,8 +632,6 @@ class Scenery:
                 if r["shape"].startswith("palm:"): self.palm(r["shape"][5:], p[0], y + (0.1 if 246 <= s <= 554 else -0.1), p[2], rng, s, r["scale"])
                 else: q = GROUPS.get(r["shape"], (r["shape"],)); self.put(q[int(rng.integers(len(q)))], p[0], y + (0.16 if f else -0.1), p[2], yaw, k, k, node=s)
                 self.keepout.append((p[0], p[2], 1.6))
-        for q in self.t["shafts"]:                                        # light between the redwoods
-            for s in np.arange(q["nodes"][0], q["nodes"][1], q["every"]): p = self.c.place(s, rng.uniform(-13, 13)); w = rng.uniform(0.7, 2.4); self.put("shaft", p[0], p[1] - 0.5, p[2], 0.0, w, rng.uniform(24, 34), (1.0, 0.93, 0.76), s)
         for q in self.t["poles"]: self.pole_line(*q["nodes"], -1 if q["side"] == "l" else 1, q["a"], q["every"])
         foot = self.footprint()
         for q in self.t["bent"]:                                          # Monterey cypresses on the edge of the cliffs, bent inland
@@ -680,6 +678,7 @@ class Scenery:
             a = np.maximum(a, low + 0.45)
             p, _ = self.at(s, side, a); xz = p[:, [0, 2]]; f = self.land.fields(xz); H = self.land.height(xz, f)
             Hx, Hz = self.land.height(xz + (1.5, 0)), self.land.height(xz + (0, 1.5)); slope = np.hypot(Hx - H, Hz - H) / 1.5
+            H = np.minimum(H, np.mean([self.land.height(xz + q) for q in ((3, 0), (-3, 0), (0, 3), (0, -3))], 0))          # (the mesh cuts the corners of a crest)
             cl = 0.5 + 0.5 * fbm(xz[:, 0] / 30, xz[:, 1] / 30, 3, 200 + ri)
             ok = (slope < r.get("slope", 0.7)) & (H > self.land.sea + 1.3) & (cl > r["clump"]) & (np.where(side < 0, True, f[3] > 2.5)) & (np.abs(f[1] - a) < 1.0 + a * 0.4) & (f[1] > low + 0.35)
             for g in r.get("clear", []): ok &= ~((s > g[0]) & (s < g[1]))
@@ -754,7 +753,7 @@ class Scenery:
         L["boat_sail"] = one(dress(s.boat(True), "rb_paint", 0.5)); L["boat_motor"] = one(dress(s.boat(False, "sky"), "rb_paint", 0.5)); L["sail_out"] = one(s.sail_out()); L["feather_flag"] = one(s.feather_flag("navy"))
         b = Mesh("rb_paint"); b.box(0, 6.1, 0, 10.4, 1.7, 0.12, s.c("white"), open_bottom=False)
         for k in range(8): b.box(-4.55 + 1.3 * k, 6.1 + 0.85 * (k % 2), 0.07, 0.65, 0.85, 0.01, s.c("dark")); b.box(-4.55 + 1.3 * k - 0.65, 6.1 + 0.85 * ((k + 1) % 2), 0.07, 0.65, 0.85, 0.01, s.c("dark"))
-        L["banner"] = one(b); b = Mesh(); b.add([(x, y, 0) for y in np.linspace(0, 1, 7) for x in (-1, 1)], [t for k in range(6) for t in ((2 * k, 2 * k + 1, 2 * k + 3), (2 * k, 2 * k + 3, 2 * k + 2))], (1, 1, 1, 1), True, uv=[(x, y) for y in np.linspace(0, 1, 7) for x in (-1, 1)], mat="rb_shaft"); L["shaft"] = one(b)
+        L["banner"] = one(b)
 
     def build(self):
         self.library()

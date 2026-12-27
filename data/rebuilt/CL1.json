@@ -121,7 +121,6 @@
   "poles": [{"nodes": [4, 232], "side": "l", "a": 5.5, "every": 8.5}, {"nodes": [564, 856], "side": "l", "a": 4.2, "every": 7.5}],
   "bent": [{"nodes": [1150, 1262], "side": "r", "a": [3.5, 14], "every": 4.5}, {"nodes": [1290, 1480], "side": "r", "a": [3, 12], "every": 6}, {"nodes": [1518, 1646], "side": "r", "a": [3, 13], "every": 5},
     {"nodes": [1160, 1640], "side": "l", "a": [16, 45], "every": 9}, {"nodes": [1672, 1735], "side": "r", "a": [4, 16], "every": 4}],
-  "shafts": [{"nodes": [1748, 1930], "every": 1.6}],
   "_poles": "utility poles with wires, bent = Monterey cypresses leaning inland; every = nodes between two",
 
   "front": [

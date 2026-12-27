@@ -13,9 +13,9 @@ RED, BLUE, WOOD, DARK, ORANGE = (0.42, 0.022, 0.018, 0.0), (0.012, 0.075, 0.26, 
 CONC = (0.40, 0.385, 0.355, 0.0)
 
 
-def text(m, txt, size, x, y, z, col, mat="rb_paint", depth=0.012, yaw=0.0):
+def text(m, txt, size, x, y, z, col, mat="rb_paint", depth=0.012, yaw=0.0, font="road"):
     """Flat letters, centred on x, their foot on y, in front of z."""
-    v, f = make_text(txt, size, depth, True); s, c = math.sin(yaw), math.cos(yaw)
+    v, f = make_text(txt, size, depth, True, font); s, c = math.sin(yaw), math.cos(yaw)
     m.add(np.stack([v[:, 0] * c + v[:, 2] * s, v[:, 1], -v[:, 0] * s + v[:, 2] * c], 1) + (x, y, z), f, col, mat=mat)
 
 
@@ -70,7 +70,7 @@ def guide(rows, num="7", w=3.4):
     for x in (-w * 0.36, w * 0.36): post(m, x, 2.2 + h, True)
     plate(m, 0, y, 0, w, h, GREEN, WHITE)
     for i, (t, d) in enumerate(rows):
-        yy = y + h / 2 - 0.50 - 0.42 * i; V, _ = make_text(t, 0.22, 0.01, True); text(m, t, 0.22, -w / 2 + 0.22 + np.ptp(V[:, 0]) / 2, yy, .004, WHITE)
+        yy = y + h / 2 - 0.50 - 0.42 * i; V, _ = make_text(t, 0.22, 0.01, True, "road"); text(m, t, 0.22, -w / 2 + 0.22 + np.ptp(V[:, 0]) / 2, yy, .004, WHITE)
         if d: text(m, d, 0.22, w / 2 - 0.42, yy, .004, WHITE)
     if num: shield(m, 0, 2.2 + h + 0.42, 0, 0.72, num); m.use("rb_metal").box(0, 2.1 + h, -0.05, 0.06, 0.9, 0.05, GALV); m.use("rb_paint")
     return m
@@ -182,7 +182,7 @@ def billboard(i, w=9.6, h=3.6, up=5.4):
     a, b, back, ink, pic = ADS[i % len(ADS)]; m = Mesh("rb_metal"); m.revolve([(0.42, -1), (0.38, up)], GALV, 12, True, (0, 0, -0.22)); y = up + h / 2; m.use("rb_paint")
     m.box(0, up - 0.1, -0.25, w + 0.3, h + 0.2, 0.35, DARK, open_bottom=False)
     for s, yaw in ((1, 0.0), (-1, PI)):
-        q = Mesh("rb_paint"); q.add([(-w / 2, up, 0), (w / 2, up, 0), (w / 2, up + h, 0), (-w / 2, up + h, 0)], [(0, 1, 2), (0, 2, 3)], back); V, _ = make_text(a, 1.0, 0.01, True); k = min(0.9, w * 0.60 / np.ptp(V[:, 0])); text(q, a, k, w * 0.12, y + 0.05, .01, ink); V, _ = make_text(b, 1.0, 0.01, True); text(q, b, min(0.42, w * 0.60 / np.ptp(V[:, 0])), w * 0.12, y - 0.95, .01, ink)
+        q = Mesh("rb_paint"); q.add([(-w / 2, up, 0), (w / 2, up, 0), (w / 2, up + h, 0), (-w / 2, up + h, 0)], [(0, 1, 2), (0, 2, 3)], back); V, _ = make_text(a, 1.0, 0.01, True); k = min(0.9, w * 0.60 / np.ptp(V[:, 0])); text(q, a, k, w * 0.12, y + 0.05, .01, ink, font="shop"); V, _ = make_text(b, 1.0, 0.01, True, "road"); text(q, b, min(0.42, w * 0.60 / np.ptp(V[:, 0])), w * 0.12, y - 0.95, .01, ink)
         cx = -w * 0.36; an = np.linspace(0, 2 * PI, 25)[:-1]
         if pic == "sun":
             q.add([(cx, y, .01)] + [(cx + 0.85 * math.cos(t), y + 0.85 * math.sin(t), .01) for t in an], [(0, 1 + j, 1 + (j + 1) % 24) for j in range(24)], (0.80, 0.55, 0.12, 0))
@@ -202,5 +202,5 @@ def welcome():
     m = Mesh("rb_stone"); m.box(0, -0.4, 0, 6.4, 1.0, 0.9, (0.36, 0.31, 0.25, 0.0)); m.use("rb_wood")
     for x in (-2.8, 2.8): m.box(x, 0.5, 0, 0.30, 3.3, 0.30, (0.24, 0.17, 0.115, 0))
     for i in range(6): m.box(0, 0.85 + 0.42 * i, 0, 5.3, 0.40, 0.09, (0.045, 0.115, 0.135, 0), open_bottom=False)
-    for s, yaw in ((1, 0.0), (-1, PI)): text(m, "WELCOME TO", 0.26, 0, 2.72, 0.06 * s, WHITE, yaw=yaw); text(m, "PELICAN BEACH", 0.38, 0, 1.92, 0.06 * s, (0.75, 0.62, 0.36, 0), yaw=yaw); text(m, "ELEV 14 - POP 8420", 0.22, 0, 1.30, 0.06 * s, WHITE, yaw=yaw)
+    for s, yaw in ((1, 0.0), (-1, PI)): text(m, "WELCOME TO", 0.26, 0, 2.72, 0.06 * s, WHITE, yaw=yaw); text(m, "Pelican Beach", 0.52, 0, 1.86, 0.06 * s, (0.75, 0.62, 0.36, 0), yaw=yaw, font="script"); text(m, "ELEV 14 - POP 8420", 0.22, 0, 1.30, 0.06 * s, WHITE, yaw=yaw)
     return m

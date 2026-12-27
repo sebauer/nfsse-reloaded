@@ -53,11 +53,13 @@ void fragment() {
 	if (rock > 0.005) {
 		// rock: two upright lays by the direction of the wall, layers that run level through the whole landscape
 		vec2 side = abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy; side.y = -side.y;
-		vec3 q = texture(rock_diff, side / 9.0).rgb / rock_mean, q2 = texture(rock_diff, side.yx / 41.0 + 0.3).rgb / rock_mean, big = texture(noise_tex, side / vec2(90.0, 31.0)).rgb;
+		// two lays of the same picture, turned, mirrored and of different size, take turns by a slow noise: no wallpaper on a long wall
+		vec3 turn = texture(noise_tex, side / 37.0 + 0.21).rgb; float lay = smoothstep(0.44, 0.56, turn.g * 0.7 + turn.b * 0.3); vec2 s1 = side / 9.0, s2 = mat2(vec2(0.94, 0.34), vec2(-0.34, 0.94)) * vec2(-side.x, side.y) / 12.7 + 0.43;
+		vec3 q = mix(texture(rock_diff, s1).rgb, texture(rock_diff, s2).rgb, lay) / rock_mean, q2 = texture(rock_diff, side.yx / 41.0 + 0.3).rgb / rock_mean, big = texture(noise_tex, side / vec2(90.0, 31.0)).rgb;
 		float w = fwidth(wp.y), y = wp.y + (big.r - 0.5) * 4.0, layer = smoothstep(-0.35, 0.35, sin(y * 0.95)); layer = mix(layer, 0.5, smoothstep(0.8, 3.0, w));
 		q = mix(q, vec3(1.0), 0.85 * smoothstep(250.0, 1100.0, length(VERTEX)));                       // (no tiles to be seen from afar)
 		vec3 rc = base * lum(q, 0.6) * mix(vec3(1.0), lum(q2, 0.4), 0.7) * mix(0.82, 1.10, layer);
-		vec3 rn = texture(rock_nor, side / 9.0).xyz * 2.0 - 1.0; vec3 t = abs(wn.x) > abs(wn.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+		vec3 rn = mix(texture(rock_nor, s1).xyz * 2.0 - 1.0, (texture(rock_nor, s2).xyz * 2.0 - 1.0) * vec3(-1.0, 1.0, 1.0), lay); vec3 t = abs(wn.x) > abs(wn.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
 		vec3 w_n = normalize(up_n + (t * rn.x + vec3(0.0, 1.0, 0.0) * rn.y) * 1.1);
 		c = mix(c, rc, rock); vn = normalize(mix(vn, (VIEW_MATRIX * vec4(w_n, 0.0)).xyz, rock)); r = mix(r, 0.9, rock);
 	}

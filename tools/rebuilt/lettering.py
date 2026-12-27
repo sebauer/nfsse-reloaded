@@ -1,5 +1,35 @@
-"""Our own block letters for signs and hotel names: strokes on a 4 x 6 grid, drawn as bars (no font file involved)."""
+"""Letters for signs and names as meshes: three free fonts (assets/rebuilt/fonts, SIL Open Font License; ASSETS.md) set by Blender.
+`road` = highway signs, `shop` = shop fronts, boards and gates, `script` = names in handwriting. Outside Blender (quick views of a single shape)
+strokes on a 4 x 6 grid stand in for them."""
+import os
+
 import numpy as np
+
+try: import bpy
+except ImportError: bpy = None
+
+FONTS = {"road": "BarlowSemiCondensed-Bold.ttf", "shop": "Bungee-Regular.ttf", "script": "Pacifico-Regular.ttf"}
+_font, _made = {}, {}
+
+
+def make_text(txt, size, depth, face=False, font="shop"):
+    """Vertices and triangles of `txt`: capitals `size` high, centred on x, standing on y = 0, readable from +z; `face`: only the front."""
+    if bpy is None: return strokes(txt, size, depth, face)
+    key = (txt, font, face)
+    if key not in _made:
+        if font not in _font:
+            _font[font] = bpy.data.fonts.load(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "rebuilt", "fonts", FONTS[font]))
+            _font[font + " cap"] = np.ptp(raw("H", font, 0.0)[0][:, 1])
+        v, f = raw(txt, font, 0.0 if face else 0.5); v = v / (_font[font + " cap"], _font[font + " cap"], 1.0); v[:, 0] -= (v[:, 0].min() + v[:, 0].max()) / 2; _made[key] = (v, f)
+    v, f = _made[key]; return v * (size, size, depth), f
+
+
+def raw(txt, font, extrude):
+    c = bpy.data.curves.new("text", "FONT"); c.body = txt; c.font = _font[font]; c.extrude = extrude; c.resolution_u = 2 if font != "script" else 3; c.fill_mode = "FRONT" if extrude == 0.0 else "BOTH"
+    o = bpy.data.objects.new("text", c); m = bpy.data.meshes.new_from_object(o); m.calc_loop_triangles()
+    v = np.empty(len(m.vertices) * 3, np.float32); m.vertices.foreach_get("co", v); f = np.empty(len(m.loop_triangles) * 3, np.int32); m.loop_triangles.foreach_get("vertices", f)
+    bpy.data.objects.remove(o); bpy.data.curves.remove(c); bpy.data.meshes.remove(m); return v.reshape(-1, 3).astype(float), f.reshape(-1, 3)
+
 
 STROKES = {
     "A": [(0, 0, 0, 4.5), (0, 4.5, 2, 6), (2, 6, 4, 4.5), (4, 4.5, 4, 0), (0, 2.4, 4, 2.4)],
@@ -44,8 +74,8 @@ STROKES = {
 W = 0.5             # half the stroke's width, in grid units
 
 
-def make_text(txt, size, depth, face=False):
-    """(`face`: only the front of the letters, for signs.) Vertices and triangles of `txt`: cap height `size`, centred on x, standing on y = 0, readable from +z."""
+def strokes(txt, size, depth, face=False):
+    """The stand-in. Vertices and triangles of `txt`: cap height `size`, centred on x, standing on y = 0, readable from +z."""
     V, F, x, n = [], [], 0.0, 0
     for ch in txt.upper():
         if ch not in STROKES:

@@ -92,7 +92,7 @@ void fragment() {
 	bump = texture(road_nor, p / 2.1).xyz * 2.0 - 1.0; bump.xy *= 1.0 - 0.45 * tracks;
 	// repairs: rectangles of younger asphalt, their edges sealed
 	vec2 c = vec2(floor(x / lw), floor(s / 29.0)); float h1 = hash(c), h2 = hash(c + 7.7), h3 = hash(c + 3.3);
-	if (h1 < 0.34) {
+	if (h1 < mix(0.10, 0.34, town)) {
 		vec2 half_p = vec2(mix(0.35, 0.5, h2) * lw * 0.92, mix(1.2, 7.0, h3)), o = vec2((c.x + 0.5) * lw, (c.y + 0.5) * 29.0 + (h2 - 0.5) * 12.0);
 		vec2 e = abs(p - o) - half_p + (n.rg - 0.5) * 0.05; float in_p = clamp(-max(e.x / wx, e.y / ws) + 0.5, 0.0, 1.0);
 		float rim = clamp(1.0 - abs(max(e.x, e.y)) / 0.03, 0.0, 1.0) * clamp(0.05 / max(wx, ws * 0.3), 0.0, 1.0);
@@ -105,7 +105,7 @@ void fragment() {
 	col = mix(col, vec3(0.26, 0.225, 0.165), 0.42 * smoothstep(1.1, 0.1, -d + (n.b - 0.5) * 0.8) * (0.4 + l.g) * (1.0 - mouth));                     // dust along the edge
 	// manhole lids
 	vec2 mc = vec2(step(0.0, x), floor(s / 53.0)); float h4 = hash(mc + 11.0); vec2 ml = vec2(x - (mc.x > 0.5 ? mix(2.2, vr - 2.4, h4) : -vl * 0.55), mod(s, 53.0) - 20.0 - 14.0 * h4) / 0.86 + 0.5;
-	if (h4 > 0.25 && all(greaterThan(ml, vec2(0.0))) && all(lessThan(ml, vec2(1.0)))) {
+	if (town > 0.5 && h4 > 0.25 && all(greaterThan(ml, vec2(0.0))) && all(lessThan(ml, vec2(1.0)))) {
 		vec4 lid = texture(lid_diff, ml); col = mix(col, lid.rgb * vec3(0.42, 0.43, 0.46), lid.a); rough = mix(rough, 0.55, lid.a); bump.xy *= 1.0 - lid.a;
 	}
 	// markings: thick paint that has gone from the tops of the stones
