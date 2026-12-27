@@ -2285,7 +2285,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
 	_look_slider(box, "Light in the shade", CarMesh.car_shade,
-			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun). Only with the metallic base" % CarMesh.CAR_SHADE,
+			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun, also for the road the car mirrors). Only with the metallic base" % CarMesh.CAR_SHADE,
 			func(v: float) -> void: CarMesh.car_shade = v)
 	_look_slider(box, "Metallic base", CarMesh.metal_base,
 			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,

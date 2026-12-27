@@ -2381,8 +2381,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   in deep shade was as bright as one on a sunlit road, because the car fill light and the surroundings' part of the
   metallic base are the same everywhere. Both are now × a factor (`CarMesh.shade_gain`) between the row's value where no sun
   reaches the car's surroundings and 1 in the sun. "Sky in coat" and "Horizon in coat" (0 by default) go half of the way (`CAR_SHADE_SKY`
-  0.5); at full strength they left white streaks on roof and pillars next to a dark road. The coat's own reflections,
-  Godot's ambient and SDFGI are not touched. By the strength of the metallic base; with
+  0.5); at full strength they left white streaks on roof and pillars next to a dark road. Godot's
+  ambient and SDFGI are not touched; the mirrored road has its own factor ("Mirrored ground in the shade" below). By the strength of the metallic base; with
   `--metalbase=0` the light is as before.
   - The shade value (`src/car/car_shade.gd`) comes from a table per track: the share of sun at 4 places across the road
     every 3 m. It is measured once from the sun shadows Godot draws. A strip along the road is drawn unrolled into a
@@ -2404,6 +2404,24 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     970 the factor rises steadily, at most 0.006 per frame; at 100 km/h it dips by at most 0.07 between the trees.
   - Cost once the table is there (AL1, 2560 × 1440, three cars, on / off, three runs each): 2.65 / 2.66 ms GPU and
     1.38 / 1.38 ms render CPU. The frames in which the table is made were not measured on their own.
+- Mirrored ground in the shade (2026-12-27; `CarMesh.ground_gain()`, `GROUND_EDGE`, `GROUND_GLSL`). The car's probe is rendered
+  without sun shadows, so in the shade the car mirrored a sunlit road, and sills and bumper corners glowed at grazing angles.
+  (`enable_shadows` on the probe cost 1.1 ms per frame with worst frames of 12 ms.) What the car mirrors from below the horizon is
+  now × a factor: 1 in the sun, k where no sun reaches the car's surroundings (the shade value above), linear between.
+  - k = ambient / (ambient + sun × the sine of its elevation), luminances from `CarMesh.sky`: AL1 0.22. No constant to tune.
+  - Below the horizon only, fully from `GROUND_EDGE` 0.05 (sine; the road within about 18 m), wider with the roughness. Sky, trees and hills
+    above it stay. A narrow band at the horizon keeps some of the sunlit road.
+  - A shader cannot scale Godot's reflection itself, so it hands over the F0 whose reflectance is k × the original:
+    R = F0 a + min(50 F0, 1) b with a, b from `tun_brdf` (at roughness 0 close to Schlick's), so F0' = k R / (a + 50 b), above 0.02
+    F0' = (k R − b) / a. F0 × k alone leaves grazing angles nearly as bright. Metal (chrome, rims): ALBEDO and
+    METALLIC that give F0' and keep the diffuse share.
+  - Paint, glass, lenses, trim, chrome and wheels. "Coat limit" sees the darkened radiance; the base coat's share
+    (1 − the coat's reflectance) stays; "Horizon in coat"'s road takes the same factor.
+  - Part of "Light in the shade": full at the default 0.55 and below, fading to none at 1, and by the metallic base's strength.
+    In tunnels the coat's own fade (`coat_gain()`) or this factor counts, whichever is smaller, never both; deep inside and in "dark" scenes
+    the factor is 1, so mirrored lamps keep their strength.
+  - Black Diablo, AL1 node 925: paint pixels with the largest channel below 8 / 16 of 255 11.7 / 18.2 % -> 30.9 / 58.7 %, mean
+    luminance 17.4 -> 8.5. In the sun (node 960) and in a tunnel (CY2 636) the picture is the same within the render noise.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
@@ -2454,7 +2472,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   made from the map as it is and the built car uses it. `verify/material_editor.gd` (in `run_all.sh`): every map
   loaded into the editor and saved with every texture baked to a temp file rasterises exactly as before, an unedited
   map saves byte for byte, a one-texel edit rewrites only that texture's entry.
-  `verify/car_shade.gd` ("Light in the shade"): the factor's ends, no double darkening at a tunnel, and with a renderer
+  `verify/car_shade.gd` ("Light in the shade", mirrored ground): the factors' ends, no double darkening at a tunnel, and with a renderer
   the table itself on AL1 (node 925 in the shade, 960 in the sun with the car standing there).
 
 ### Light reflections on the car

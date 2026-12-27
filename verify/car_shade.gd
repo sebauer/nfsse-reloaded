@@ -1,7 +1,8 @@
 extends SceneTree
 # "Light in the shade" (src/car/car_shade.gd, CarMesh.shade_gain; docs/GRAPHICS.md "Car materials").
 # Always: the table's mean (a flat table, a shadow's edge, both sides of the road), the gain's ends (sun, "Light in the
-# shade" 1 and "Metallic base" 0 give exactly 1), no double darkening on the way into a tunnel.
+# shade" 1 and "Metallic base" 0 give exactly 1), no double darkening on the way into a tunnel; the same for the factor on
+# the mirrored ground (CarMesh.ground_gain).
 # With a renderer (windowed through the workspace's bg_godot.ps1; --headless skips it): the table measured from the
 # drawn sun shadows on AL1: every window arrives, node 925 lies in the shade, node 960, where the car stands, in the sun.
 #   Godot --headless --path <abs> -s res://verify/car_shade.gd -- --track=AL1 --nopanel
@@ -56,7 +57,28 @@ func _maths() -> void:
 	_check(ok, "into a tunnel: the smaller of shade and tunnel fade, never both")
 	m.daylight = 1.0; CarMesh.metal_base = 0.0; _check(m.shade_gain() == 1.0, "metallic base 0: gain exactly 1")
 	CarMesh.metal_base = 1.0; CarMesh.car_shade = 1.0; _check(m.shade_gain() == 1.0, "light in the shade 1: gain exactly 1")
+	_ground(m)
 	CarMesh.metal_base = was[0]; CarMesh.car_shade = was[1]; m.sun_share = was[2]; m.daylight = was[3]
+
+## The mirrored ground (CarMesh.ground_gain).
+func _ground(m: CarMesh) -> void:
+	CarMesh.car_shade = CarMesh.CAR_SHADE; m.daylight = 1.0
+	var k := CarMesh.ground_in_shade()
+	print("mirrored ground in the shade: k = %.3f" % k)
+	m.sun_share = 1.0; m.set_shade(); _check(m.ground_gain() == 1.0 and m.ground_set == 1.0, "mirrored ground, sun: exactly 1")
+	m.sun_share = 0.0; m.set_shade()
+	var on: float = (m.look[0][0] as ShaderMaterial).get_shader_parameter("ground_shade")
+	_check(k > 0.0 and k < 1.0 and is_equal_approx(m.ground_gain(), k) and is_equal_approx(on, k), "mirrored ground, shade: k, also on the materials")
+	m.daylight = 0.0; _check(m.ground_gain() == 1.0, "mirrored ground, tunnel: exactly 1")
+	var ok := true; var full := CarMesh.coat_gain_at(1.0)
+	for i in 101:
+		m.daylight = 1.0 - i / 100.0
+		var fade := m.coat_gain() / full
+		if absf(m.ground_gain() * fade - minf(k, fade)) > 1e-5: ok = false
+	_check(ok, "mirrored ground, into a tunnel: the smaller of shade and the coat's fade, never both")
+	m.daylight = 1.0; CarMesh.sky.dark = true; _check(m.ground_gain() == 1.0, "mirrored ground, dark scene: exactly 1")
+	CarMesh.sky.dark = false; CarMesh.car_shade = 1.0; _check(m.ground_gain() == 1.0, "mirrored ground, light in the shade 1: exactly 1")
+	m.sun_share = 1.0; m.set_shade()
 
 func _end() -> bool:
 	print("car_shade: " + ("PASS" if fails == 0 else "FAIL")); quit(1 if fails > 0 else 0); return true
