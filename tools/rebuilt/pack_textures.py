@@ -14,7 +14,7 @@ from PIL import Image
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "rebuilt")
 # name: (download, size of the maps)
-SETS = {"asphalt": ("Asphalt015", 1024), "asphalt_red": ("asphalt_05", 1024), "slabs": ("PavingStones136", 1024), "paving": ("rectangular_paving", 1024),
+SETS = {"asphalt": ("Asphalt015", 1024), "slabs": ("PavingStones136", 1024), "paving": ("rectangular_paving", 1024),
         "granite": ("granite_tile_03", 1024), "stucco": ("white_stucco", 1024), "sand": ("Ground080", 1024),
         "sand_wet": ("damp_beach_sand", 1024), "lawn": ("Grass004", 1024), "mulch": ("yellow_flower_mulch", 1024), "roof_tiles": ("clay_roof_tiles_02", 1024),
         "fabric": ("Fabric030", 512), "manhole": ("ManholeCover009", 512), "grate": ("Grate001", 512)}

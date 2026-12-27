@@ -534,7 +534,10 @@ class Scenery:
             for h, rr in ((1.08, 0.07), (0.72, 0.035), (0.38, 0.035)): t.bar(a + (0, h, 0), b + (0, h, 0), rr, w)
             for i in range(k + 1): e = a + (b - a) * i / k; t.box(e[0], 0, e[2], 0.13, 1.1, 0.13, w)
         for i, z in enumerate(np.arange(22, head - 8, 34.0)):                                                        # sheds on the walk
-            s = 1 if i % 2 else -1; k = cal.shops(sh, 11, 4.2, ("sky", "cream", "white")[i % 3], ("navy", "signal", "turquoise")[i % 3], [("BAIT", "CHURROS", "ICE CREAM", "PHOTOS", "TICKETS")[i % 5]], i, 1, "siding"); t.merge(k.m, (s * 3.9, 0, z), -s * PI / 2)
+            s = 1 if i % 2 else -1; k = cal.shops(sh, 11, 4.2, ("sky", "cream", "white")[i % 3], ("navy", "signal", "turquoise")[i % 3], [("BAIT", "CHURROS", "ICE CREAM", "PHOTOS", "TICKETS")[i % 5]], i, 1, "siding"); name = ("BAIT", "CHURROS", "ICE CREAM", "PHOTOS", "TICKETS")[i % 5]
+            k.text(name, 0.85, (0, 2.75, -2.17), ((0.03, 0.10, 0.18, 0), (0.42, 0.06, 0.03, 0))[i % 2], yaw=PI, depth=0.05); G = kit.Face(k.m, (0, 0, -2.1), PI, i)            # the side the beach sees
+            for x in (-4.2, -1.6, 1.0, 3.6): G.box(x - 0.72, x + 0.72, 0.98, 2.30, 0, 0.04, "rb_paint", w); G.glass(x - 0.6, x + 0.6, 1.1, 2.2, 0.05, (x - 1.3, 2.6, 0, 3, int(x + 5), 0))
+            t.merge(k.m, (s * 3.9, 0, z), -s * PI / 2)
         for i, z in enumerate(np.arange(12, L, 17.0)): t.merge(fit.path_lamp(), (6.0 if i % 2 else -6.0, 0, z))
         t.merge(dress(sh.ferris(), "rb_paint"), (0, 0, head + 55), PI / 2)
         for (x, z, ww, dd, col, name) in ((0, head + 16, 30, 16, "cream", "ARCADE"), (-23, head + 24, 12, 14, "sky", "PELICAN GRILL"), (23, head + 24, 12, 14, "white", "CAROUSEL")):

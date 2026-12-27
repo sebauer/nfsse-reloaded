@@ -31,8 +31,11 @@ void fragment() {
 		vec3 gc = base * mix(lum(g, 0.6) * mix(vec3(1.0), lum(g2, 0.4), 0.5), lum(q, 0.7), dry * 0.7) * (0.78 + 0.24 * a.r + 0.22 * b.g);
 		gc = mix(gc, gc * vec3(0.70, 0.82, 0.62), smoothstep(0.52, 0.66, a.g * 0.5 + b.b * 0.5) * 0.6);
 		// from afar: scrub and little woods the scattered plants cannot fill in
-		float away = smoothstep(220.0, 700.0, length(VERTEX)) * scrub, m = smoothstep(0.42, 0.58, texture(noise_tex, p / 57.0).g * 0.40 + texture(noise_tex, p / 19.0).r * 0.30 + texture(noise_tex, p / 230.0).b * 0.30);
+		float away = smoothstep(220.0, 700.0, length(VERTEX)) * scrub;
+		if (away > 0.0) {
+		float m = smoothstep(0.42, 0.58, texture(noise_tex, p / 57.0).g * 0.40 + texture(noise_tex, p / 19.0).r * 0.30 + texture(noise_tex, p / 230.0).b * 0.30);
 		gc = mix(gc, vec3(dot(gc, vec3(0.3, 0.55, 0.15))) * vec3(1.12, 1.0, 0.70), 0.55 * away); gc = mix(gc, vec3(0.045, 0.052, 0.026) * (0.7 + 0.7 * a.g), m * 0.85 * away);
+		}
 		c += gc * (1.0 - sandy); nw += (texture(grass_nor, p / 2.3).xzy * 2.0 - 1.0) * vec3(1.0, 0.0, -1.0) * (1.0 - sandy);
 	}
 	if (rock < 0.995 && sandy > 0.005) {                     // sand: trodden above, combed and damp towards the water
@@ -52,6 +55,7 @@ void fragment() {
 		vec2 side = abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy; side.y = -side.y;
 		vec3 q = texture(rock_diff, side / 9.0).rgb / rock_mean, q2 = texture(rock_diff, side.yx / 41.0 + 0.3).rgb / rock_mean, big = texture(noise_tex, side / vec2(90.0, 31.0)).rgb;
 		float w = fwidth(wp.y), y = wp.y + (big.r - 0.5) * 4.0, layer = smoothstep(-0.35, 0.35, sin(y * 0.95)); layer = mix(layer, 0.5, smoothstep(0.8, 3.0, w));
+		q = mix(q, vec3(1.0), 0.85 * smoothstep(250.0, 1100.0, length(VERTEX)));                       // (no tiles to be seen from afar)
 		vec3 rc = base * lum(q, 0.6) * mix(vec3(1.0), lum(q2, 0.4), 0.7) * mix(0.82, 1.10, layer);
 		vec3 rn = texture(rock_nor, side / 9.0).xyz * 2.0 - 1.0; vec3 t = abs(wn.x) > abs(wn.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
 		vec3 w_n = normalize(up_n + (t * rn.x + vec3(0.0, 1.0, 0.0) * rn.y) * 1.1);

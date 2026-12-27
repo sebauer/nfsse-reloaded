@@ -39,7 +39,7 @@
     [1850, 6, 15, 30, 44, 40, 20], [1910, 8, 22, 40, 50, 30, 0], [1945, 10, 30, 52, 40, 10, 0]],
   "right_rise": [[1000, -40], [1008, 2], [1020, 3], [1036, -40], [1258, -40], [1268, 15], [1283, 15], [1294, -40], [1548, -40], [1556, 5], [1566, 5], [1574, -40]],
   "right_rise_low": [[634, -40], [641, 9], [653, 9], [661, -40], [782, -40], [786, -0.6], [794, -1.6], [812, -1.6], [820, -0.6], [824, -40]],
-  "flat": [{"nodes": [795, 811], "side": "r", "a": [2, 34], "h": -1.5}],
+  "flat": [{"nodes": [794, 818], "side": "r", "a": [2.5, 60], "h": -2.6}],
   "_flat": "a level piece of land beside the road, h = over its edge",
   "_right_rise": "land on the sea side that stands higher than the road (m above it, -40 = none): closes the view before a reveal",
 
@@ -67,7 +67,7 @@
 
   "palette": {
     "asphalt": "#57595c", "paver": "#cdbb9c", "paver2": "#b98f6c", "sand": "#d6c4a3", "sand_wet": "#b89c72", "dune": "#ecd3a0",
-    "grass_fresh": "#66703c", "straw": "#b8a274", "dry": "#a3916e", "sagebrush": "#83835f", "chaparral": "#626643", "duff": "#6a4f37", "rock_sur": "#8d867b", "rock_sur2": "#6f695f", "lawn": "#5b6534", "grass_gold": "#b69f5c", "grass_dry": "#c6b077", "scrub": "#55703c", "wood": "#3c5f38", "forest_floor": "#75693d",
+    "grass_fresh": "#66703c", "straw": "#b8a274", "dry": "#a3916e", "sagebrush": "#878263", "chaparral": "#626643", "duff": "#6a4f37", "rock_sur": "#8d867b", "rock_sur2": "#6f695f", "lawn": "#5b6534", "grass_gold": "#b69f5c", "grass_dry": "#c6b077", "scrub": "#55703c", "wood": "#3c5f38", "forest_floor": "#75693d",
     "rock_red": "#a86c4c", "rock_ochre": "#c79c70", "rock_pale": "#c9b08a", "rock_grey": "#9a8f82", "seabed": "#8fb59a",
     "white": "#ebe6db", "cream": "#ddd0b6", "coral": "#d49a80", "mint": "#b7c8bd", "butter": "#dcc79a", "sky": "#a9bcc8", "rose": "#d3a79a", "terracotta": "#a5603f",
     "glass": "#2f5a70", "turquoise": "#628e88", "signal": "#b8402f", "navy": "#23405e", "timber": "#8e6b4a", "timber_grey": "#a39a8b", "steel": "#b9bfc3", "dark": "#33363a",
@@ -82,7 +82,7 @@
     {"nodes": [1620, 1740], "grass": ["straw", "chaparral"], "rock": ["rock_sur", "rock_sur2"], "dry": 0.5, "floor": 0.3},
     {"nodes": [1740, 1943], "grass": ["duff", "forest_floor"], "rock": ["rock_sur", "rock_grey"], "dry": 0.45, "floor": 1.0}
   ],
-  "shoulder": [[-44, 1], [240, 0], [556, 1], [985, 2], [1130, 1], [1740, 3]],
+  "shoulder": [[-44, 1], [240, 0], [556, 1], [985, 2], [1130, 1], [1648, 0], [1668, 1], [1740, 3]],
   "_shoulder": "from this node on, what lies between the asphalt and the wall: 0 pavement, 1 gravel into grass, 2 sand, 3 needles and grass",
 
   "edges": [
@@ -189,8 +189,8 @@
     {"nodes": [1700, 1750], "side": "l", "a": [4, 60],  "per_ha": 110, "clump": 0.2, "shapes": {"redwood": 5, "pine": 1}, "gap": 5, "slope": 0.9},
     {"nodes": [1742, 1934], "side": "l", "a": [1.2, 11], "per_ha": 270, "clump": 0.05, "shapes": {"redwood": 1}, "gap": 5.2, "clear": [[1816, 1836]], "scale": [0.8, 1.2]},
     {"nodes": [1742, 1930], "side": "r", "a": [1.2, 11], "per_ha": 270, "clump": 0.05, "shapes": {"redwood": 1}, "gap": 5.2, "clear": [[1758, 1786], [1862, 1876], [1908, 1930]], "scale": [0.8, 1.2]},
-    {"nodes": [1742, 1934], "side": "l", "a": [11, 130], "per_ha": 130, "clump": 0.12, "shapes": {"redwood": 1}, "gap": 5.4, "clear": [[1816, 1836]], "scale": [0.75, 1.25]},
-    {"nodes": [1742, 1930], "side": "r", "a": [11, 85],  "per_ha": 130, "clump": 0.12, "shapes": {"redwood": 1}, "gap": 5.4, "clear": [[1754, 1790], [1859, 1879], [1904, 1930]], "scale": [0.75, 1.25]},
+    {"nodes": [1742, 1934], "side": "l", "a": [11, 130], "per_ha": 105, "clump": 0.12, "shapes": {"redwood": 1}, "gap": 5.4, "clear": [[1816, 1836]], "scale": [0.75, 1.25]},
+    {"nodes": [1742, 1930], "side": "r", "a": [11, 85],  "per_ha": 105, "clump": 0.12, "shapes": {"redwood": 1}, "gap": 5.4, "clear": [[1754, 1790], [1859, 1879], [1904, 1930]], "scale": [0.75, 1.25]},
     {"nodes": [1740, 1934], "side": "l", "a": [0.8, 22], "per_ha": 3000, "clump": 0.18, "shapes": {"fern": 1}, "gap": 0.85, "scale": [0.8, 1.5]},
     {"nodes": [1740, 1930], "side": "r", "a": [0.8, 20], "per_ha": 3000, "clump": 0.18, "shapes": {"fern": 1}, "gap": 0.85, "scale": [0.8, 1.5]}
   ],

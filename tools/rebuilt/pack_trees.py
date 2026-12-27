@@ -63,8 +63,8 @@ def own_field():
 def straw():
     """A tuft of dry grass, its foot on the left edge: 512 x 256, over the last of the needle twigs."""
     S = 3; w, h = 512 * S, 256 * S; im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im); rng = np.random.default_rng(5)
-    for i in range(150):
-        y0 = h * (0.5 + 0.44 * rng.uniform(-1, 1)); L = w * rng.uniform(0.35, 0.96) * (1 - 0.35 * abs(y0 / h - 0.5)); k = rng.normal(0, 0.16) + 0.5 * (y0 / h - 0.5); g = int(rng.uniform(150, 250)); p = []
+    for i in range(110):
+        y0 = h * (0.5 + 0.17 * rng.normal(0, 1)); L = w * rng.uniform(0.30, 0.97) * max(1 - 1.5 * abs(y0 / h - 0.5) ** 1.3, 0.3); k = rng.normal(0, 0.14) + 0.85 * (y0 / h - 0.5); g = int(rng.uniform(150, 250)); p = []
         for t in np.linspace(0, 1, 9): p.append((L * t, y0 + h * (k * t + 0.35 * k * t * t)))
         for a, b, t in zip(p, p[1:], np.linspace(1, 0.15, 8)): d.line([a, b], fill=(g, g, int(g * 0.94), 255), width=max(int(5.2 * S * t ** 0.6), 2))
         if rng.uniform() < 0.45:                                                       # an ear

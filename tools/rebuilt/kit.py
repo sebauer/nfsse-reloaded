@@ -186,7 +186,7 @@ class Hotel:
     def side_walls(self, faces, n):
         """Relief for the end walls: a band at every floor, a glazed stair in a recess with its frame, a rain pipe."""
         for F, W in faces:
-            y0, y1 = self.g, self.g + n * FLOOR; acc = shade(self.acc, 0.9) if self.h["accent"] != "white" else shade(self.col, 0.82)
+            y0, y1 = self.g, self.g + n * FLOOR; acc = shade(self.col, 0.78)
             for i in range(1, n): F.box(-W / 2, W / 2, y0 + i * FLOOR - 0.14, y0 + i * FLOOR + 0.06, 0, 0.05, "rb_stucco", self.white)
             for x in (-1.25, 1.05): F.box(x, x + 0.20, y0, y1, 0, 0.22, "rb_stucco", acc)
             F.flat(-1.05, 1.05, y0, y1, 0.03, "rb_stucco", occ(acc, 0.15))

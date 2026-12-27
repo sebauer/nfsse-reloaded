@@ -18,9 +18,13 @@ const SHADERS := "res://src/rebuilt/shaders/"
 const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "dry_ground_rocks", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"grass": "lawn", "sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "dry": "ground037"}}
 const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
-const LOD := {"oak": 130.0, "scrub": 60.0, "street_": 110.0, "sycamore": 130.0, "pepper": 120.0, "pine": 150.0, "cypress": 150.0, "gum": 170.0, "redwood": 110.0, "palm_": 150.0,
+const LOD := {"oak": 130.0, "scrub": 60.0, "street_": 110.0, "sycamore": 130.0, "pepper": 120.0, "pine": 150.0, "cypress": 150.0, "gum": 170.0, "redwood": 75.0, "palm_": 150.0,
 	"bung_": 170.0, "ding_": 200.0, "flat_": 200.0, "shop_": 170.0, "span_": 200.0, "villa_": 260.0, "coast_": 220.0}         # ... of some sooner
-const CELL := 60.0
+## Trees whose shadow is thrown by their far picture (4 triangles instead of a thousand leaf cards).
+const CARD_SHADOW := ["oak", "street_", "sycamore", "pepper", "pine", "cypress", "gum", "redwood", "palm_"]
+## What the car's paint does not need to reflect (ReimaginedMaterial.DETAIL_LAYER: its probe leaves that layer out).
+const NOT_MIRRORED := ["scrub", "bed_", "hedge_", "straw_", "ice_", "fern", "dune_grass", "grass_edge", "agave", "shaft", "oak_far", "pine_far", "scrub_far"]
+const SHADE := 200.0             # m up to which trees throw shadows (the sun's shadow map ends at 100)
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
 const REACH := {"shaft": 260.0, "fern": 90.0, "straw_": 80.0, "dune_grass": 260.0, "ice_": 160.0, "agave": 200.0, "bench": 300.0, "post": 300.0, "rock_": 1800.0, "lamp": 700.0, "pole": 900.0, "guard_tower": 1400.0, "grass_edge": 60.0, "hedge_": 500.0,
 	"bed_": 260.0, "planter": 600.0, "path_lamp": 450.0, "bin": 200.0, "bollard": 200.0, "beach_set": 900.0, "parasol_": 900.0, "towel_": 300.0, "table": 250.0, "crossing_sign": 400.0, "shelter": 600.0, "volleyball": 500.0, "flag_": 700.0,
@@ -119,7 +123,7 @@ static func _glb(path: String) -> Node3D:
 	return doc.generate_scene(st) as Node3D
 
 ## Plants, houses, lamps ... of one zone: a MultiMesh per piece and shape; shapes that get simpler
-## early (LOD) or end soon (REACH) in cells of CELL metres, so that the change comes where it should (Godot measures from a MultiMesh's middle).
+## early (LOD) or end soon (REACH) in cells (three quarters of that range wide), so that the change comes where it should (Godot measures from a MultiMesh's middle).
 func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 	for k: String in zone.get("pieces", {}):
 		for shape: String in zone.pieces[k]:
@@ -132,20 +136,26 @@ func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 			for p: String in LOD:
 				if shape.begins_with(p): lod = LOD[p]; by_cell = two
 			if reach > 0.0 and reach < 420.0: by_cell = true
+			var cell := clampf((lod if two else reach) * 0.75, 50.0, 180.0); var small := (reach > 0.0 and reach < 420.0) or _starts(shape, NOT_MIRRORED); var card := two and _starts(shape, CARD_SHADOW)
 			var cells := {}
 			for r: Array in all:
-				var c := Vector2i(floori(float(r[0]) / CELL), floori(float(r[2]) / CELL)) if by_cell else Vector2i.ZERO
+				var c := Vector2i(floori(float(r[0]) / cell), floori(float(r[2]) / cell)) if by_cell else Vector2i.ZERO
 				if not cells.has(c): cells[c] = []
 				cells[c].append(r)
 			for rows: Array in cells.values():
 				var centre := Vector3.ZERO
 				for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
 				var near := _place(parent, _multimesh(lib[shape], rows, centre), centre, "%s_%s_%s" % [parent.name, k, shape])
-				if _starts(shape, NO_SHADOW): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if card or _starts(shape, NO_SHADOW): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				near.visibility_range_end = lod if two else reach
+				if small: near.layers = ReimaginedMaterial.DETAIL_LAYER
 				if two:
 					var far := _place(parent, _multimesh(lib[shape + "__far"], rows, centre), centre, near.name + "_far"); far.visibility_range_begin = lod; far.visibility_range_end = reach
 					far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					if small: far.layers = ReimaginedMaterial.DETAIL_LAYER
+					if card:
+						var shade := _place(parent, far.multimesh, centre, near.name + "_shade"); shade.visibility_range_end = SHADE; shade.layers = ReimaginedMaterial.DETAIL_LAYER
+						shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 func _place(parent: Node3D, mm: MultiMesh, at: Vector3, n: String) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.name = n; mi.position = at; parent.add_child(mi); mi.add_to_group("rebuilt_inst")
@@ -243,7 +253,7 @@ func far_plane(other: float) -> float:
 # --- panel ---
 ## Panel tab "Reimagined", group "Rebuilt track": the switch (default off, --rebuilt); reloads the track.
 func add_control(box: VBoxContainer, reload: Callable) -> void:
-	_check = CheckBox.new(); _check.text = "Rebuilt track (blockout, CL1)"; _check.focus_mode = Control.FOCUS_NONE
+	_check = CheckBox.new(); _check.text = "Rebuilt track (CL1, work in progress)"; _check.focus_mode = Control.FOCUS_NONE
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: _check.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	_check.button_pressed = enabled
 	_check.tooltip_text = "A completely new world around the same road (docs/REBUILT.md), instead of the original scenery or the Reimagined look.\nNeeds the world built by tools/rebuilt/build_world.py. Reloads the track. --rebuilt"

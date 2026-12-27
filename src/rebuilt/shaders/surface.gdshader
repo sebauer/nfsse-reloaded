@@ -36,14 +36,17 @@ void fragment() {
 	}
 	vec3 own = COLOR.rgb * (1.0 + twice);
 	vec3 col = mix(d, d / mean, tinted) * own;
-	vec3 n1 = texture(noise_tex, (wp.xz + wp.yy * vec2(0.37, 0.61)) / 5.3).rgb, n2 = texture(noise_tex, (wp.xz + wp.yy * vec2(-0.5, 0.31)) / 31.0).rgb;
+	vec3 n1 = vec3(0.5), n2 = vec3(0.5); float blotch = 0.0;
+	if (dirt > 0.0) {
+	n1 = texture(noise_tex, (wp.xz + wp.yy * vec2(0.37, 0.61)) / 5.3).rgb; n2 = texture(noise_tex, (wp.xz + wp.yy * vec2(-0.5, 0.31)) / 31.0).rgb;
 	// age: large soft blotches; on walls also streaks that ran down
 	float up = abs(wn.y);
-	float blotch = smoothstep(0.40, 0.72, n1.r * 0.55 + n2.g * 0.45);
+	blotch = smoothstep(0.40, 0.72, n1.r * 0.55 + n2.g * 0.45);
 	float run = dot(wp.xz, normalize(vec2(-wn.z, wn.x) + 1e-4));
 	float streak = smoothstep(0.52, 0.80, texture(noise_tex, vec2(run / 2.1, wp.y / 34.0)).b) * (1.0 - smoothstep(0.3, 0.6, up)) * smoothstep(0.35, 0.6, n2.r);
 	col *= mix(vec3(1.0), vec3(0.70, 0.67, 0.62), dirt * clamp(blotch * 0.55 + streak * 0.55, 0.0, 1.0));
 	col *= 1.0 + 0.10 * dirt * (n2.b - 0.5);
+	}
 	if (spots > 0.0) {
 		vec3 n3 = texture(noise_tex, wp.xz / 1.35).rgb; col *= 1.0 - spots * (0.30 * smoothstep(0.66, 0.72, n3.g) + 0.22 * smoothstep(0.60, 0.80, n3.r * 0.5 + n1.b * 0.5) + 0.18 * smoothstep(0.55, 0.75, n2.r));
 	}

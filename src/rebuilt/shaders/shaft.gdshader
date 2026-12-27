@@ -8,7 +8,7 @@ void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz; float L = length(MODEL_MATRIX[1].xyz), w = length(MODEL_MATRIX[0].xyz);
 	vec3 p = o + sun_dir * UV.y * L, v = CAMERA_POSITION_WORLD - p; vec3 s = normalize(cross(sun_dir, v));
 	p += s * UV.x * w * (0.7 + 0.5 * UV.y);
-	float d = length(CAMERA_POSITION_WORLD - (o + sun_dir * 0.4 * L)); fade = smoothstep(9.0, 28.0, d) * (1.0 - smoothstep(150.0, 250.0, d)) * smoothstep(0.02, 0.35, length(cross(sun_dir, normalize(v))));
+	float d = length(CAMERA_POSITION_WORLD - (o + sun_dir * 0.4 * L)); fade = smoothstep(16.0, 45.0, d) * (1.0 - smoothstep(150.0, 250.0, d)) * smoothstep(0.15, 0.55, length(cross(sun_dir, normalize(v))));
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(p, 1.0)).xyz;
 }
 void fragment() {
