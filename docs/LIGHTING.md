@@ -1691,7 +1691,7 @@ default 1, 0 = off; `--nosunglare`), "Sun glare size" (`--glaresize=<k>`, 0.5 ..
 
 Godot's own dynamic global illumination, on by default since 2026-12-27 (the owner's decision). Off: `--nosdfgi` or the
 panel's checkbox (Graphics → "Quality & performance"); the picture is then as without it (cost not compared). Open: the
-AL3 canyon (seg 612) comes out much darker than with the flat ambient; the cost on tracks with tunnels is not measured.
+cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
 
 - **It replaces the flat ambient, it does not add to it** (Godot 4.7.2, scene_forward_clustered.glsl: `mix` by the GI
   buffer's alpha, for the ambient and for the sky's reflection). From about 70 % of the last cascade's reach it fades
@@ -1711,16 +1711,39 @@ AL3 canyon (seg 612) comes out much darker than with the flat ambient; the cost 
   sea and the landscape sample the picture themselves and do not change; what else reads the radiance map (sky
   reflections beyond the cascades and in the mirror) takes the tinted colour while SDFGI is on. A sky much greener than
   the ambient but not bluer would not be caught.
-- **Tunnels** (`_tunnel_copy`, `_apply_tunnel`, "SDFGI tunnel light"): the flat ambient, with the tunnel darkness (1.1.1),
+- **Tunnels** (`_tunnel_copy`, `_apply_rest`, "SDFGI tunnel light"): the flat ambient, with the tunnel darkness (1.1.1),
   does nothing inside the cascades. The lamps do reach the voxels (dynamic lights, up to 128 per cascade; CY1 has 46 on,
   AL1's tunnels have none), but the walls' textures have the darkness painted in (1 ... 2 %) and a voxel stores 5 bits per
   channel, so 66 ... 97 % of their texels were exactly black and bounced nothing. The strips of the chunks with tunnel
   nodes therefore go into the voxels as undrawn copies with another end of fragment() (`VOXEL_CODE`): their colour
-  raised to `WALL_ALBEDO`, plus a weak light of their own, `tunnel_k` × the flat ambient (× the track's
+  raised to `WALL_ALBEDO`, plus a weak light of their own (`gi_rest`), `tunnel_k` × the flat ambient (× the track's
   `tunnel_ambient`). Only GI rays that hit a tunnel wall bring it back, so it fades out at the portals by itself.
-- **Canyons:** a deep canyon gets much darker than with the flat ambient (AL3 seg 612: -64 %). That is the walls'
-  occlusion (without them in the voxels the road is as bright as today), on textures that are painted dark already.
-  Raising the walls' colour as in the tunnels hardly helps there. Not compensated.
+- **Canyons** (`_apply_rest`, "SDFGI shade light", 2026-12-27): AL3's canyon (seg 560 ... 720, around the tunnel at 616 ... 639)
+  came out nearly black. Measured at seg 584 (road, linear, Look Classic without grade): the new day light (1.1.3) takes
+  20 % off, SDFGI 78 %. That is the walls' occlusion: the road sees 23 % of the sky, and the rock is painted so dark
+  (2 ... 9 %, the snow above it 23 %) that hardly anything bounces back. In the Modern look's film curve the rest falls into the
+  toe. So the terrain gives a weak light back outdoors too, as the tunnels' walls do: a ray that meets it brings
+  `shade_k` × the flat ambient (uniform `gi_rest`, added in the voxel pass only, never drawn). A spot gets as much of
+  it as the terrain hides of the sky, so it needs no list of canyons and open ground hardly changes (table).
+- **Below the horizon** (`LOW_MAX`): the sky shader repeats the picture's last pixel there. On AL3 that is white snow, 13 ×
+  the sky's mean, and the terrain is an open shell: it shone in under the walls' feet as a glowing band in the dark
+  canyon. The radiance map (not the visible sky) now holds at most `LOW_MAX` × the sky's light from above there. Of the standard
+  pictures only AL3's is far over it (TR5 1.4, TR3 1.1).
+- **Not in the T variants** (`_evening`): both would change them (AL3 T's canyon twice as bright). It has the same
+  glowing wall feet and a nearly black car; open, the owner's decision.
+
+  | Linear luminance (Modern), before -> after | Whole picture | Road beside the car |
+  |---|---|---|
+  | AL3 612 (canyon, half in the sun) | 0.092 -> 0.122 | 0.008 -> 0.040 |
+  | AL3 584 (canyon) | 0.039 -> 0.041 (the glow is gone) | 0.003 -> 0.034 (flat ambient 0.037) |
+  | AL3 676 (canyon) | 0.027 -> 0.046 | 0.005 -> 0.037 |
+  | AL2 1600 (rock shade) | 0.037 -> 0.041 | 0.012 -> 0.020 (flat ambient 0.018) |
+  | CY2 330 (street walls) | 0.183 -> 0.188 | 0.022 -> 0.026 |
+  | AL1 200, AL3 1335 (open) | 0.107 -> 0.108, 0.211 -> 0.211 | 0.113 -> 0.115, 0.196 -> 0.203 |
+  | AL1 1602 (tunnel), CL3 T 143 | unchanged | unchanged |
+
+  Ruled out: a brighter painted zenith (AL3's is only 13 % under the sky's mean, AL2's 23 %); raising the walls' colour alone (-61 %
+  instead of -64 %); only steep faces giving light back (the rock stays darker). The limit now is the painted rock.
 - **What is voxelised** (`_tag`): Godot takes every `GeometryInstance3D` with `gi_mode` STATIC, its default. While
   SDFGI is on everything is set to DISABLED (it still receives the light) except the track's own surfaces without
   the water and the fences, the near distant landscape and the 3D models / two-sided bitmaps of at least `PROP_MIN`.
@@ -1991,6 +2014,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
 | "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
 | "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |
+| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`, `_evening`; `gi_rest` in TRACK_SHADER and ReimaginedMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the T variants, nor in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL2 1600; no change: AL1 200, AL3 1335, CL3 T 143 |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
 | Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
 | Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
