@@ -156,6 +156,9 @@ class Land:
         H = np.minimum(np.maximum(nat, lo), up)
         steep = wall * sstep(2, 7, b) * (H < nat - 1.0)          # ledges in the rock walls
         H = H + steep * 1.3 * np.sin(H * 0.85 + 2.2 * noise(x / 24, z / 24, 31))
+        for q in t.get("flat", []):
+            e = np.minimum(sstep(q["nodes"][0] - 4, q["nodes"][0], s), sstep(q["nodes"][1] + 4, q["nodes"][1], s)) * sstep(0, q["a"][0], ap) * sstep(q["a"][1] + 14, q["a"][1], ap) * (left == (q["side"] == "l"))
+            H = H * (1 - e) + (hr + q["h"]) * e
         # --- down to the sea ---
         ct = np.maximum(curve(t["cliff_tan"], s) * (1 + 0.45 * fbm(x / 21, z / 21, 3, 17)), 0.5)
         outer = np.maximum(sstep(1500, 1950, s) * sstep(250, 500, ap), (s < -30) * sstep(200, 400, ap))   # the outer coast: gentler

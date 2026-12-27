@@ -95,6 +95,7 @@ class Face:
 
 # --- buildings ---
 class Hotel:
+    fl = FLOOR                      # floor height of punched()
     """One building from a table entry: type, w, d, floors, colours. `mesh` holds the result."""
 
     def __init__(self, sh, h, seed):
@@ -149,9 +150,9 @@ class Hotel:
         """A floor of single windows in a plastered wall."""
         n, b = self.bays(W, about); col = self.col if col is None else col
         for i in range(n):
-            x = -W / 2 + i * b; a, c = x + b * (0.5 - share / 2), x + b * (0.5 + share / 2); room = (x, b, y, FLOOR, i, i_floor)
-            if simple: F.flat(x, x + b, y, y + FLOOR, 0, mat, col); F.glass(a, c, y + sill, y + head, 0.02, room); continue
-            s = 0.08 if french else sill; F.wall(x, x + b, y, y + FLOOR, (a, c, y + s, y + head), 0.24, mat, col)
+            x = -W / 2 + i * b; a, c = x + b * (0.5 - share / 2), x + b * (0.5 + share / 2); room = (x, b, y, self.fl, i, i_floor)
+            if simple: F.flat(x, x + b, y, y + self.fl, 0, mat, col); F.glass(a, c, y + sill, y + head, 0.02, room); continue
+            s = 0.08 if french else sill; F.wall(x, x + b, y, y + self.fl, (a, c, y + s, y + head), 0.24, mat, col)
             F.window(a, c, y + s, y + head, 0.24, room, self.frame, nx, 0.0 if not french else 0.78)
             if not french: F.box(a - 0.08, c + 0.08, y + s - 0.07, y + s, -0.02, 0.10, "rb_stucco", self.white)
             if surround is not None:
@@ -182,6 +183,16 @@ class Hotel:
                 x = min(max(-W / 2 + i * b, -W / 2 + 0.09), W / 2 - 0.09); q = depth if out is None else float(np.interp(x, [t[0] for t in out], [t[1] for t in out]))
                 F.box(x - 0.09, x + 0.09, y, y + FLOOR - 0.24, 0, q - 0.45, "rb_stucco", occ(self.col, 0.12))
 
+    def side_walls(self, faces, n):
+        """Relief for the end walls: a band at every floor, a glazed stair in a recess with its frame, a rain pipe."""
+        for F, W in faces:
+            y0, y1 = self.g, self.g + n * FLOOR; acc = shade(self.acc, 0.9) if self.h["accent"] != "white" else shade(self.col, 0.82)
+            for i in range(1, n): F.box(-W / 2, W / 2, y0 + i * FLOOR - 0.14, y0 + i * FLOOR + 0.06, 0, 0.05, "rb_stucco", self.white)
+            for x in (-1.25, 1.05): F.box(x, x + 0.20, y0, y1, 0, 0.22, "rb_stucco", acc)
+            F.flat(-1.05, 1.05, y0, y1, 0.03, "rb_stucco", occ(acc, 0.15))
+            for i in range(n): F.glass(-0.95, 0.95, y0 + i * FLOOR + 0.35, y0 + i * FLOOR + 2.9, 0.045, (-1.5, 3, y0 + i * FLOOR, FLOOR, 0, i), (0.7, 0.78, 0.78)); F.box(-0.03, 0.03, y0 + i * FLOOR + 0.35, y0 + i * FLOOR + 2.9, 0.045, 0.09, "rb_paint", self.metal)
+            F.box(W / 2 - 0.7, W / 2 - 0.58, 0.2, y1, 0, 0.12, "rb_metal", (0.42, 0.41, 0.39, 0.1))
+
     # --- types ---
     def _curve(self):
         """The bay's white hotel: balconies that swell and shrink from floor to floor like a wave running along the front."""
@@ -193,6 +204,7 @@ class Hotel:
             self.loggias(F[0][0], w, y, i, 4.5, 2.0, soffit="wood" if i % 3 == 0 else None, out=list(zip(xs, wave)))
             for k in (1, 2): self.punched(F[k][0], F[k][1], y, i, 5.2, 0.35, 2.6, 0.34, nx=2)
             self.punched(F[3][0], w, y, i, 4.5, simple=True)
+        self.side_walls(F[1:3], n)
         y = y0 + n * FLOOR; edge = [(x, 2.7 + 0.5 * math.sin(x / w * 7.8 + n * 0.62) - 1.6 * (abs(x) > w / 2 - 0.2)) for x in xs]; F[0][0].balcony(-w / 2, w / 2, y, edge, self.white, "glass", self.metal, 0.40, "wood")
         # the roof terrace: a set-back glass pavilion under a thin floating slab
         pw, pd = w * 0.72, d * 0.55
@@ -217,6 +229,7 @@ class Hotel:
             for k, (F, W) in enumerate(self.faces(bw, bd, 0)):
                 if k == 0: self.loggias(F, W, y, i, 4.3, 1.75, "glass" if self.seed % 2 else "bars", None, fins=2 if self.seed % 2 else 1)
                 else: self.punched(F, W, y, i, 5.0, 0.9, 2.5, 0.30, simple=k == 3)
+        self.side_walls(self.faces(bw, bd, 0)[1:3], n)
         self.roof(bw, bd, self.g + n * FLOOR)
 
     def _steps(self):

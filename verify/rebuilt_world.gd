@@ -53,6 +53,7 @@ func _initialize() -> void:
 		var q := RebuiltWorld._json("%s/%s.json" % [dir, z])
 		for k: String in q.pieces:
 			for shape: String in q.pieces[k]:
+				if shape == "shaft": continue                        # light between the trees, not a thing
 				var f: PackedVector3Array = lib[shape]; var r := 0.0
 				for p in f: r = maxf(r, Vector2(p.x, p.z).length())
 				for row: Array in q.pieces[k][shape]:

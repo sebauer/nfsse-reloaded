@@ -16,6 +16,7 @@ uniform float rough = 1.0;
 uniform float spec = 0.4;
 uniform float through = 0.0;
 uniform float ao_map = 1.0;
+uniform float spots = 0.0;             // stains and old chewing gum on pavements
 uniform float twice = 0.0;             // the colour is a factor stored at half its value (plants' bark)
 uniform vec2 joints = vec2(0.0);       // m between joints cut into the surface along u and v (0 = none)
 varying vec3 wp;
@@ -43,6 +44,9 @@ void fragment() {
 	float streak = smoothstep(0.52, 0.80, texture(noise_tex, vec2(run / 2.1, wp.y / 34.0)).b) * (1.0 - smoothstep(0.3, 0.6, up)) * smoothstep(0.35, 0.6, n2.r);
 	col *= mix(vec3(1.0), vec3(0.70, 0.67, 0.62), dirt * clamp(blotch * 0.55 + streak * 0.55, 0.0, 1.0));
 	col *= 1.0 + 0.10 * dirt * (n2.b - 0.5);
+	if (spots > 0.0) {
+		vec3 n3 = texture(noise_tex, wp.xz / 1.35).rgb; col *= 1.0 - spots * (0.30 * smoothstep(0.66, 0.72, n3.g) + 0.22 * smoothstep(0.60, 0.80, n3.r * 0.5 + n1.b * 0.5) + 0.18 * smoothstep(0.55, 0.75, n2.r));
+	}
 	float j = 0.0;
 	if (joints.x > 0.0) j = line(UV.x + (joints.y > 0.0 ? 0.5 * joints.x * mod(floor(UV.y / joints.y + 0.5), 2.0) : 0.0), joints.x, max(fwidth(UV.x), 0.004));
 	if (joints.y > 0.0) j = max(j, line(UV.y, joints.y, max(fwidth(UV.y), 0.004)));

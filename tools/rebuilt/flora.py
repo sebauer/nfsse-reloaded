@@ -81,10 +81,10 @@ def palm(kind, h, seed, far=False):
             for i in range(26):                                                     # stubs of cut fronds
                 a = i * 2.39996; y = -0.15 - 0.9 * i / 26; b = top + d * y; o = np.array([math.sin(a), 0.75, math.cos(a)]); m.tube([b + o * (0.33, 0, 0.33), b + o * (0.62, 0.42, 0.62)], [0.075, 0.05], tint(0.66, 0.52, 0.36, 0.3), 4, False, True)
     else:
-        top, d = trunk(m, h, lean, 0.24, 0.13, sides, seed, 0.6, 5 if far else 11, (0.86, 0.78, 0.68)); n = 20 if far else 42
+        top, d = trunk(m, h, lean, 0.185, 0.115, sides, seed, 0.7, 5 if far else 11, (0.66, 0.60, 0.53)); n = 20 if far else 42
         for i in range(n):
             q = (i + 0.5) / n; g = rng.uniform(0.88, 1.1)
-            fan_leaf(m, top + d * (0.35 - 0.3 * q), i * 2.39996, 1.45 - 1.95 * q + rng.normal(0, 0.2), rng.uniform(0.8, 1.35), rng.uniform(1.15, 1.5) * (1.25 if far else 1), rng, False, np.array([1.05, 0.97, 0.75] if q > 0.8 else [1, 1, 1]) * g, 0.2 * q)
+            fan_leaf(m, top + d * (0.35 - 0.3 * q), i * 2.39996, 1.45 - 1.95 * q + rng.normal(0, 0.2), rng.uniform(0.8, 1.35), rng.uniform(1.15, 1.5) * (1.25 if far else 1), rng, False, np.array([0.95, 0.80, 0.62] if q > 0.8 else [0.80, 0.80, 0.82]) * g, 0.2 * q)
         k = 14 if far else 30
         for i in range(k):
             q = (i + 0.5) / k; fan_leaf(m, top - d * (0.1 + 1.5 * q), i * 2.39996, -0.75 - 0.5 * rng.uniform(), 0.28, 1.15, rng, True, tint(rng.uniform(0.7, 1.0))[:3], 0.35)

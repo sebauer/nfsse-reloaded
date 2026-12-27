@@ -18,14 +18,15 @@ const SHADERS := "res://src/rebuilt/shaders/"
 const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "dry_ground_rocks", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"grass": "lawn", "sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "dry": "ground037"}}
 const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
-const LOD := {"broadleaf": 160.0, "olive": 140.0, "ficus": 160.0, "cypress": 160.0, "pine_umbrella": 180.0, "house_": 220.0, "shrub": 130.0, "conifer": 220.0}         # ... of some sooner
-const CELL := 110.0
+const LOD := {"oak": 130.0, "scrub": 60.0, "street_": 110.0, "sycamore": 130.0, "pepper": 120.0, "pine": 150.0, "cypress": 150.0, "gum": 170.0, "redwood": 110.0, "palm_": 150.0,
+	"bung_": 170.0, "ding_": 200.0, "flat_": 200.0, "shop_": 170.0, "span_": 200.0, "villa_": 260.0, "coast_": 220.0}         # ... of some sooner
+const CELL := 60.0
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
-const REACH := {"tuft": 260.0, "fern": 200.0, "agave": 320.0, "bench": 500.0, "post": 420.0, "shrub": 900.0, "hut_": 1400.0, "rock_": 1800.0,
-	"lamp": 1100.0, "pole": 1100.0, "guard_tower": 1600.0, "grass_edge": 90.0, "hedge_": 1100.0, "bed_": 600.0, "planter": 1100.0, "path_lamp": 700.0,
-	"bin": 300.0, "bollard": 300.0, "beach_set": 1500.0, "table": 500.0, "signal": 800.0, "crossing_sign": 600.0, "shelter": 1000.0, "volleyball": 900.0, "flag_": 1100.0}
-const NO_SHADOW := ["tuft", "grass_edge", "bed_0", "bed_1", "bed_2", "bed_3", "bed_4", "bed_5", "bin", "bollard", "crossing_sign", "volleyball", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
-const PLANTS := ["palm", "pine", "cypress", "conifer", "broadleaf", "olive", "shrub", "tuft", "fern", "agave"]                  # (and what else lets light through: the leaf material)
+const REACH := {"shaft": 260.0, "fern": 90.0, "straw_": 80.0, "dune_grass": 260.0, "ice_": 160.0, "agave": 200.0, "bench": 300.0, "post": 300.0, "rock_": 1800.0, "lamp": 700.0, "pole": 900.0, "guard_tower": 1400.0, "grass_edge": 60.0, "hedge_": 500.0,
+	"bed_": 260.0, "planter": 600.0, "path_lamp": 450.0, "bin": 200.0, "bollard": 200.0, "beach_set": 900.0, "parasol_": 900.0, "towel_": 300.0, "table": 250.0, "crossing_sign": 400.0, "shelter": 600.0, "volleyball": 500.0, "flag_": 700.0,
+	"hydrant": 200.0, "meter": 160.0, "news_": 200.0, "board_": 300.0, "picnic": 300.0, "scrub_": 900.0}
+const NO_SHADOW := ["straw_", "grass_edge", "bed_", "fern", "ice_", "agave", "bin", "bollard", "crossing_sign", "volleyball", "sail_out", "oak_far", "pine_far", "scrub_far", "redwood_far", "shaft", "meter", "news_", "hydrant", "towel_", "dune_grass"]
+const ALIAS := {"twigs": "flora", "far": "flora"}          # materials that share a shader
 
 var enabled := false             # --rebuilt / the panel's "Rebuilt track"
 var active := false              # the world of the current track is shown
@@ -83,14 +84,14 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 	var props := _glb(dir + "/props.glb")
 	if props != null:
 		for mi in props.find_children("*", "MeshInstance3D", true, false):
-			var m := (mi as MeshInstance3D).mesh; _set_materials(m, _is_plant(mi.name)); lib[str(mi.name)] = m
+			var m := (mi as MeshInstance3D).mesh; _set_materials(m); lib[str(mi.name)] = m
 		props.free()
 	for z: String in (world.get("zones", []) as Array) + [str(world.get("far", ""))]:
 		var g := _glb("%s/%s.glb" % [dir, z]) if z != "" else null
 		if g == null: continue
 		g.name = z; root.add_child(g)
 		for mi: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
-			_set_materials(mi.mesh, false); counts.pieces += 1; counts.triangles += _tris(mi.mesh)
+			_set_materials(mi.mesh); counts.pieces += 1; counts.triangles += _tris(mi.mesh)
 			if str(mi.name).contains("water") or z == str(world.get("far", "")): mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.add_to_group("rebuilt")
 		_instances(g, _json("%s/%s.json" % [dir, z]), lib)
@@ -108,8 +109,8 @@ static func _tris(m: Mesh) -> int:
 	for s in m.get_surface_count(): n += (m as ArrayMesh).surface_get_array_index_len(s) / 3
 	return n
 
-static func _is_plant(n: String) -> bool:
-	return PLANTS.any(func(p: String) -> bool: return n.begins_with(p))
+static func _starts(n: String, list: Array) -> bool:
+	return list.any(func(p: String) -> bool: return n.begins_with(p))
 
 static func _glb(path: String) -> Node3D:
 	if not FileAccess.file_exists(path): return null
@@ -118,7 +119,7 @@ static func _glb(path: String) -> Node3D:
 	return doc.generate_scene(st) as Node3D
 
 ## Plants, houses, lamps ... of one zone: a MultiMesh per piece and shape; shapes that get simpler
-## early (LOD) in cells of CELL metres, so that the change comes where it should (Godot measures from a MultiMesh's middle).
+## early (LOD) or end soon (REACH) in cells of CELL metres, so that the change comes where it should (Godot measures from a MultiMesh's middle).
 func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 	for k: String in zone.get("pieces", {}):
 		for shape: String in zone.pieces[k]:
@@ -126,10 +127,11 @@ func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 			var all: Array = zone.pieces[k][shape]; counts.instances += all.size()
 			var reach := 0.0; var lod := LOD_NEAR; var two := lib.has(shape + "__far")
 			for p: String in REACH:
-				if shape.begins_with(p) and not shape.ends_with("_far"): reach = REACH[p]
+				if shape.begins_with(p) and not shape.contains("_far"): reach = REACH[p]
 			var by_cell := false
 			for p: String in LOD:
 				if shape.begins_with(p): lod = LOD[p]; by_cell = two
+			if reach > 0.0 and reach < 420.0: by_cell = true
 			var cells := {}
 			for r: Array in all:
 				var c := Vector2i(floori(float(r[0]) / CELL), floori(float(r[2]) / CELL)) if by_cell else Vector2i.ZERO
@@ -139,7 +141,7 @@ func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 				var centre := Vector3.ZERO
 				for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
 				var near := _place(parent, _multimesh(lib[shape], rows, centre), centre, "%s_%s_%s" % [parent.name, k, shape])
-				if NO_SHADOW.has(shape): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if _starts(shape, NO_SHADOW): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				near.visibility_range_end = lod if two else reach
 				if two:
 					var far := _place(parent, _multimesh(lib[shape + "__far"], rows, centre), centre, near.name + "_far"); far.visibility_range_begin = lod; far.visibility_range_end = reach
@@ -158,23 +160,25 @@ static func _multimesh(m: Mesh, rows: Array, centre: Vector3) -> MultiMesh:
 	return mm
 
 # --- materials ---
-func _set_materials(m: Mesh, plant: bool) -> void:
+func _set_materials(m: Mesh) -> void:
 	for s in m.get_surface_count():
 		var o := m.surface_get_material(s)
 		var n := o.resource_name.get_slice(".", 0) if o != null else "rb_solid"
-		m.surface_set_material(s, material("rb_leaf" if plant and n == "rb_solid" else n))
+		m.surface_set_material(s, material(n))
 
 ## A material by its name in the GLB: one of data/rebuilt/surfaces.json, else the shader of that name.
 func material(n: String) -> ShaderMaterial:
 	if not _mats.has(n):
 		if _surfaces.is_empty(): _surfaces = _json(GamePaths.REBUILT + "/surfaces.json"); _means = _json(GamePaths.REBUILT_ASSETS + "/sets.json")
 		var key := n.trim_prefix("rb_"); var q: Dictionary = _surfaces.get(key, {})
-		var m := ShaderMaterial.new(); m.shader = load(SHADERS + ("surface" if not q.is_empty() else key) + ".gdshader"); m.resource_name = n
+		var m := ShaderMaterial.new(); m.shader = load(SHADERS + ("surface" if not q.is_empty() else str(ALIAS.get(key, key))) + ".gdshader"); m.resource_name = n
 		m.set_shader_parameter("noise_tex", noise()); _mats[n] = m
 		if key == "flora": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("flora", k))
+		if key == "twigs": m.set_shader_parameter("diff", _texture("trees", "diff")); m.set_shader_parameter("cover", 0.20); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("shine", 0.12); m.set_shader_parameter("through", 0.60)
+		if key == "far": m.set_shader_parameter("diff", _texture("far", "diff")); m.set_shader_parameter("cover", 0.10); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("gust", 0.0); m.set_shader_parameter("shine", 0.05); m.set_shader_parameter("through", 0.15)
 		if not q.is_empty():
 			_set_textures(m, "", str(q.set))
-			for k in ["size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
+			for k in ["spots", "size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
 			m.set_shader_parameter("mix_big", float(q.get("mix", 0.0)))
 			if q.has("joints"): m.set_shader_parameter("joints", Vector2(q.joints[0], q.joints[1]))
 		for k: String in SHADER_SETS.get(key, {}): _set_textures(m, k + "_", SHADER_SETS[key][k])
@@ -230,7 +234,7 @@ func apply_sky(env: Environment, sl: SceneLight) -> bool:
 func update_sun(sl: SceneLight) -> void:
 	if not active or sl == null or sl.sun == null: return
 	var d := sl.sun.global_transform.basis.z.normalized()
-	for n in ["rb_sky", "rb_water"]: material(n).set_shader_parameter("sun_dir", d)
+	for n in ["rb_sky", "rb_water", "rb_shaft"]: material(n).set_shader_parameter("sun_dir", d)
 	material("rb_sky").set_shader_parameter("yaw", hdri_sun - atan2(d.x, -d.z) / TAU)
 
 func far_plane(other: float) -> float:

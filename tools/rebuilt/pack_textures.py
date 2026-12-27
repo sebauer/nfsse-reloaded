@@ -55,6 +55,7 @@ def main(src):
         arm.convert("RGB").resize((size, size), Image.LANCZOS).save(os.path.join(o, name + "_arm.jpg"), quality=85)
         means[name] = mean(diff)
         print(name, means[name], sum(os.path.getsize(f) for f in glob.glob(os.path.join(o, "*.jpg")) + glob.glob(os.path.join(o, "*.webp"))) // 1024, "KB")
+    means["bark"] = mean(Image.open(os.path.join(OUT, "bark", "bark_diff.jpg")))                  # (made by pack_trees.py)
     for k, f in REIMAGINED.items(): means[k] = mean(Image.open(os.path.join(os.path.dirname(OUT), "reimagined", f)))
     with open(os.path.join(OUT, "sets.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(means, f, indent=1); f.write("\n")

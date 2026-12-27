@@ -5,8 +5,11 @@ render_mode cull_disabled;
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D nor : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float cut = 0.48;
+uniform float cover = 0.13;            // how much generouser the edge gets per halving of the picture
+uniform float melt = 1.0;
 uniform float through = 0.75;
 uniform float gust = 1.0;
+uniform float shine = 0.35;
 varying float hue;
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz; hue = fract(sin(dot(o.xz, vec2(12.99, 78.23))) * 437.5);
@@ -20,9 +23,9 @@ void fragment() {
 	// coverage kept in the distance: the smaller the picture, the more generous the edge
 	vec2 px = vec2(textureSize(diff, 0)); vec2 gx = dFdx(UV) * px, gy = dFdy(UV) * px;
 	float lod = max(0.5 * log2(max(dot(gx, gx), dot(gy, gy))), 0.0);
-	float al = d.a * (1.0 + 0.13 * lod);
+	float al = d.a * (1.0 + cover * lod);
 	if (al < cut) discard;
-	d.rgb = mix(d.rgb, textureLod(diff, UV, 5.0).rgb, clamp(0.35 + 0.15 * lod, 0.0, 0.70));      // from afar the leaves of a twig melt into one tone
+	d.rgb = mix(d.rgb, textureLod(diff, UV, 5.0).rgb, clamp(0.35 + 0.15 * lod, 0.0, 0.70) * melt);      // from afar the leaves of a twig melt into one tone
 	vec3 t = texture(nor, UV).xyz * 2.0 - 1.0;
 	vec3 dp1 = dFdx(VERTEX), dp2 = dFdy(VERTEX); vec2 du1 = dFdx(UV), du2 = dFdy(UV);
 	vec3 N = FRONT_FACING ? NORMAL : -NORMAL;               // the crown's normal, whichever side of the card is seen
@@ -31,7 +34,7 @@ void fragment() {
 	NORMAL = normalize(N * max(t.z, 0.3) + (T * t.x - B * t.y) * inv * 0.8 / (1.0 + 0.5 * lod));
 	float occ = COLOR.a;
 	vec3 col = d.rgb * COLOR.rgb * 2.0 * mix(vec3(0.93, 0.95, 0.90), vec3(1.07, 1.03, 1.0), hue);
-	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = 0.62 + 0.03 * lod; SPECULAR = 0.35 * (1.0 - occ);
+	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = 0.62 + 0.03 * lod; SPECULAR = shine * (1.0 - occ);
 	AO = 1.0 - 0.8 * occ; AO_LIGHT_AFFECT = 0.35;
 	BACKLIGHT = col * vec3(1.0, 1.05, 0.5) * through * (1.0 - 0.7 * occ);
 }

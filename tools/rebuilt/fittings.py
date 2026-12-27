@@ -110,23 +110,55 @@ def bed_plants(L, w, seed, flowers=True):
 
 
 def guard_tower():
-    m = Mesh("rb_wood"); w = (0.62, 0.57, 0.48, 0.0)
-    for x in (-1.0, 1.0):
-        for z in (-0.9, 0.9): m.bar((x * 1.2, -0.4, z * 1.2), (x, 2.5, z), 0.07, w)
-    m.box(0, 2.45, 0.2, 2.6, 0.12, 2.8, w, open_bottom=False); m.box(0, 2.57, -0.2, 2.0, 1.0, 1.6, w); m.box(0, 4.45, 0, 2.9, 0.10, 2.7, (0.30, 0.10, 0.06, 0.0), open_bottom=False)
-    for x in (-0.95, 0.95):
-        for z in (-0.95, 0.55): m.bar((x, 2.55, z), (x, 4.5, z), 0.045, w)
-    for i in range(7): m.box(0, 0.35 * i, 1.65 + (6 - i) * 0.28, 0.9, 0.05, 0.22, w, open_bottom=False)
-    for x in (-0.48, 0.48): m.bar((x, -0.2, 3.5), (x, 2.5, 1.55), 0.045, w)
-    m.use("rb_metal")
-    for x in (-1.25, 1.25): m.bar((x, 3.5, -1.0), (x, 3.5, 1.5), 0.03, STEEL); m.bar((x, 2.5, 1.5), (x, 3.5, 1.5), 0.03, STEEL)
+    """A lifeguard tower of the southern beaches: a pale blue hut on posts, windows all round, a ramp on the land side."""
+    m = Mesh("rb_wood"); b, w = (0.30, 0.44, 0.52, 0.0), (0.70, 0.70, 0.67, 0.0)
+    for x in (-1.35, 1.35):
+        for z in (-1.2, 1.2): m.bar((x, -0.6, z), (x, 1.75, z), 0.09, b, 4)
+        m.bar((x, 0.1, -1.2), (x, 1.6, 1.2), 0.05, b, 4)
+    m.box(0, 1.75, 0, 4.4, 0.14, 4.2, b, open_bottom=False); m.use("rb_siding"); m.box(0, 1.89, -0.2, 2.7, 1.0, 2.5, b); m.box(0, 3.55, -0.2, 2.7, 0.35, 2.5, b)
+    for x in (-1.3, -0.45, 0.45, 1.3):
+        for z in (-1.4, 1.0): m.box(x, 2.89, z, 0.12, 0.66, 0.12, b)
+    m.use("rb_glass").box(0, 2.89, -0.2, 2.55, 0.66, 2.35, (0.8, 0.85, 0.85, 0.5)); m.use("rb_paint").box(0, 3.90, -0.1, 3.7, 0.12, 3.6, w, open_bottom=False)
+    for x in (-2.1, 2.1):
+        for y in (2.35, 2.75): m.bar((x, y, -2.0), (x, y, 2.0), 0.03, w, 4)
+        for z in (-2.0, 0, 2.0): m.box(x, 1.85, z, 0.07, 0.95, 0.07, w)
+    m.use("rb_wood").add([(-0.6, 1.85, -2.1), (0.6, 1.85, -2.1), (0.6, -0.1, -6.6), (-0.6, -0.1, -6.6)], [(0, 1, 2), (0, 2, 3)], b)
+    for x in (-0.6, 0.6): m.use("rb_paint").bar((x, 2.75, -2.1), (x, 0.8, -6.6), 0.03, w, 4)
+    m.bar((1.6, 3.9, 1.4), (1.6, 6.2, 1.4), 0.03, w, 4); m.use("rb_fabric").add([(1.6, 6.1, 1.4), (1.6, 5.5, 1.4), (2.6, 5.75, 1.5)], [(0, 1, 2)], (0.60, 0.36, 0.03, 0))
     return m
 
 
-def beach_hut(col):
-    m = Mesh("rb_wood"); m.box(0, 0, 0, 2.0, 2.2, 2.2, col); m.add([(-1.0, 2.2, 1.1), (1.0, 2.2, 1.1), (0, 2.95, 1.1), (-1.0, 2.2, -1.1), (1.0, 2.2, -1.1), (0, 2.95, -1.1)], [(0, 1, 2), (3, 5, 4)], col)
-    for s in (-1, 1): m.add([(s * 1.18, 2.07, 1.35), (s * 1.18, 2.07, -1.25), (0, 2.97, -1.25), (0, 2.97, 1.35)], [(0, 1, 2), (0, 2, 3)], (0.40, 0.38, 0.34, 0.0), mat="rb_paint")
-    m.box(0, 0.05, 1.11, 0.85, 1.9, 0.03, (0.62, 0.60, 0.55, 0.0)); m.box(0, -0.4, 1.6, 2.2, 0.45, 1.2, (0.45, 0.36, 0.26, 0.0))
+def towel(i):
+    m = Mesh("rb_fabric"); c = ((0.08, 0.25, 0.32, 0), (0.55, 0.20, 0.10, 0), (0.55, 0.50, 0.38, 0))[i]; m.box(0, 0.02, 0, 0.85, 0.02, 1.8, c, open_bottom=False)
+    m.box(1.2, 0.02, 0.1, 0.85, 0.02, 1.8, (0.60, 0.58, 0.52, 0), yaw=0.15, open_bottom=False); m.box(0.7, 0.0, -1.2, 0.5, 0.34, 0.32, (0.05, 0.15, 0.28, 0))
+    return m
+
+
+def camp(col, i):
+    """A family's place on the beach: an umbrella pushed into the sand, towels, a cool box."""
+    m = Mesh(); m.merge(parasol(col, 1.05, 1.9), basis=np.array([[1, 0.16, 0], [-0.16, 1, 0], [0, 0, 1]])); m.merge(towel(i % 3), (-0.2, 0, 0.3), 0.4 * i)
+    return m
+
+
+def surfboard(i):
+    """A board leaning against something behind it (-z)."""
+    m = Mesh("rb_paint"); c = ((0.68, 0.63, 0.50, 0), (0.10, 0.28, 0.32, 0), (0.60, 0.22, 0.06, 0))[i]; L = 2.6; n = 9; v = []
+    for k in range(n):
+        t = k / (n - 1); w = 0.27 * math.sin(PI * (0.06 + 0.88 * t)) ** 0.6; y, z = 0.05 + L * t * 0.94, 0.62 - 0.68 * t; v += [(-w, y, z), (0, y, z + 0.04), (w, y, z)]
+    tr = [q for k in range(n - 1) for a in (3 * k, 3 * k + 1) for q in ((a, a + 1, a + 4), (a, a + 4, a + 3))]; m.add(v, tr, c, True); m.add([(x * 0.12, y, z + 0.012) for x, y, z in v], tr, (0.12, 0.08, 0.05, 0))
+    return m
+
+
+def picnic():
+    m = Mesh("rb_wood"); w = (0.33, 0.25, 0.17, 0)
+    for i in range(5): m.box(0, 0.73, -0.32 + 0.16 * i, 1.9, 0.045, 0.145, w, open_bottom=False)
+    for z in (-0.72, 0.72): m.box(0, 0.43, z, 1.9, 0.045, 0.27, w, open_bottom=False)
+    for x in (-0.65, 0.65): m.bar((x, 0, -0.75), (x, 0.73, -0.2), 0.045, w); m.bar((x, 0, 0.75), (x, 0.73, 0.2), 0.045, w); m.bar((x, 0.40, -0.8), (x, 0.40, 0.8), 0.045, w)
+    return m
+
+
+def pot():
+    m = Mesh("rb_concrete"); m.revolve([(0.30, 0), (0.42, 0.6), (0.36, 0.6), (0.34, 0.5)], CONC, 12, True); m.merge(bush("laurel", 0.40, 0.7, 20, 4, (0.8, 0.86, 0.78), 0.4, 1), (0, 0.48, 0))
     return m
 
 
