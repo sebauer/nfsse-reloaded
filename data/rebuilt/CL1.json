@@ -64,16 +64,16 @@
   "mountains": {"from": 1200, "full": 5200, "h": 620, "size": 2300},
 
   "palette": {
-    "asphalt": "#57595c", "paver": "#cdbb9c", "paver2": "#b98f6c", "sand": "#ead3a2", "sand_wet": "#b89c72", "dune": "#ecd3a0",
-    "grass_fresh": "#7d8a4c", "grass_gold": "#b69f5c", "grass_dry": "#c6b077", "scrub": "#55703c", "wood": "#3c5f38", "forest_floor": "#75693d",
+    "asphalt": "#57595c", "paver": "#cdbb9c", "paver2": "#b98f6c", "sand": "#d6c4a3", "sand_wet": "#b89c72", "dune": "#ecd3a0",
+    "grass_fresh": "#66703c", "lawn": "#5b6534", "grass_gold": "#b69f5c", "grass_dry": "#c6b077", "scrub": "#55703c", "wood": "#3c5f38", "forest_floor": "#75693d",
     "rock_red": "#a86c4c", "rock_ochre": "#c79c70", "rock_pale": "#c9b08a", "rock_grey": "#9a8f82", "seabed": "#8fb59a",
-    "white": "#f4efe4", "cream": "#f0dcb4", "coral": "#ec8f6e", "mint": "#a3d3c0", "butter": "#f3cf7a", "sky": "#93c1dc", "rose": "#e6a59a", "terracotta": "#c4603c",
-    "glass": "#2f5a70", "turquoise": "#1f9fa6", "signal": "#e5452f", "navy": "#23405e", "timber": "#8e6b4a", "timber_grey": "#a39a8b", "steel": "#b9bfc3", "dark": "#33363a",
+    "white": "#ebe6db", "cream": "#e2d2b2", "coral": "#d49a80", "mint": "#b9cabd", "butter": "#dfc48c", "sky": "#a9bcc8", "rose": "#d3a79a", "terracotta": "#a5603f",
+    "glass": "#2f5a70", "turquoise": "#628e88", "signal": "#b8402f", "navy": "#23405e", "timber": "#8e6b4a", "timber_grey": "#a39a8b", "steel": "#b9bfc3", "dark": "#33363a",
     "leaf_pine": "#3f6a3a", "leaf_deep": "#2f5a35", "leaf_fresh": "#6f9440", "leaf_olive": "#7f8f55", "leaf_palm": "#5d8a3a", "leaf_gold": "#b39a3e", "trunk": "#6d5a4a", "trunk_palm": "#a3835e"
   },
   "ground": [
     {"nodes": [-44, 180],  "grass": ["grass_fresh", "grass_gold"], "rock": ["rock_ochre", "rock_pale"], "dry": 0.45, "floor": 0.0},
-    {"nodes": [180, 560],  "grass": ["grass_fresh", "grass_gold"], "rock": ["rock_ochre", "rock_pale"], "dry": 0.35, "floor": 0.0},
+    {"nodes": [180, 560],  "grass": ["lawn", "grass_fresh"], "rock": ["rock_ochre", "rock_pale"], "dry": 0.35, "floor": 0.0},
     {"nodes": [560, 960],  "grass": ["grass_gold", "grass_fresh"], "rock": ["rock_ochre", "rock_red"], "dry": 0.35, "floor": 0.0},
     {"nodes": [960, 1140], "grass": ["dune", "grass_dry"], "rock": ["rock_ochre", "rock_pale"], "dry": 0.35, "floor": 0.0},
     {"nodes": [1140, 1620], "grass": ["grass_dry", "scrub"], "rock": ["rock_red", "rock_ochre"], "dry": 0.45, "floor": 0.0},
@@ -109,13 +109,11 @@
   ],
 
   "rows": [
-    {"nodes": [186, 240], "every": 9,   "side": "r", "a": 2.6, "shape": "palm_b", "scale": [0.8, 1.0]},
-    {"nodes": [212, 240], "every": 9,   "side": "l", "a": 3.0, "shape": "palm_b", "scale": [0.8, 1.0]},
-    {"nodes": [250, 552], "every": 3.5, "side": "r", "a": 2.6, "shape": "palm_a", "scale": [0.9, 1.08]},
-    {"nodes": [252, 505], "every": 7,   "side": "r", "a": 14.5, "shape": "palm_b", "scale": [0.8, 1.0]},
-    {"nodes": [251, 552], "every": 7,   "side": "l", "a": 3.2, "shape": "palm_a", "scale": [0.85, 1.0], "gaps": "streets"},
-    {"nodes": [248, 552], "every": 7,   "side": "r", "a": 1.1, "shape": "lamp", "scale": [1, 1], "face": "road"},
-    {"nodes": [254, 505], "every": 7,   "side": "r", "a": 11.5, "shape": "bench", "scale": [1, 1], "face": "sea"},
+    {"nodes": [186, 240], "every": 9,   "side": "r", "a": 4.8, "shape": "palm_b", "scale": [0.8, 1.0]},
+    {"nodes": [212, 240], "every": 9,   "side": "l", "a": 4.8, "shape": "palm_b", "scale": [0.8, 1.0]},
+    {"nodes": [250, 552], "every": 2.3, "side": "r", "a": 2.4, "shape": "palm:royal", "scale": [0.8, 1.12]},
+    {"nodes": [251, 552], "every": 3.5, "side": "l", "a": 1.25, "shape": "palm:royal", "scale": [0.72, 0.95], "gaps": "streets"},
+    {"nodes": [248, 552], "every": 7,   "side": "r", "a": 1.0, "shape": "lamp", "scale": [1, 1], "face": "road"},
     {"nodes": [570, 850], "every": 9,   "side": "l", "a": 3.6, "shape": "pole", "scale": [1, 1], "face": "road"},
     {"nodes": [856, 956], "every": 5,   "side": "l", "a": 2.4, "shape": "palm_a", "scale": [1.0, 1.2]},
     {"nodes": [856, 956], "every": 5,   "side": "r", "a": 2.4, "shape": "palm_a", "scale": [1.0, 1.2]}
@@ -143,6 +141,7 @@
     {"node": 542, "w": 26, "d": 18, "set": 12, "floors": 3,  "type": "deco",    "color": "cream",  "accent": "terracotta"}
   ],
   "_hotels": "set = m from the corridor's edge to the front; w along the road, d into the depth",
+  "crossings": [264, 305, 337, 370, 414, 449, 484, 532],
   "streets": [{"node": 262, "len": 190}, {"node": 303, "len": 300}, {"node": 335, "len": 330, "end": "church"}, {"node": 368, "len": 260}, {"node": 412, "len": 340}, {"node": 447, "len": 280}, {"node": 482, "len": 300}, {"node": 530, "len": 200}],
   "town": {"nodes": [246, 556], "from": 62, "to": 400},
   "villas": [[186, 40], [196, 62], [207, 38], [218, 58], [229, 40], [576, 40], [590, 62], [606, 46], [676, 52], [742, 60], [758, 78], [1662, 90], [1700, 60], [1714, 85]],
@@ -172,7 +171,7 @@
     {"nodes": [-44, 30],   "side": "r", "a": [9, 90],   "per_ha": 16, "clump": 0.5, "shapes": {"pine_umbrella": 3, "shrub": 6, "agave": 3}, "gap": 5},
     {"nodes": [60, 180],   "side": "r", "a": [4, 60],   "per_ha": 26, "clump": 0.4, "shapes": {"shrub": 5, "agave": 4, "tuft": 6}, "gap": 2.5},
     {"nodes": [110, 246],  "side": "l", "a": [5, 160],  "per_ha": 26, "clump": 0.45, "shapes": {"pine_umbrella": 2, "cypress": 3, "olive": 4, "shrub": 6, "palm_b": 1}, "gap": 4},
-    {"nodes": [246, 556],  "side": "l", "a": [60, 420], "per_ha": 13, "clump": 0.2, "shapes": {"cypress": 3, "pine_umbrella": 2, "olive": 3, "palm_b": 2}, "gap": 5},
+    {"nodes": [246, 556],  "side": "l", "a": [60, 420], "per_ha": 30, "clump": 0.15, "shapes": {"cypress": 3, "pine_umbrella": 2, "olive": 3, "broadleaf": 4, "palm_b": 1}, "gap": 4.5},
     {"nodes": [556, 960],  "side": "l", "a": [4, 150],  "per_ha": 26, "clump": 0.5, "shapes": {"olive": 4, "shrub": 7, "agave": 3, "cypress": 1, "rock_a": 2, "tuft": 5}, "gap": 3},
     {"nodes": [556, 850],  "side": "r", "a": [2.5, 40], "per_ha": 60, "clump": 0.4, "shapes": {"agave": 3, "tuft": 8, "shrub": 2, "rock_a": 1}, "gap": 2},
     {"nodes": [960, 1140], "side": "l", "a": [2, 160],  "per_ha": 90, "clump": 0.5, "shapes": {"tuft": 14, "shrub": 1}, "gap": 1.8, "scale": [1.1, 2.1]},
@@ -193,12 +192,12 @@
 
   "look": {
     "_comment": "light, sky, film curve and water (src/rebuilt/rebuilt_world.gd); light = fields over SceneLight.LIGHT_SCENE",
-    "sun_heading": 132, "sun_elev": 41,
-    "sky": {"zenith": "#1f62b8", "mid": "#5fa3de", "horizon": "#c9dfea", "clouds": 0.5},
-    "light": {"ambient": 0.95, "sun": 2.05, "sun_color": [1.0, 0.945, 0.84], "ambient_color": [0.76, 0.87, 1.0], "haze": 0.00006, "haze_color": [0.70, 0.82, 0.92], "bloom": 0.8},
+    "sun_heading": 132, "sun_elev": 40,
+    "sky": {"hdri": "kloofendal_48d_partly_cloudy_puresky_4k.hdr", "sun_u": 0.595, "zenith": "#1f62b8", "mid": "#5fa3de", "horizon": "#c4d6e2", "exposure": 1.0, "saturation": 1.0, "contrast": 1.0, "haze": 0.6, "deepen": 0.15},
+    "light": {"ambient": 0.86, "sun": 2.45, "sun_color": [1.0, 0.945, 0.84], "ambient_color": [0.88, 0.94, 1.0], "haze": 0.00012, "haze_color": [0.70, 0.82, 0.92], "bloom": 0.8},
     "grade": {"saturation": 1.0, "contrast": 1.03, "gain": [1.0, 0.99, 0.965], "lift": [0.0, 0.0, 0.0]},
-    "tone": {"agx_contrast": 1.25, "white": 5.0, "exposure": 1.12},
-    "water": {"deep": "#0d4f7c", "mid": "#1787a3", "shallow": "#5ccfc4", "foam": 0.85}
+    "tone": {"agx_contrast": 1.32, "white": 5.0, "exposure": 1.15},
+    "water": {"deep": "#0f4668", "mid": "#1f7489", "shallow": "#6db0a4", "foam": 0.8}
   },
   "far_plane": 24000
 }

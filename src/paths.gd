@@ -13,6 +13,7 @@ const REIMAGINED := "res://data/reimagined"
 const REBUILT := "res://data/rebuilt"
 # models, textures, fonts and shaders
 const REIMAGINED_ASSETS := "res://assets/reimagined"
+const REBUILT_ASSETS := "res://assets/rebuilt"
 const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
 

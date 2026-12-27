@@ -6,6 +6,9 @@ import math
 import numpy as np
 
 from course import curve, fbm, noise, srgb, sstep, wrap
+import fittings as fit
+import flora
+import kit
 from meshlib import Mesh, rgb, rot_y, shade
 from shapes import Shapes
 
@@ -64,21 +67,27 @@ class Scenery:
     def yaw_road(self, s):
         return float(self.c.at(s)[2])
 
-    def strip(self, n0, n1, side, a0, a1, y0, y1, col, step=0.5):
-        """A band beside the road between two offsets (numbers or functions of s), heights over the corridor's edge."""
+    def metres(self, s):
+        """Metres along the course (what the textures beside the road count in)."""
+        return np.interp(np.asarray(s, float) + self.c.before, np.arange(self.c.total), self.c.along)
+
+    def strip(self, n0, n1, side, a0, a1, y0, y1, col, step=0.5, mat="rb_solid"):
+        """A band beside the road between two offsets (numbers or functions of s), heights over the corridor's edge.
+        Its uv: metres outwards (on an upright band: up), metres along."""
         f = lambda v, s: v(s) if callable(v) else np.full(len(s), float(v))
         for key, s in self.pieces(n0, n1, step):
             p, _ = self.at(s, side, f(a0, s)); q, _ = self.at(s, side, f(a1, s))
             p[:, 1] += f(y0, s); q[:, 1] += f(y1, s)
             n = len(s); i = np.arange(n - 1)
             tr = np.concatenate([np.stack([i, i + n, i + n + 1], 1), np.stack([i, i + n + 1, i + 1], 1)])
-            self.m(key).add(np.concatenate([p, q]), tr if side < 0 else tr[:, ::-1], rgb(col))
+            across = np.concatenate([f(a0, s), f(a1, s)]) + np.concatenate([f(y0, s), f(y1, s)]) * (np.abs(f(a1, s) - f(a0, s)).max() < 0.02)
+            self.m(key).add(np.concatenate([p, q]), tr if side < 0 else tr[:, ::-1], rgb(col), uv=np.stack([across, np.tile(self.metres(s), 2)], 1), mat=mat)
 
-    def run(self, n0, n1, side, a, prof, col, step=0.5, closed=False):
+    def run(self, n0, n1, side, a, prof, col, step=0.5, closed=False, mat="rb_solid"):
         """A profile (outward, up) swept beside the road at offset a."""
         for key, s in self.pieces(n0, n1, step):
-            p, o = self.at(s, side, a)
-            self.m(key).sweep(p, o, prof, col, closed=closed)
+            p, o = self.at(s, side, a(s) if callable(a) else a)
+            self.m(key).sweep(p, o, prof, col, closed=closed, along=self.metres(s), mat=mat)
 
     def put(self, shape, x, y, z, yaw=0.0, across=1.0, up=1.0, tint=(1, 1, 1), node=None):
         if node is None:
@@ -139,76 +148,140 @@ class Scenery:
 
     # --- promenade and town ---
     def promenade(self):
-        c = self.sh.c; t = self.t
-        n0, n1 = 246, 554
+        """The sea side of the bay road: kerb, lawn with palms, cycle path, paving with beds, sea wall with a rail; the town's
+        side: pavement with tree pits. Offsets are metres beyond the wall the road ends at."""
+        t = self.t; n0, n1 = 246, 554; up = 0.16; rng = np.random.default_rng(41); K, S = fit.CONC, fit.STONE; mean = lambda k, f=1.0: tuple(np.array(k) * f) + (0.0,)
         w = lambda s: curve(t["profile_r"], s)[0] - 0.05
-        up = 0.16
-        self.strip(n0, n1, 1, 0.0, 0.0, -0.05, up, c("white", 0.9))
-        self.strip(n0, n1, 1, 0.0, 0.45, up, up, c("white", 0.95))
-        self.strip(n0, n1, 1, 0.45, 4.6, up, up, c("grass_fresh", 0.95))
-        self.strip(n0, n1, 1, 4.6, 8.2, up + 0.01, up + 0.01, c("coral", 0.62))
-        self.strip(n0, n1, 1, 8.2, 8.6, up + 0.01, up + 0.01, c("white"))
-        self.strip(n0, n1, 1, 8.6, w, up, up, c("paver"))
-        for s in np.arange(n0 + 1, n1 - 1, 2.0):                       # inlaid cross bands: the paving gets a beat
-            a1 = float(w(np.array([s]))[0]); p, o = self.at(s, 1, 8.6); q, _ = self.at(s, 1, a1); d = np.array([-o[2], 0, o[0]]) * 0.45
-            y = (0, up + 0.012, 0)
-            self.m(self.chunk(s)).add([p - d + y, p + d + y, q + d + y, q - d + y], [(0, 1, 2), (0, 2, 3)], c("paver2"))
-        self.strip(n0, n1, 1, w, w, up, -9.0, c("rock_pale", 1.05))
-        for key, s in self.pieces(n0, n1, 0.5):                       # balustrade
-            p, o = self.at(s, 1, w(s) - 0.3)
-            for y0, y1, th in ((0.95, 1.1, 0.16), (0.16, 0.34, 0.16)):
-                self.m(key).sweep(p, o, [(-th, y0), (-th, y1), (th, y1), (th, y0)], c("white"), closed=True)
-        for s in np.arange(n0, n1, 0.25):
-            p, _ = self.at(s, 1, float(w(np.array([s]))[0]) - 0.3)
-            self.m(self.chunk(s)).box(p[0], p[1] + 0.3, p[2], 0.14, 0.7, 0.14, c("white", 0.93), yaw=self.yaw_road(s))
-        # the town's side: pavement, then lawns and forecourts
-        gaps = [s["node"] for s in t["streets"]]
-        cuts = [n0] + [x for g in gaps for x in (g - 1.1, g + 1.1)] + [n1]
+        slab, cyc, lawn = (0.40, 0.355, 0.285, 0.0), (0.21, 0.092, 0.052, 0.0), (0.115, 0.135, 0.042, 0.0)
+        self.strip(n0, n1, 1, 0.0, 0.0, -0.05, up, K, mat="rb_kerb"); self.strip(n0, n1, 1, 0.0, 0.30, up, up, K, mat="rb_kerb")
+        self.strip(n0, n1, 1, 0.30, 2.4, up - 0.02, up + 0.05, lawn, mat="rb_lawn"); self.strip(n0, n1, 1, 2.4, 4.5, up + 0.05, up - 0.02, lawn, mat="rb_lawn")
+        for a0 in (4.5, 7.55): self.strip(n0, n1, 1, a0, a0 + 0.13, up + 0.012, up + 0.012, K, mat="rb_kerb"); self.strip(n0, n1, 1, a0, a0, up - 0.05, up + 0.012, K, mat="rb_kerb")
+        self.strip(n0, n1, 1, 4.63, 7.55, up, up, cyc, mat="rb_cycle")
+        for s in np.arange(n0 + 0.5, n1 - 1, 0.75): self.strip(s, s + 0.2, 1, 6.05, 6.14, up + 0.006, up + 0.006, (0.62, 0.61, 0.57, 0), 0.2, "rb_paint")
+        self.strip(n0, n1, 1, 7.68, lambda s: w(s) - 0.55, up, up, slab, mat="rb_slabs")
+        dark = (0.20, 0.175, 0.15, 0.0)                                           # granite: a line along the lamps, bands across
+        for a0 in (8.15,): self.strip(n0, n1, 1, a0, a0 + 0.40, up + 0.006, up + 0.006, dark, mat="rb_granite")
+        for s in np.arange(n0 + 1, n1 - 1, 1.6): self.strip(s, s + 0.10, 1, 8.55, lambda q: w(q) - 0.55, up + 0.006, up + 0.006, dark, 0.1, "rb_granite")
+        # the sea wall: a stone bench-high wall with a coping and a rail, its foot in the sand
+        self.strip(n0, n1, 1, w, w, 0.62, -9.0, S, mat="rb_stone"); self.strip(n0, n1, 1, lambda s: w(s) - 0.50, lambda s: w(s) - 0.50, up, 0.62, S, mat="rb_stone")
+        self.run(n0, n1, 1, lambda s: w(s) - 0.25, [(-0.31, 0.60), (-0.31, 0.71), (0.31, 0.71), (0.31, 0.60)], (0.50, 0.47, 0.41, 0.0), closed=True, mat="rb_kerb")
+        for y, r in ((1.22, 0.030), (1.05, 0.009), (0.93, 0.009), (0.82, 0.009)): self.run(n0, n1, 1, lambda s: w(s) - 0.25, [(-r, y - r), (-r, y + r), (r, y + r), (r, y - r)], fit.STEEL, closed=True, mat="rb_metal")
+        for s in np.arange(n0 + 0.15, n1, 0.3):
+            p, _ = self.at(s, 1, float(w(np.array([s]))[0]) - 0.25); m = self.m(self.chunk(s)); m.use("rb_metal").box(p[0], p[1] + 0.70, p[2], 0.05, 0.52, 0.05, fit.STEEL, yaw=self.yaw_road(s)); m.use("rb_solid")
+        # raised beds between the walk and the wall, with a palm in each; benches look at the sea, lamps, bins
+        for i, s in enumerate(np.arange(n0 + 4, 505, 4.6)):
+            p, o = self.at(s, 1, 11.4); yaw = self.yaw_road(s) - PI / 2; y = p[1] + up; self.put("planter", p[0], y, p[2], yaw, node=s)
+            for dx in (-1.45, 1.45): q = p + np.array([math.sin(yaw + PI / 2), 0, math.cos(yaw + PI / 2)]) * dx; self.put(f"bed_{(i * 2 + (dx > 0)) % 6}", q[0], y + 0.36, q[2], yaw + (PI if (i + (dx > 0)) % 2 else 0), node=s)
+            self.palm(("fan", "fan", "date")[i % 3], p[0], y + 0.3, p[2], rng, s, (0.82, 1.12)); self.keepout.append((p[0], p[2], 3))
+            for ds, a, shape, turn in ((1.15, 13.9, "bench", 0), (1.85, 13.9, "bench", 0), (2.3, 11.6, "path_lamp", 0), (1.5, 13.75, "bin", 0), (-0.6, 9.75, "bench", PI)):
+                q, _ = self.at(s + ds, 1, a); self.put(shape, q[0], q[1] + up, q[2], self.yaw_road(s) - PI / 2 + PI + turn + PI, node=s + ds)
+        for s in np.arange(n0 + 2, n1 - 1, 0.42):                                   # tufts the mower leaves along the kerb and round the palms
+            for a in (0.40, 4.38):
+                if rng.uniform() < 0.8: p, _ = self.at(s + rng.uniform(-.2, .2), 1, a + rng.normal(0, 0.05)); self.put("grass_edge", p[0], p[1] + up - 0.02, p[2], rng.uniform(0, 6.28), rng.uniform(0.5, 0.95), rng.uniform(0.35, 0.75), tuple(np.full(3, rng.uniform(0.8, 1.05))), s)
+        # the town's side: pavement, broken by the streets
+        gaps = [s["node"] for s in t["streets"]]; cuts = [n0] + [x for g in gaps for x in (g - 1.1, g + 1.1)] + [n1]
         for a, b in zip(cuts[::2], cuts[1::2]):
-            if b > a:
-                self.strip(a, b, -1, 0.0, 0.0, -0.05, up, c("white", 0.9)); self.strip(a, b, -1, 0.0, 0.4, up, up, c("white", 0.95))
-                self.strip(a, b, -1, 0.4, 5.4, up, up, c("paver"))
+            if b <= a: continue
+            self.strip(a, b, -1, 0.0, 0.0, -0.05, up, K, mat="rb_kerb"); self.strip(a, b, -1, 0.0, 0.30, up, up, K, mat="rb_kerb"); self.strip(a, b, -1, 0.30, 5.3, up, up, slab, mat="rb_slabs")
+            self.strip(a, b, -1, 2.3, 2.62, up + 0.006, up + 0.006, dark, mat="rb_granite"); self.strip(a, b, -1, 5.3, 5.5, up + 0.02, up + 0.02, K, mat="rb_kerb"); self.strip(a, b, -1, 5.5, 5.5, up + 0.02, -0.6, K, mat="rb_kerb")
+
+    def street_furniture(self):
+        """Traffic lights and signs at the crossings, bus shelters, flags in front of the big hotels."""
+        up = 0.16; at = lambda shape, s, side, a, yaw: (lambda p: self.put(shape, p[0], p[1] + up, p[2], self.yaw_road(s) + yaw, node=s))(self.at(s, side, a)[0])
+        for i, s in enumerate(self.t["crossings"]):
+            for side, d, yaw in ((1, -0.62, PI), (-1, 0.62, 0.0)): at("signal" if i % 2 == 0 else "crossing_sign", s + d, side, 0.42, yaw)
+        for s in (274, 316, 341.5, 394, 431, 466, 512): at("shelter", s, -1, 4.25, -PI / 2)
+        for h in self.t["hotels"]:
+            if h["type"] in ("grand", "tower", "slab"):
+                for k in range(3):
+                    for sg in (-1, 1): at(f"flag_{k}", h["node"] + sg * (1.25 + k * 0.42), -1, 6.9, PI / 2)
+
+    def palm(self, kind, x, y, z, rng, node, scale=(0.9, 1.1), n=3):
+        k = rng.uniform(*scale); g = rng.uniform(0.92, 1.05); self.put(f"palm_{kind}_{rng.integers(n)}", x, y, z, rng.uniform(0, 2 * PI), k, k * rng.uniform(0.96, 1.05), (g, g * rng.uniform(0.98, 1.02), g * rng.uniform(0.94, 1.0)), node)
 
     def streets(self):
-        c = self.sh.c
         for st in self.t["streets"]:
-            n = st["node"]; a = np.concatenate([[0.0], np.arange(5.0, st["len"] + 1, 6.0)])
+            n = st["node"]; a = np.concatenate([[0.0, 2.0], np.arange(5.0, st["len"] + 1, 6.0)])
             p, o = self.at(np.full(len(a), float(n)), -1, a)
-            y = self.ground(p[:, [0, 2]]); y[0] = p[0, 1]
+            y = self.ground(p[:, [0, 2]]); y[:3] = p[0, 1] - 0.08
             d = np.array([-o[0][2], 0, o[0][0]]); m = self.m(self.chunk(n))
-            base = np.stack([p[:, 0], y, p[:, 2]], 1); side = np.repeat(d[None], len(a), 0)
-            m.sweep(base, side, [(-4.2, 0.13), (4.2, 0.13)], c("asphalt", 1.15))
-            m.sweep(base, side, [(-0.08, 0.15), (0.08, 0.15)], c("white"))
+            base = np.stack([p[:, 0], y, p[:, 2]], 1); side = np.repeat(d[None], len(a), 0); K = fit.CONC
+            m.sweep(base, side, [(-3.9, 0.13), (3.9, 0.13)], (0.130, 0.127, 0.123, 0), mat="rb_asphalt"); m.sweep(base[2:], side[2:], [(-0.06, 0.145), (0.06, 0.145)], (0.6, 0.59, 0.55, 0), mat="rb_paint")
             for sg in (-1, 1):
-                m.sweep(base[1:], side[1:], [(sg * 4.2, 0.1), (sg * 4.2, 0.28), (sg * 6.6, 0.28), (sg * 6.6, -0.5)], c("paver"))
-            for k in range(2, len(a) - 1, 3):                          # street trees: green steps climbing the hill
+                m.sweep(base, side, [(sg * 3.9, 0.1), (sg * 3.9, 0.27), (sg * 4.2, 0.27)], K, mat="rb_kerb"); m.sweep(base, side, [(sg * 4.2, 0.27), (sg * 6.6, 0.27)], (0.40, 0.355, 0.285, 0.0), mat="rb_slabs"); m.sweep(base, side, [(sg * 6.6, 0.27), (sg * 6.6, -0.5)], K, mat="rb_concrete")
+            rng = np.random.default_rng(n)
+            for k in range(3, len(a) - 1, 2):                          # street trees climbing the hill
                 for sg in (-1, 1):
-                    q = base[k] + d * sg * 5.6; self.put("cypress" if a[k] > 90 else "palm_b", q[0], q[1] + 0.2, q[2], k, 0.6, 0.62, node=n)
+                    q = base[k] + d * sg * 5.5
+                    if a[k] > 100: self.put("cypress", q[0], q[1] + 0.2, q[2], k, 0.6, 0.62, node=n)
+                    else: kk = rng.uniform(0.8, 1.0); self.put("ficus", q[0], q[1] + 0.2, q[2], rng.uniform(0, 6), kk, kk, node=n)
             if st.get("end") == "church":
                 q, _ = self.at(n, -1, st["len"] + 26); yy = self.ground(q[[0, 2]])[0]
                 m.merge(self.sh.church(), (q[0], yy + 1.0, q[2]), math.atan2(-o[0][0], -o[0][2])); self.keepout.append((q[0], q[2], 30))
 
     def hotels(self):
-        c = self.sh.c
+        """The front row, each with its forecourt; gardens between them, a row of trees behind."""
+        up = 0.16; rng = np.random.default_rng(23); streets = [s["node"] for s in self.t["streets"]]; spans = []
         for i, h in enumerate(self.t["hotels"]):
-            n = h["node"]
-            mesh = self.sh.hotel(h["type"], h["w"], h["d"], h["floors"], h["color"], h["accent"], i)
-            a = h["set"] + h["d"] / 2
-            p, yaw = self.place(mesh, n, -1, a, r=max(h["w"], h["d"]) * 0.62 + 3)
-            top = 4.2 + h["floors"] * 3.3
-            pad = Mesh(); pad.box(0, -2.5, h["set"] / 2 - 1.5 + h["d"] / 2, h["w"] * 1.1, 2.62, h["set"] - 4.0, c("paver2" if i % 2 else "paver", 1.05))
-            for sx in (-1, 1): pad.box(sx * h["w"] * 0.36, 0.1, h["d"] / 2 + h["set"] * 0.45, h["w"] * 0.22, 0.55, 2.2, c("scrub", 1.25))
-            self.m(self.chunk(n)).merge(pad, p, yaw)
+            n = h["node"]; b = kit.Hotel(self.sh, h, i); half = h["w"] / 12.0; spans.append((n - half - 0.25, n + half + 0.25))
+            p, yaw = self.place(b.m, n, -1, h["set"] + h["d"] / 2, dy=up, r=max(h["w"], h["d"]) * 0.62 + 2)
             if h.get("name"):
-                tm = Mesh(); size = 3.4 if h["type"] != "tower" else 2.6
-                y, z = (top + 1.2, h["d"] * 0.40) if h["type"] == "slab" else ((top - 1.6, h["d"] * 0.47) if h["type"] == "grand" else (11.0, h["d"] * 0.66))
-                self.sh.text(tm, self.text, h["name"], size, (0, y, z), c("signal" if h["type"] == "slab" else "navy"))
-                self.m(self.chunk(n)).merge(tm, p, yaw)
+                tm = Mesh("rb_metal"); tower = h["type"] == "tower"; size = 2.2 if h["type"] != "grand" else 1.5
+                y, z = {"tower": (b.top + 1.9, h["d"] * 0.38), "grand": (5.05, h["d"] / 2 + 0.55)}.get(h["type"], (b.top + 1.15, h["d"] * 0.40)); self.sh.text(tm, self.text, h["name"], size, (0, y, z), (0.70, 0.67, 0.60, 0) if not tower else (0.10, 0.16, 0.24, 0), depth=0.18)
+                self.m(self.chunk(n)).merge(tm, p + (0, up, 0), yaw)
+            self.forecourt(h, n, half, i, rng)
+        # gardens in the gaps: hedge along the pavement, trees, bushes, lawn (the land itself)
+        taken = sorted(spans + [(g - 1.35, g + 1.35) for g in streets]); a = 247.0
+        for s0, s1 in taken + [(553, 554)]:
+            if s0 - a > 0.8: self.garden(a, s0, rng)
+            a = max(a, s1)
+        for s in np.arange(247, 553, 1.5):
+            if min(abs(s - g) for g in streets) < 1.7: continue
+            p, o = self.at(s + rng.uniform(-0.4, 0.4), -1, rng.uniform(44, 57))
+            if any((p[0] - x) ** 2 + (p[2] - z) ** 2 < (r * 0.86 + 2) ** 2 for x, z, r in self.keepout): continue
+            k = rng.uniform(1.0, 1.6); self.put(["broadleaf", "ficus", "broadleaf", "pine_umbrella"][rng.integers(4)], p[0], self.ground(p[[0, 2]])[0] - 0.1, p[2], rng.uniform(0, 6), k, k, node=s); self.keepout.append((p[0], p[2], 2.5))
+
+    def hedge_run(self, s0, s1, side, a, scale=1.0, tone=1.0):
+        """Clipped hedge parallel to the road from node s0 to s1."""
+        L = float(self.metres(s1) - self.metres(s0)); k = max(int(round(L / 1.95)), 1)
+        for i in range(k):
+            s = s0 + (s1 - s0) * (i + 0.5) / k; p, _ = self.at(s, side, a); self.put(f"hedge_{i % 3}", p[0], self.ground(p[[0, 2]])[0] - 0.05, p[2], self.yaw_road(s) + (-PI / 2 if side < 0 else PI / 2), scale, scale, (tone, tone, tone), s)
+
+    def forecourt(self, h, n, half, i, rng):
+        """Paving from the pavement to the house, a hedge with gaps, beds, palms, a terrace with tables."""
+        up = 0.16; a1 = h["set"] + 0.3; s0, s1 = n - half - 0.1, n + half + 0.1; put = lambda shape, s, a, yaw=0.0, k=1.0, dy=up, tint=(1, 1, 1): (lambda p: self.put(shape, p[0], p[1] + dy, p[2], self.yaw_road(s) - PI / 2 + yaw, k, k, tint, s))(self.at(s, -1, a)[0])
+        self.strip(s0, s1, -1, 5.5, a1, up + 0.005, up + 0.005, (0.33, 0.27, 0.205, 0.0), mat="rb_paving")
+        drive = 0.95; k = 1 if i % 2 else -1
+        for a, b in ((s0, n - drive), (n + drive, s1)): self.hedge_run(a, b, -1, 6.1, 0.95)
+        for sx in (-1, 1):                                                           # beds and palms on both sides of the drive
+            s = n + sx * (drive + 0.62); put("planter", s, 7.75 if h["set"] < 13 else 8.6)
+            a = 7.75 if h["set"] < 13 else 8.6
+            for dx in (-0.24, 0.24): put(f"bed_{(i + (dx > 0) + sx) % 6}", s + dx, a, 0, 1, up + 0.36)
+            p, _ = self.at(s, -1, a); self.palm("date" if h["set"] >= 12 else "royal", p[0], p[1] + up + 0.3, p[2], rng, s, (0.85, 1.0))
+        room = h["set"] - 9.3
+        if room > 1.5:                                                               # the terrace on one side, more green on the other
+            tables = np.arange(n + k * (drive + 1.35), n + k * (half - 0.35), k * 0.52)
+            for j, s in enumerate(tables):
+                for r in range(max(int(room / 3.0), 1)): put("table_shade" if (j + r) % 2 == 0 else "table", s + rng.uniform(-.05, .05), 9.6 + r * 2.9 + rng.uniform(-.2, .2), rng.uniform(0, 6))
+            for j, s in enumerate(np.arange(n - k * (drive + 1.5), n - k * (half - 0.2), -k * 0.75)):
+                put(f"bed_{j % 6}", s, 8.2, 0, 1.15, up)
+                if j % 2 == 0 and h["set"] > 13: p, _ = self.at(s, -1, 10.6); self.palm("royal", p[0], p[1] + up, p[2], rng, s, (0.7, 0.9))
+        for s in (n - 0.6, n + 0.6): put("bollard", s - 0.25, 5.9); put("bollard", s + 0.25, 5.9)
+
+    def garden(self, s0, s1, rng):
+        """Green between two houses."""
+        self.hedge_run(s0 + 0.12, s1 - 0.12, -1, 6.1, 1.05, 0.95)
+        for _ in range(int((s1 - s0) * 6.0 * 0.55)):
+            s, a = rng.uniform(s0 + 0.25, s1 - 0.25), rng.uniform(8.0, 40); p, _ = self.at(s, -1, a); y = self.ground(p[[0, 2]])[0]; r = rng.uniform()
+            if any((p[0] - x) ** 2 + (p[2] - z) ** 2 < q * q * 0.75 for x, z, q in self.keepout): continue
+            if r < 0.30: self.palm(("date", "royal", "royal", "fan")[rng.integers(4)], p[0], y, p[2], rng, s, (0.75, 1.0)); self.keepout.append((p[0], p[2], 2.6))
+            elif r < 0.55: k = rng.uniform(0.9, 1.4); self.put("broadleaf" if r < 0.45 else "olive", p[0], y - 0.05, p[2], rng.uniform(0, 6), k, k, node=s); self.keepout.append((p[0], p[2], 3.0))
+            else: k = rng.uniform(1.0, 1.7); self.put(f"bed_{rng.integers(6)}", p[0], y - 0.05, p[2], rng.uniform(0, 6), k, k, node=s)
 
     def town(self):
         t = self.t["town"]; rng = np.random.default_rng(3)
         streets = np.array([s["node"] for s in self.t["streets"]], float); lens = np.array([s["len"] for s in self.t["streets"]], float)
-        tints = [srgb(self.t["palette"][k]) / srgb(self.t["palette"]["white"]) for k in ("white", "white", "white", "cream", "cream", "butter", "rose", "coral", "sky", "mint")]
+        tints = [srgb(self.t["palette"][k]) / srgb(self.t["palette"]["white"]) for k in ("white", "white", "white", "cream", "cream", "cream", "butter", "rose", "sand")]
         a = float(t["from"])
         while a < t["to"]:
             s = t["nodes"][0] + rng.uniform(0, 2)
@@ -229,26 +302,34 @@ class Scenery:
             self.put("villa", p[0], y + 1.2, p[2], math.atan2(-o[0], -o[2]), node=n); self.keepout.append((p[0], p[2], 17))
 
     def beach(self):
-        rng = np.random.default_rng(5)
-        clubs = ["signal", "turquoise", "butter", "coral", "sky"]
-        shore = lambda s: curve(self.t["coast"], s)
-        pier = self.t["landmarks"]["pier"]["node"]
+        """Clubs with loungers in rows under umbrellas, board walks to the water, lifeguards, a row of huts here and there."""
+        rng = np.random.default_rng(5); shore = lambda s: curve(self.t["coast"], s); pier = self.t["landmarks"]["pier"]["node"]
         for i, s0 in enumerate(np.arange(252, 508, 10.5)):
             if abs(s0 + 4 - pier) < 9 or 466 < s0 + 4 < 500: continue
-            col = clubs[i % 5]
-            for r in range(4):
-                for s in np.arange(s0, s0 + 7.6, 0.72):
-                    if rng.uniform() < 0.12: continue
-                    lat = float(shore(s)) - 15 - r * 5.2
+            for r in range(6 if i % 3 else 4):
+                for s in np.arange(s0, s0 + 7.6, 0.66):
+                    if rng.uniform() < 0.10: continue
+                    lat = float(shore(s)) - 17 - r * 4.6
                     if lat < 42: continue
-                    q = self.c.place(s, lat); y = self.ground(q[[0, 2]])[0]
-                    self.put("parasol_" + col, q[0] + rng.uniform(-.4, .4), y, q[2] + rng.uniform(-.4, .4), self.yaw_road(s) - PI / 2 + rng.uniform(-.15, .15), node=s)
+                    q = self.c.place(s, lat); y = self.ground(q[[0, 2]])[0]; g = rng.uniform(0.92, 1.04)
+                    self.put(f"beach_set_{i % 3}", q[0] + rng.uniform(-.25, .25), y - 0.03, q[2] + rng.uniform(-.25, .25), self.yaw_road(s) - PI / 2 + rng.uniform(-.09, .09), 1, 1, (g, g, g), s)
+            n = s0 - 1.4; a0, a1 = 33.5, float(shore(n)) - 9; q0 = self.c.place(n, a0); d = self.c.place(n, a1) - q0; L = float(np.linalg.norm(d[[0, 2]])); d = d / L; m = self.m(self.chunk(n)); u = np.array([d[2], 0, -d[0]])
+            for t in np.arange(0, L, 1.2):                                    # the boards follow the sand
+                e = [q0 + d * t, q0 + d * (t + 1.17)]; v = []
+                for q in e:
+                    for sg in (-0.9, 0.9): z = q + u * sg; v.append((z[0], self.ground(z[[0, 2]])[0] + 0.07, z[2]))
+                m.add(v, [(0, 1, 3), (0, 3, 2)], (0.40, 0.31, 0.21, 0.0), uv=[(0, t), (1.8, t), (0, t + 1.17), (1.8, t + 1.17)], mat="rb_wood")
+        for i, s0 in enumerate(np.arange(249, 508, 8.2)):                      # palms on the upper beach, courts between the clubs
+            if abs(s0 - pier) < 6: continue
+            for _ in range(int(rng.integers(2, 5))):
+                s, a = s0 + rng.uniform(-1.6, 1.6), rng.uniform(5.0, 15.0); q = self.c.place(s, float(self.edge(s, 1)) + float(curve(self.t["profile_r"], s)[0]) + a); self.palm("royal", q[0], self.ground(q[[0, 2]])[0] - 0.1, q[2], rng, s, (0.62, 0.95))
+            if i % 3 == 1: s = s0 + 4.0; q = self.c.place(s, float(self.edge(s, 1)) + float(curve(self.t["profile_r"], s)[0]) + 11.0); self.put("volleyball", q[0], self.ground(q[[0, 2]])[0], q[2], self.yaw_road(s) + 0.06, node=s)
         for s in np.arange(262, 505, 31):
             if abs(s - pier) < 5: continue
             q = self.c.place(s, float(shore(s)) - 9); y = self.ground(q[[0, 2]])[0]
-            self.put("guard_tower", q[0], y, q[2], self.yaw_road(s) - PI / 2, node=s)
+            self.put("guard_tower", q[0], y, q[2], self.yaw_road(s) - PI / 2 + PI, node=s)
         cols = ["coral", "butter", "turquoise", "sky", "rose"]
-        for s0 in (268, 292, 318, 352, 372, 420, 444):
+        for s0 in (268, 292, 372, 420, 444):
             for k in range(9):
                 s = s0 + k * 0.52; q = self.c.place(s, float(self.edge(s, 1)) + 24.0); y = self.ground(q[[0, 2]])[0]
                 self.put("hut_" + cols[k % 5], q[0], y, q[2], self.yaw_road(s) - PI / 2, node=s)
@@ -343,10 +424,10 @@ class Scenery:
             a, b = np.array([a[0], 1.05, a[1]]), np.array([b[0], 1.05, b[1]]); t.bar(a, b, 0.09, w); k = max(int(np.linalg.norm(b - a) / 3.0), 1)
             for i in range(k + 1): e = a + (b - a) * i / k; t.box(e[0], 0, e[2], 0.14, 1.05, 0.14, w)
         for i, z in enumerate(np.arange(14, head - 6, 24.0)):
-            for s in (-1, 1): t.box(s * 4.3, 0, z, 3.0, 2.7, 6.5, w); t.box(s * 4.3, 2.7, z, 4.2, 0.5, 7.4, c(["coral", "turquoise", "butter", "signal"][(i + (s > 0)) % 4]), top=0.7)
+            for s in (-1, 1): t.box(s * 4.3, 0, z, 3.0, 2.7, 6.5, w); t.box(s * 4.3, 2.7, z, 4.2, 0.5, 7.4, c(["timber_grey", "navy", "timber_grey", "rose"][(i + (s > 0)) % 4]), top=0.7)
         wheel = self.sh.ferris(); t.merge(wheel, (0, 0, head + 55), PI / 2)
         t.merge(self.sh.pavilion(10.5), (0, 0, head + 14)); t.merge(self.sh.pavilion(6.0), (-22, 0, head + 20)); t.merge(self.sh.pavilion(6.0), (22, 0, head + 20))
-        for k in range(7): t.box(-24 + 8 * k, 0, L - 7, 5, 3.0, 5, w); t.box(-24 + 8 * k, 3.0, L - 7, 6, 0.9, 6, c(["signal", "butter", "turquoise"][k % 3]), top=0.4)
+        for k in range(7): t.box(-24 + 8 * k, 0, L - 7, 5, 3.0, 5, w); t.box(-24 + 8 * k, 3.0, L - 7, 6, 0.9, 6, c(["navy", "timber_grey", "timber_grey"][k % 3]), top=0.4)
         m.merge(t, (p0[0], y, p0[2]), yaw)
         self.keepout.append((p0[0], p0[2], 10))
 
@@ -430,14 +511,15 @@ class Scenery:
                 k = rng.uniform(*r["scale"]); f = r.get("face")
                 yaw = math.atan2(-o[0], -o[2]) if f == "road" else (math.atan2(o[0], o[2]) if f == "sea" else rng.uniform(0, 6.28))
                 if r["shape"] == "pole": yaw = self.yaw_road(s) + PI / 2 - PI / 2
-                self.put(r["shape"], p[0], y + (0.1 if f else -0.1), p[2], yaw, k, k, node=s)
+                if r["shape"].startswith("palm:"): self.palm(r["shape"][5:], p[0], y + (0.1 if 246 <= s <= 554 else -0.1), p[2], rng, s, r["scale"])
+                else: self.put(r["shape"], p[0], y + (0.16 if f else -0.1), p[2], yaw, k, k, node=s)
                 self.keepout.append((p[0], p[2], 1.6))
 
     def footprint(self):
         """Per shape the largest radius below 6 m (what must stay out of the corridor), at scale 1."""
         out = {}
         for k, (near, _) in self.lib.items():
-            v, f, _, _ = near.arrays(); e = v[f].reshape(-1, 3); lo = v[f][:, :, 1].min(1)
+            v, f, _, _ = near.arrays()[:4]; e = v[f].reshape(-1, 3); lo = v[f][:, :, 1].min(1)
             r = np.hypot(e[:, 0], e[:, 2]).reshape(-1, 3).max(1)
             out[k] = float(r[lo < 6.6].max()) if (lo < 6.6).any() else 0.0
         return out
@@ -518,19 +600,27 @@ class Scenery:
     # --- the library ---
     def library(self):
         s = self.sh; L = self.lib
-        for name, a in (("palm_a", (11.0, 19, 3.7, 0.9, 1)), ("palm_b", (6.6, 16, 3.2, 0.7, 2))):
-            L[name] = (s.palm(*a), s.palm(a[0], 7, a[2] * 1.05, a[3], a[4], segs=2, sides=3))
-        for name in ("pine_umbrella", "cypress", "conifer", "broadleaf", "olive", "shrub"):
-            f = getattr(s, name); L[name] = (f(1), f(1, True))
+        for kind, hs in (("royal", (9.2, 11.4, 13.2)), ("date", (6.2, 7.4, 8.4)), ("fan", (9.5, 12.5, 15.0))):
+            for i, h in enumerate(hs): L[f"palm_{kind}_{i}"] = (flora.palm(kind, h, 10 * i + len(kind)), flora.palm(kind, h, 10 * i + len(kind), True))
+        L["palm_a"], L["palm_b"] = L["palm_royal_1"], L["palm_date_1"]
+        for name, kind in (("pine_umbrella", "pine"), ("cypress", "cypress"), ("olive", "olive"), ("broadleaf", "broad"), ("ficus", "ficus")): L[name] = (flora.tree(kind, 1), flora.tree(kind, 1, True))
+        L["conifer"] = (s.conifer(1), s.conifer(1, True)); L["shrub"] = (flora.bush("olive", 0.95, 1.0, 36, 3, (0.80, 0.84, 0.72), 0.75, 2), flora.bush("olive", 0.95, 1.0, 12, 3, (0.80, 0.84, 0.72), 1.15, 1))
+        for i in range(3): L[f"hedge_{i}"] = (flora.hedge(seed=i), None)
+        for i in range(6): L[f"bed_{i}"] = (fit.bed_plants(2.6, 1.0, 50 + i, i % 3 != 2), None)
+        L["grass_edge"] = (flora.tuft(1), None); L["planter"] = (fit.planter(), None)
+        L["lamp"], L["path_lamp"], L["bench"], L["bin"], L["bollard"], L["guard_tower"] = [(f(), None) for f in (fit.lamp, fit.path_lamp, fit.bench, fit.bin_, fit.bollard, fit.guard_tower)]
+        for i, q in enumerate(((fit.CREAM, fit.CREAM), (fit.NAVY, fit.CREAM), (fit.SANDY, (0.72, 0.70, 0.64, 0.0)))): L[f"beach_set_{i}"] = (fit.beach_set(*q), None)
+        L["table"], L["table_shade"] = (fit.table_set(), None), (fit.table_set(fit.CREAM), None)
+        L["shelter"], L["signal"], L["crossing_sign"], L["volleyball"] = [(f(), None) for f in (fit.shelter, fit.signal, fit.crossing_sign, fit.volleyball)]
+        for i, q in enumerate(((0.60, 0.58, 0.53, 0.0), fit.NAVY, (0.42, 0.10, 0.07, 0.0))): L[f"flag_{i}"] = (fit.flagpole(q), None)
         L["pine_tall"] = (self.tall_pine(), self.tall_pine(True))
-        for name in ("agave", "tuft", "fern", "lamp", "pole", "bench", "post", "villa", "guard_tower"): L[name] = (getattr(s, name)(), None)
+        for name in ("agave", "tuft", "fern", "pole", "post", "villa"): L[name] = (getattr(s, name)(), None)
         L["rock_a"] = (s.rock(3), None); L["rock_red"] = (s.rock(5, "rock_red"), None)
-        for k in range(4): L[f"house_{k}"] = (s.house(k), None)
-        for k in ("signal", "turquoise", "butter", "coral", "sky"): L["parasol_" + k] = (s.parasol(k), None)
-        for k in ("coral", "butter", "turquoise", "sky", "rose"): L["hut_" + k] = (s.beach_hut(k), None)
+        for k in range(4): L[f"house_{k}"] = (kit.house(s, k), None)
+        for k in ("coral", "butter", "turquoise", "sky", "rose"): L["hut_" + k] = (fit.beach_hut(s.c(k, 0.75)), None)
         for k in range(3): L[f"turbine_{k}"] = (s.turbine(0.4 + 0.7 * k), None)
         L["boat_sail"] = (s.boat(True), None); L["boat_motor"] = (s.boat(False, "sky"), None); L["sail_out"] = (s.sail_out(), None)
-        L["conifer_far"] = (s.conifer(1, True), None); L["pine_umbrella_far"] = (s.pine_umbrella(1, True), None)
+        L["conifer_far"] = (s.conifer(1, True), None); L["pine_umbrella_far"] = (flora.far_wood(4), None)
         L["chevron_l"] = (s.sign("chevron", False), None); L["chevron_r"] = (s.sign("chevron", True), None)
         L["sign_speed"] = (s.sign("speed"), None); L["sign_info"] = (s.sign("info"), None); L["marker"] = (s.sign("marker"), None)
         L["feather_flag"] = (s.feather_flag(), None)
@@ -552,6 +642,6 @@ class Scenery:
 
     def build(self):
         self.library()
-        for f in (self.edges, self.promenade, self.streets, self.hotels, self.landmarks, self.town, self.beach, self.rows, self.shore_rocks, self.signs, self.scatter):
+        for f in (self.edges, self.promenade, self.street_furniture, self.streets, self.hotels, self.landmarks, self.town, self.beach, self.rows, self.shore_rocks, self.signs, self.scatter):
             f()
             print("  %-12s solid triangles %d, instances %d" % (f.__name__, sum(len(m.arrays()[1]) for m in self.solid.values()), sum(len(v) for v in self.inst.values())), flush=True)

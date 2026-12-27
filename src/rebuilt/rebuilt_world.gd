@@ -14,13 +14,16 @@ extends RefCounted
 ## piece of 290 m; the road and the land beside it would show cracks, and the road would leave the segment planes.
 const NO_COMPRESSION := 64
 const SHADERS := "res://src/rebuilt/shaders/"
+## Texture sets of the shaders that are not a plain surface: shader -> name in the shader -> set.
+const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "dry_ground_rocks", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
+	"terrain": {"grass": "lawn", "sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "dry": "ground037"}}
 const LOD_NEAR := 330.0          # m from which a plant with a "__far" version is drawn as that
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
 const REACH := {"tuft": 260.0, "fern": 200.0, "agave": 320.0, "bench": 500.0, "post": 420.0, "shrub": 900.0, "hut_": 1400.0, "parasol_": 1400.0, "rock_": 1800.0,
-	"lamp": 1100.0, "pole": 1100.0, "guard_tower": 1600.0}
-const NO_SHADOW := ["tuft", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
-const PLANTS := ["palm", "pine", "cypress", "conifer", "broadleaf", "olive", "shrub", "tuft", "fern", "agave",
-	"parasol"]                  # (and what else lets light through: the leaf material)
+	"lamp": 1100.0, "pole": 1100.0, "guard_tower": 1600.0, "grass_edge": 90.0, "hedge_": 1100.0, "bed_": 600.0, "planter": 1100.0, "path_lamp": 700.0,
+	"bin": 300.0, "bollard": 300.0, "beach_set": 1500.0, "table": 500.0, "signal": 800.0, "crossing_sign": 600.0, "shelter": 1000.0, "volleyball": 900.0, "flag_": 1100.0}
+const NO_SHADOW := ["tuft", "grass_edge", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
+const PLANTS := ["palm", "pine", "cypress", "conifer", "broadleaf", "olive", "shrub", "tuft", "fern", "agave"]                  # (and what else lets light through: the leaf material)
 
 var enabled := false             # --rebuilt / the panel's "Rebuilt track"
 var active := false              # the world of the current track is shown
@@ -28,8 +31,11 @@ var table := {}                  # data/rebuilt/<T>.json of the current track
 var root: Node3D                 # everything drawn, under main's track_root
 var counts := {"pieces": 0, "instances": 0, "triangles": 0}
 var sky: Sky
+var hdri_sun := 0.0              # where the sun stands in the sky's picture (turns from its middle)
 var _mats := {}
 var _noise: ImageTexture
+var _surfaces := {}             # data/rebuilt/surfaces.json
+var _means := {}                # mean colours of the texture sets
 var _check: CheckBox
 
 func _init() -> void:
@@ -64,6 +70,10 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 	var t0 := Time.get_ticks_msec()
 	var dir := GamePaths.rebuilt_dir(track); var world := _json(dir + "/world.json")
 	root = Node3D.new(); root.name = "rebuilt"; track_root.add_child(root)
+	for k: String in ["crossings", "mouths"]:
+		var at := PackedFloat32Array(); var l: Array = world.get(k, [])
+		for i in 8: at.append(float(l[i]) if i < l.size() else -1e6)
+		material("rb_corridor").set_shader_parameter(k, at)
 	counts = {"pieces": 0, "instances": 0, "triangles": 0}
 	model.visible = false
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
@@ -143,14 +153,37 @@ static func _multimesh(m: Mesh, rows: Array, centre: Vector3) -> MultiMesh:
 func _set_materials(m: Mesh, plant: bool) -> void:
 	for s in m.get_surface_count():
 		var o := m.surface_get_material(s)
-		var n := o.resource_name if o != null else "rb_solid"
-		m.surface_set_material(s, material("rb_leaf" if plant else n.get_slice(".", 0)))
+		var n := o.resource_name.get_slice(".", 0) if o != null else "rb_solid"
+		m.surface_set_material(s, material("rb_leaf" if plant and n == "rb_solid" else n))
 
+## A material by its name in the GLB: one of data/rebuilt/surfaces.json, else the shader of that name.
 func material(n: String) -> ShaderMaterial:
 	if not _mats.has(n):
-		var m := ShaderMaterial.new(); m.shader = load(SHADERS + n.trim_prefix("rb_") + ".gdshader"); m.resource_name = n
+		if _surfaces.is_empty(): _surfaces = _json(GamePaths.REBUILT + "/surfaces.json"); _means = _json(GamePaths.REBUILT_ASSETS + "/sets.json")
+		var key := n.trim_prefix("rb_"); var q: Dictionary = _surfaces.get(key, {})
+		var m := ShaderMaterial.new(); m.shader = load(SHADERS + ("surface" if not q.is_empty() else key) + ".gdshader"); m.resource_name = n
 		m.set_shader_parameter("noise_tex", noise()); _mats[n] = m
+		if key == "flora": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("flora", k))
+		if not q.is_empty():
+			_set_textures(m, "", str(q.set))
+			for k in ["size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
+			m.set_shader_parameter("mix_big", float(q.get("mix", 0.0)))
+			if q.has("joints"): m.set_shader_parameter("joints", Vector2(q.joints[0], q.joints[1]))
+		for k: String in SHADER_SETS.get(key, {}): _set_textures(m, k + "_", SHADER_SETS[key][k])
 	return _mats[n]
+
+## The maps and the mean colour of a texture set as <prefix>diff / nor / arm / mean.
+func _set_textures(m: ShaderMaterial, prefix: String, set_name: String) -> void:
+	for k in ["diff", "nor", "arm"]: m.set_shader_parameter(prefix + k, _texture(set_name, k))
+	var c: Array = _means.get(set_name, [0.5, 0.5, 0.5]); m.set_shader_parameter(prefix + "mean", Vector3(c[0], c[1], c[2]))
+
+static func _texture(set_name: String, kind: String) -> Texture2D:
+	var own := "%s/%s/%s_%s" % [GamePaths.REBUILT_ASSETS, set_name, set_name, kind]
+	var dir := GamePaths.REIMAGINED_ASSETS + ("/props/palm/textures/" if set_name == "palm_tree_bark" else "/" + set_name + "/")
+	var there: Dictionary = {"diff": ["_diff_1k"], "nor": ["_nor_gl_1k"], "arm": ["_arm_1k", "_rough_1k"]}
+	for p: String in [own + ".jpg", own + ".webp"] + (there[kind] as Array).map(func(t: String) -> String: return dir + set_name + t + ".jpg"):
+		if ResourceLoader.exists(p): return load(p)
+	return null
 
 ## Seamless noise, 256 texels: r, g, b = three independent fields (0 ... 1).
 func noise() -> ImageTexture:
@@ -170,8 +203,11 @@ func apply_sky(env: Environment, sl: SceneLight) -> bool:
 	if not active or root == null: return false
 	var look: Dictionary = table.get("look", {}); var q: Dictionary = look.get("sky", {})
 	var m := material("rb_sky")
-	for k in ["zenith", "mid", "horizon"]: m.set_shader_parameter(k, Color(str(q.get(k, "#88aacc"))))
-	m.set_shader_parameter("clouds", float(q.get("clouds", 0.4)))
+	m.set_shader_parameter("horizon", Color(str(q.get("horizon", "#ccddee"))))
+	for k in ["exposure", "saturation", "contrast", "haze", "deepen"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
+	var pano := "%s/sky/%s" % [GamePaths.REIMAGINED_ASSETS, q.get("hdri", "")]
+	if ResourceLoader.exists(pano): m.set_shader_parameter("pano", load(pano))
+	hdri_sun = (float(q.get("sun_u", 0.5)) - 0.5)
 	if sky == null: sky = Sky.new(); sky.sky_material = m
 	env.sky = sky
 	var w: Dictionary = look.get("water", {}); var wm := material("rb_water")
@@ -187,6 +223,7 @@ func update_sun(sl: SceneLight) -> void:
 	if not active or sl == null or sl.sun == null: return
 	var d := sl.sun.global_transform.basis.z.normalized()
 	for n in ["rb_sky", "rb_water"]: material(n).set_shader_parameter("sun_dir", d)
+	material("rb_sky").set_shader_parameter("yaw", hdri_sun - atan2(d.x, -d.z) / TAU)
 
 func far_plane(other: float) -> float:
 	return float(table.get("far_plane", other)) if active and root != null else other

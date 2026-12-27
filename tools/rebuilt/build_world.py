@@ -72,6 +72,7 @@ class Builder:
             e = lambda a: a[i] * (1 - u) + a[k] * u
             return [-e(c.edge_l), -e(c.verge_l), 0.0, e(c.verge_r), e(c.edge_r)]
         P, L, A = c.corridor(0, c.total - 1, lats)
+        self.metres = A
         self.rows = P                                                   # (rows, 5, 3); 3 rows per segment
         rows, cols = L.shape
         s = np.arange(rows) // 3 - c.before + np.array([0.0, 0.15, 0.85])[np.arange(rows) % 3]
@@ -91,6 +92,11 @@ class Builder:
         if n[:, 1].mean() < 0: q = q[:, ::-1]; n = -n
         tri_s = s[q[:, 0] // cols]
         return v, q, n, uv, uv2, col, tri_s
+
+    def along(self, node):
+        """Metres along the course at a node, as the corridor's uv counts them."""
+        s = (node + self.c.before) * 3.0; i = int(s)
+        return float(self.metres[i] + (self.metres[i + 1] - self.metres[i]) * (s - i))
 
     # --- the land ---
     def terrain(self):
@@ -126,11 +132,11 @@ class Builder:
         n = np.cross(v[tri[:, 1]] - v[tri[:, 0]], v[tri[:, 2]] - v[tri[:, 0]])
         tri = np.where((n[:, 1] < 0)[:, None], tri[:, ::-1], tri)
         nrm = vertex_normals(v, tri)
-        col = land.colours(xz, H, nrm[:, 1], f)
+        col = land.colours(xz, H, nrm[:, 1], f); gr = land.ground
         dc = f[3]
         wet = H[tri].min(1) < land.sea + 0.25                              # the sea: the same triangles, laid flat
         dry = H[tri].max(1) > land.sea - 0.6
-        return v, tri, nrm, col, dc, f, dry, wet
+        return v, tri, nrm, col, gr, dc, f, dry, wet
 
     def tile(self, tri, f, xz):
         """Which piece a triangle belongs to: (zone, k) near the road, ('far', i, j) beyond."""
@@ -156,7 +162,7 @@ class Builder:
             v, t, n, a, b, col = part(cv, ct, ctile == k, cn, uv, uv2, cc)
             meshes.setdefault((k // 1000, k % 1000), []).append(("corridor", output.mesh("corridor", v, t, point=col, normals=n, uvs=(a, b), mat="rb_corridor")))
         self.log("corridor:", len(ct), "triangles")
-        v, tri, nrm, col, dc, f, dry, wet = self.terrain()
+        v, tri, nrm, col, gr, dc, f, dry, wet = self.terrain()
         sea = self.land.sea
         depth = np.clip((sea - v[:, 1]) / 16.0, 0, 1); wc = np.stack([np.sqrt(depth), np.clip(-dc / 80.0, 0, 1), np.clip(1 - np.abs(sea - v[:, 1]) / 0.9, 0, 1), np.ones(len(v))], 1)
         flat = v.copy(); flat[:, 1] = sea; up = np.zeros_like(v); up[:, 1] = 1
@@ -164,16 +170,15 @@ class Builder:
         for q in np.unique(code):
             m = code == q; key = tiles[int(np.argmax(m))]
             if (m & dry).any():
-                a, t, n, c = part(v, tri, m & dry, nrm, col)
-                meshes.setdefault(key, []).append(("terrain", output.mesh("terrain", a, t, point=c, normals=n, mat="rb_terrain")))
+                a, t, n, c, g = part(v, tri, m & dry, nrm, col, gr)
+                meshes.setdefault(key, []).append(("terrain", output.mesh("terrain", a, t, point=c, normals=n, uvs=(g,), mat="rb_terrain")))
             if (m & wet).any():
                 a, t, n, c = part(flat, tri, m & wet, up, wc)
                 meshes.setdefault(key, []).append(("water", output.mesh("water", a, t, point=c, normals=n, mat="rb_water")))
         self.log("land:", int(dry.sum()), "triangles, sea:", int(wet.sum()))
         self.sc.build()
         for key, m in sorted(self.sc.solid.items()):
-            a, t, c, s = m.arrays()
-            meshes.setdefault(key, []).append(("solid", output.mesh("solid", a, t, corner=c, smooth=s)))
+            meshes.setdefault(key, []).append(("solid", output.built("solid", m)))
         self.log("scenery done")
         self.write(meshes)
 
@@ -188,8 +193,7 @@ class Builder:
         for i, (shape, (a, b)) in enumerate(self.sc.lib.items()):
             for tag, m in (("", a), ("__far", b)):
                 if m is None: continue
-                v, t, c, s = m.arrays(); me = output.mesh(shape + tag, v, t, corner=c, smooth=s)
-                near.append(output.add(lc, shape + tag, me)); lib[shape + tag] = me
+                me = output.built(shape + tag, m); near.append(output.add(lc, shape + tag, me)); lib[shape + tag] = me
         # instances by zone and piece
         rows = {}
         for shape, q in self.sc.inst.items():
@@ -201,7 +205,9 @@ class Builder:
             output.export(os.path.join(self.out, name + ".glb"), o)
             if z >= 0: output.save_json(os.path.join(self.out, name + ".json"), {"name": name, "nodes": zones[z]["nodes"], "pieces": rows.get(z, {})})
         output.export(os.path.join(self.out, "props.glb"), near)
-        output.save_json(os.path.join(self.out, "world.json"), {"track": self.track, "sea_level": self.land.sea, "zones": [q["name"] for q in zones], "far": "far", "hittables": self.sc.hits})
+        output.save_json(os.path.join(self.out, "world.json"), {"track": self.track, "sea_level": self.land.sea, "zones": [q["name"] for q in zones], "far": "far", "hittables": self.sc.hits,
+            "crossings": [round(self.along(n), 2) for n in self.t.get("crossings", [])],
+            "mouths": [round(self.along(s["node"]), 2) for s in self.t.get("streets", [])]})
         size = sum(os.path.getsize(os.path.join(self.out, q)) for q in os.listdir(self.out) if q.endswith((".glb", ".json")))
         self.log("written: %.1f MB" % (size / 1e6))
         if not arg("noblend"):

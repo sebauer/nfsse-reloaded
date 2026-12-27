@@ -483,7 +483,7 @@ class Shapes:
 
     def ferris(self, R=25.0):
         """Ferris wheel, its disc facing +z, hub at height R + 6."""
-        m = Mesh(); w = self.c("white"); st = self.c("steel", 1.05); hub = R + 6; cols = ["signal", "butter", "turquoise", "coral", "sky", "mint"]
+        m = Mesh(); w = self.c("white"); st = self.c("steel", 1.05); hub = R + 6; cols = ["white", "navy", "white", "sky"]
         n = 28; an = np.arange(n + 1) / n * 2 * PI
         for z in (-1.6, 1.6):
             for r, t in ((R, 0.26), (R * 0.86, 0.14)): m.tube([(r * math.sin(a), hub + r * math.cos(a), z) for a in an], [t] * (n + 1), w, 4, False, False)
@@ -492,20 +492,20 @@ class Shapes:
         for k in range(20):
             a = k / 20 * 2 * PI; x, y = R * math.sin(a), hub + R * math.cos(a)
             m.bar((x, y, -1.6), (x, y, 1.6), 0.12, st, 3)
-            m.box(x, y - 3.0, 0, 2.2, 1.1, 2.0, self.c(cols[k % 6])); m.box(x, y - 1.9, 0, 2.0, 1.0, 1.8, self.c("glass", 1.2, 0.8)); m.box(x, y - 0.9, 0, 2.4, 0.25, 2.2, w, top=0.6)
+            m.box(x, y - 3.0, 0, 2.2, 1.1, 2.0, self.c(cols[k % 4])); m.box(x, y - 1.9, 0, 2.0, 1.0, 1.8, self.c("glass", 1.2, 0.8)); m.box(x, y - 0.9, 0, 2.4, 0.25, 2.2, w, top=0.6)
         m.revolve([(1.7, -2.6), (1.7, 2.6)], w, 12)
         v = m.v[-1]; v[:] = v[:, [0, 2, 1]] + (0, hub, 0)
         for s in (-1, 1):
             for z in (-4.0, 4.0): m.tube([(s * 13, 0, z * 1.5), (0, hub, z * 0.7)], [0.75, 0.5], w, 6, True, False)
-        m.box(0, 0, 0, 30, 1.0, 13, self.c("navy")); m.box(9, 1, 5, 6, 3.2, 3.4, self.c("coral")); m.box(-9, 1, 5, 6, 3.2, 3.4, self.c("turquoise"))
+        m.box(0, 0, 0, 30, 1.0, 13, self.c("navy")); m.box(9, 1, 5, 6, 3.2, 3.4, self.c("white")); m.box(-9, 1, 5, 6, 3.2, 3.4, self.c("white"))
         return m
 
     def pavilion(self, r=11.0):
-        m = Mesh(); w, a, g = self.c("white"), self.c("turquoise"), self.c("glass", 1, 0.7)
+        m = Mesh(); w, a, g = self.c("white"), self.c("#8d9c93"), self.c("glass", 0.6, 0.8)
         m.revolve([(r, 0), (r, 5.2)], g, 16)
         for k in range(16):
             an = (k + 0.5) / 16 * 2 * PI; m.box(r * math.sin(an), 0, r * math.cos(an), 0.6, 5.2, 0.6, w)
-        m.revolve([(r * 1.16, 5.0), (r * 1.16, 5.6), (r * 1.0, 6.2), (r * 0.94, 8.2), (r * 0.70, 11.4), (r * 0.36, 13.6), (r * 0.22, 14.2), (r * 0.22, 16.4), (r * 0.26, 16.6), (0.1, 19.4), (0.05, 24)], [w, w, a, a, a, a, w, w, a, w], 16)
+        m.revolve([(r * 1.16, 5.0), (r * 1.16, 5.6), (r * 1.0, 6.2), (r * 0.99, 7.2), (r * 0.94, 8.6), (r * 0.85, 10.0), (r * 0.72, 11.4), (r * 0.55, 12.7), (r * 0.36, 13.7), (r * 0.22, 14.2), (r * 0.22, 16.4), (r * 0.26, 16.6), (r * 0.17, 17.6), (0.1, 19.4), (0.05, 24)], [w, w, a, a, a, a, a, a, a, w, w, a, a, w], 32, True)
         return m
 
     def chapel(self):

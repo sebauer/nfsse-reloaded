@@ -1,47 +1,125 @@
 shader_type spatial;
 // Rebuilt: the road from wall to wall. UV = metres right of the node line, metres along the course; UV2 = the asphalt's
 // right and left edge; COLOR.rgb = the ground beside the road (linear), COLOR.a x 3 = what lies between the asphalt and
-// the wall: 0 pavement, 1 gravel running into the ground, 2 sand, 3 needles and grass.
+// the wall: 0 pavement (gutter, flush kerb, slabs), 1 gravel running into the ground, 2 sand, 3 needles and grass.
 uniform sampler2D noise_tex : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec3 asphalt : source_color = vec3(0.36, 0.365, 0.38);
-uniform vec3 paint : source_color = vec3(0.93, 0.92, 0.88);
-uniform vec3 yellow : source_color = vec3(0.95, 0.72, 0.18);
-uniform vec3 gravel : source_color = vec3(0.70, 0.62, 0.50);
-uniform vec3 paver : source_color = vec3(0.80, 0.73, 0.61);
-uniform vec3 kerb : source_color = vec3(0.92, 0.90, 0.85);
-uniform vec3 sand : source_color = vec3(0.92, 0.82, 0.63);
-uniform vec3 needles : source_color = vec3(0.43, 0.36, 0.25);
+uniform sampler2D road_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D road_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D slab_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D slab_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D sand_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grit_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grit_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D conc_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D lid_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D grate_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec3 road_mean;
+uniform vec3 slab_mean;
+uniform vec3 sand_mean;
+uniform vec3 grit_mean;
+uniform vec3 conc_mean;
+uniform vec3 asphalt = vec3(0.138, 0.135, 0.131);       // linear
+uniform vec3 paint = vec3(0.66, 0.65, 0.61);
+uniform vec3 yellow = vec3(0.62, 0.36, 0.045);
+uniform vec3 slab = vec3(0.40, 0.355, 0.285);
+uniform vec3 kerb = vec3(0.43, 0.415, 0.38);
+uniform vec3 sand = vec3(0.60, 0.46, 0.29);
+uniform vec3 needles = vec3(0.15, 0.105, 0.05);
+uniform float crossings[8];                                // zebra crossings (m along the course; < -1e5 = none)
+uniform float mouths[8];                                   // side streets that open into the road on its left (the same)
+
 float band(float x, float c, float half_w, float w) { return clamp((half_w - abs(x - c)) / w + 0.5, 0.0, 1.0) * clamp(2.0 * half_w / w, 0.0, 1.0); }
+float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 17351.7); }
+
 void fragment() {
-	float x = UV.x, s = UV.y, vr = UV2.x, vl = UV2.y;
-	float wx = max(fwidth(x), 1e-4), ws = max(fwidth(s), 1e-4);
-	vec3 n = texture(noise_tex, vec2(x, s) / 3.1).rgb, m = texture(noise_tex, vec2(x, s) / 37.0).rgb;
+	float x = UV.x, s = UV.y, vr = UV2.x, vl = UV2.y; vec2 p = vec2(x, s);
+	float wx = max(fwidth(x), 1e-3), ws = max(fwidth(s), 1e-3);
+	vec3 n = texture(noise_tex, p / 3.1).rgb, m = texture(noise_tex, p / 37.0).rgb, f = texture(noise_tex, p / 0.83).rgb, l = texture(noise_tex, vec2(x / 2.3, s / 61.0)).rgb;
 	float kind = COLOR.a * 3.0;
 	float pave = 1.0 - smoothstep(0.3, 0.7, kind);
 	float is_sand = smoothstep(1.3, 1.7, kind) * (1.0 - smoothstep(2.3, 2.7, kind)), is_wood = smoothstep(2.3, 2.7, kind);
 	float d = x > 0.0 ? x - vr : -x - vl;                       // m beyond the asphalt's edge (negative: on it)
-	// the ground beside the asphalt
-	vec3 g = COLOR.rgb * (0.80 + 0.22 * n.r + 0.20 * m.g);
-	vec3 soft = mix(gravel * (0.78 + 0.44 * n.g), g, smoothstep(0.35, 1.9, d + (n.b - 0.5) * 1.6));
-	soft = mix(soft, mix(sand * (0.88 + 0.2 * n.g), g, smoothstep(1.2, 3.0, d)), is_sand);
-	soft = mix(soft, mix(needles * (0.7 + 0.6 * n.g), g, smoothstep(0.8, 2.6, d + (n.b - 0.5) * 2.0)), is_wood);
-	float joint = max(band(fract(d / 0.9) * 0.9, 0.0, 0.02, wx) , band(fract(s / 1.8) * 1.8, 0.0, 0.02, ws));
-	vec3 pv = paver * (0.90 + 0.18 * m.r) * (1.0 - 0.25 * joint);
-	pv = mix(pv, kerb, band(d, 0.17, 0.17, wx));
-	vec3 side = mix(soft, pv, pave);
-	// the asphalt, a little worn where the wheels run
-	float lane = x < 0.0 ? -x : (vr > 7.0 ? mod(x, vr * 0.5) : x);
-	float track = exp(-pow((abs(lane - 2.5) - 0.8) / 0.35, 2.0));
-	vec3 col = asphalt * (0.86 + 0.20 * n.r + 0.14 * m.b) * (1.0 - 0.07 * track);
-	float wear = 0.80 + 0.35 * smoothstep(0.25, 0.6, n.b);
-	float dash = band(mod(s, 9.0), 1.6, 1.6, ws), long_dash = band(mod(s + 4.0, 12.0), 2.0, 2.0, ws);
+	vec3 bump = vec3(0.0, 0.0, 1.0); float rough = 0.95, spec = 0.2;
+	vec3 side, side_b = vec3(0.0, 0.0, 1.0);
+	// --- beside the asphalt ---
+	if (pave < 0.999) {
+		vec3 gt = texture(grit_diff, p / 2.3).rgb / grit_mean, st = texture(sand_diff, p / 2.7).rgb / sand_mean;
+		vec3 g = COLOR.rgb * mix(vec3(1.0), gt, 0.6) * (0.80 + 0.22 * n.r + 0.20 * m.g);
+		side = mix(vec3(0.36, 0.30, 0.225) * gt * (0.85 + 0.3 * n.g), g, smoothstep(0.35, 1.9, d + (n.b - 0.5) * 1.6));
+		side = mix(side, mix(sand * st * (0.9 + 0.2 * n.g), g, smoothstep(1.2, 3.0, d)), is_sand);
+		side = mix(side, mix(needles * gt * (0.7 + 0.6 * n.g), g, smoothstep(0.8, 2.6, d + (n.b - 0.5) * 2.0)), is_wood);
+		side_b = mix(texture(grit_nor, p / 2.3).xyz, texture(sand_nor, p / 2.7).xyz, is_sand) * 2.0 - 1.0;
+	}
+	if (pave > 0.001) {
+		vec2 q = p / 2.4; vec3 sl = texture(slab_diff, q).rgb / slab_mean; vec2 cell = floor(q * 4.0);
+		vec3 pv = slab * mix(vec3(dot(sl, vec3(0.33))), sl, 0.45) * (0.90 + 0.18 * hash(cell)) * (0.86 + 0.24 * m.r);
+		pv *= 1.0 - 0.22 * smoothstep(0.55, 0.8, n.g * 0.5 + m.g * 0.5);                                         // trodden dirt
+		vec3 co = texture(conc_diff, p / 1.7).rgb / conc_mean; co = mix(vec3(dot(co, vec3(0.33))), co, 0.4);
+		vec3 ks = kerb * co * (1.0 - 0.45 * band(mod(s, 1.0), 0.0, 0.006, ws) - 0.45 * band(mod(s, 1.0), 1.0, 0.006, ws)) * (0.93 + 0.14 * hash(vec2(floor(s), sign(x))));
+		vec3 gu = kerb * 0.62 * co * (1.0 - 0.3 * band(mod(s, 3.0), 0.0, 0.007, ws)) * (0.72 + 0.4 * l.r);              // the gutter: washed and stained
+		pv = mix(pv, ks, band(d, 0.52, 0.15, wx)); pv *= 1.0 - 0.55 * band(d, 0.675, 0.008, wx);
+		pv = mix(pv, gu, 1.0 - smoothstep(-wx, wx, d - 0.36)); pv *= 1.0 - 0.6 * band(d, 0.362, 0.010, wx);               // the shadow line at the kerb
+		pv = mix(pv, vec3(0.34, 0.28, 0.19) * (0.8 + 0.4 * f.r), 0.55 * smoothstep(0.52, 0.72, l.g + 0.18 * (f.g - 0.5)) * band(d, 0.28, 0.16, 0.12));      // blown sand in the gutter
+		vec3 sb = texture(slab_nor, q).xyz * 2.0 - 1.0; sb.xy *= smoothstep(0.66, 0.70, d);
+		{                                                                    // drains
+			vec2 g2 = vec2(d - 0.17, mod(s, 23.0) - 11.0) / vec2(0.42, 0.62) + 0.5;
+			if (all(greaterThan(g2, vec2(0.0))) && all(lessThan(g2, vec2(1.0)))) { vec4 gr = texture(grate_diff, 0.16 + 0.68 * g2); pv = mix(pv, gr.rgb * 0.55, gr.a); }
+		}
+		side = mix(side, pv, pave); side_b = mix(side_b, sb, pave);
+	}
+	// the mouth of a side street: asphalt with rounded corners through the pavement
+	float mouth = 0.0;
+	if (x < 0.0) for (int i = 0; i < 8; i++) { float q = 1.0 - clamp(d / 3.2, 0.0, 1.0); mouth = max(mouth, clamp((3.9 + 3.2 * (1.0 - sqrt(max(1.0 - q * q, 0.0))) - abs(s - mouths[i])) / ws + 0.5, 0.0, 1.0)); }
+	// --- the asphalt ---
 	float town = smoothstep(7.5, 9.5, vr);
-	float centre = mix(band(x, 0.0, 0.07, wx) * dash, band(abs(x), 0.14, 0.055, wx), max(town, 0.0));
-	col = mix(col, yellow, centre * wear);
-	col = mix(col, paint, band(x, vr * 0.5, 0.06, wx) * long_dash * town * wear);
-	col = mix(col, paint, band(d, -0.42, 0.07, wx) * wear);
-	float ragged = (n.g - 0.5) * 0.35 * (1.0 - pave);
-	float on = clamp((-d + ragged) / max(wx, 0.05) + 0.5, 0.0, 1.0);
-	ALBEDO = mix(side, col, on);
-	ROUGHNESS = mix(0.95, 0.82, on); SPECULAR = mix(0.15, 0.35, on);
+	vec3 t1 = texture(road_diff, p / 2.1).rgb, t2 = texture(road_diff, vec2(s, -x) / 7.9 + 0.31).rgb;
+	float grain = dot(t1, vec3(0.333)) / dot(road_mean, vec3(0.333)); float grain2 = dot(t2, vec3(0.333)) / dot(road_mean, vec3(0.333));
+	float lw = mix(3.6, vr * 0.5, step(7.0, vr)); float lane = x < 0.0 ? min(-x, 99.0) : mod(x, lw); float lm = x < 0.0 ? vl * 0.5 : lw * 0.5;       // m into the lane, its middle
+	float tracks = exp(-pow((abs(lane - lm) - 0.80) / 0.34, 2.0)), oil = exp(-pow((lane - lm) / 0.42, 2.0));
+	vec3 col = asphalt * mix(1.0, grain, 0.85) * mix(1.0, grain2, 0.35) * (0.80 + 0.22 * n.r + 0.26 * m.b);
+	col *= 1.0 - 0.15 * tracks * (0.4 + l.b) - 0.16 * oil * (0.35 + 0.9 * l.g);
+	rough = 0.88 - 0.10 * tracks * (0.4 + l.b) - 0.06 * oil; spec = 0.38;
+	bump = texture(road_nor, p / 2.1).xyz * 2.0 - 1.0; bump.xy *= 1.0 - 0.45 * tracks;
+	// repairs: rectangles of younger asphalt, their edges sealed
+	vec2 c = vec2(floor(x / lw), floor(s / 29.0)); float h1 = hash(c), h2 = hash(c + 7.7), h3 = hash(c + 3.3);
+	if (h1 < 0.34) {
+		vec2 half_p = vec2(mix(0.35, 0.5, h2) * lw * 0.92, mix(1.2, 7.0, h3)), o = vec2((c.x + 0.5) * lw, (c.y + 0.5) * 29.0 + (h2 - 0.5) * 12.0);
+		vec2 e = abs(p - o) - half_p + (n.rg - 0.5) * 0.05; float in_p = clamp(-max(e.x / wx, e.y / ws) + 0.5, 0.0, 1.0);
+		float rim = clamp(1.0 - abs(max(e.x, e.y)) / 0.03, 0.0, 1.0) * clamp(0.05 / max(wx, ws * 0.3), 0.0, 1.0);
+		col = mix(col, col * mix(0.72, 0.86, h3) * vec3(0.98, 0.99, 1.02), in_p); col = mix(col, vec3(0.030), rim * 0.8); rough = mix(rough, 0.55, rim * 0.6);
+	}
+	// joints between the lanes of the paver, sealed cracks that wander
+	float seam = band(lane + (l.r - 0.5) * 0.06, 0.02, 0.012, wx) * step(-vl + 0.4, x) * step(x, vr - 0.5); col = mix(col, vec3(0.035), seam * 0.75);
+	float cr = abs(texture(noise_tex, p / vec2(19.0, 27.0) + 0.17).g - 0.5), cw = max(fwidth(cr), 1e-4);
+	float crack = clamp((0.0016 - cr) / cw + 0.5, 0.0, 1.0) * clamp(0.0032 / cw, 0.0, 1.0) * smoothstep(0.50, 0.60, m.r); col = mix(col, vec3(0.028), crack * 0.85); rough = mix(rough, 0.45, crack * 0.6);
+	col = mix(col, vec3(0.26, 0.225, 0.165), 0.42 * smoothstep(1.1, 0.1, -d + (n.b - 0.5) * 0.8) * (0.4 + l.g) * (1.0 - mouth));                     // dust along the edge
+	// manhole lids
+	vec2 mc = vec2(step(0.0, x), floor(s / 53.0)); float h4 = hash(mc + 11.0); vec2 ml = vec2(x - (mc.x > 0.5 ? mix(2.2, vr - 2.4, h4) : -vl * 0.55), mod(s, 53.0) - 20.0 - 14.0 * h4) / 0.86 + 0.5;
+	if (h4 > 0.25 && all(greaterThan(ml, vec2(0.0))) && all(lessThan(ml, vec2(1.0)))) {
+		vec4 lid = texture(lid_diff, ml); col = mix(col, lid.rgb * vec3(0.42, 0.43, 0.46), lid.a); rough = mix(rough, 0.55, lid.a); bump.xy *= 1.0 - lid.a;
+	}
+	// markings: thick paint that has gone from the tops of the stones
+	float dash = band(mod(s, 9.0), 1.6, 1.6, ws), long_dash = band(mod(s + 4.0, 12.0), 2.0, 2.0, ws);
+	float stay = smoothstep(0.10, 0.50, n.b * 0.55 + m.g * 0.30 + 0.30 * f.g + 0.10 - 0.22 * (grain - 1.0) - 0.10 * tracks);
+	float centre = mix(band(x, 0.0, 0.07, wx) * dash, band(abs(x), 0.15, 0.06, wx), town);
+	float white = max(band(x, vr * 0.5, 0.065, wx) * long_dash * town, band(d, -0.42, 0.07, wx) * (1.0 - mouth));
+	for (int i = 0; i < 8; i++) {
+		float q = s - crossings[i];
+		if (abs(q) < 8.0) {
+			float on = 1.0 - smoothstep(-ws, ws, abs(q) - 1.9); float stop = max(band(q, -4.6, 0.22, ws) * step(0.0, x), band(q, 4.6, 0.22, ws) * step(x, 0.0)) * step(-vl + 0.7, x) * step(x, vr - 0.7);
+			white = max(white * step(4.4, abs(q)), max(band(mod(x + 40.0, 1.0), 0.5, 0.26, wx) * on * step(d, -0.55), stop)); centre *= step(4.4, abs(q));
+		}
+	}
+	col = mix(col, yellow * (0.80 + 0.25 * grain), centre * stay * 0.92); col = mix(col, paint * (0.76 + 0.22 * grain) * (0.9 + 0.12 * n.g), white * stay * 0.94);
+	float pt = max(centre, white) * stay; rough = mix(rough, 0.62, pt); bump.xy *= 1.0 - 0.6 * pt;
+	// --- together ---
+	float ragged = (n.g - 0.5) * 0.35 * (1.0 - pave) + (f.r - 0.5) * 0.03;
+	float on = clamp((-d + ragged) / max(wx, 0.03) + 0.5, 0.0, 1.0); on = max(on, mouth);
+	ALBEDO = mix(side, col, on); ROUGHNESS = mix(0.92, rough, on); SPECULAR = mix(0.22, spec, on);
+	vec3 b = mix(side_b, bump, on); float far = clamp(1.0 - max(wx, ws * 0.25) * 6.0, 0.0, 1.0);
+	vec3 dp1 = dFdx(VERTEX), dp2 = dFdy(VERTEX); vec2 du1 = dFdx(UV), du2 = dFdy(UV);
+	vec3 p2 = cross(dp2, NORMAL), p1 = cross(NORMAL, dp1); float sg = sign(dot(NORMAL, cross(dp1, dp2)));
+	vec3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y; float inv = sg / sqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+	NORMAL = normalize(NORMAL * max(b.z, 0.2) + (T * b.x - B * b.y) * inv * 0.9 * far);
 }

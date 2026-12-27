@@ -1,25 +1,28 @@
 shader_type sky;
-// Rebuilt: a clear day. Three colours by elevation, a soft glow and disc of the sun, a few flat fair-weather clouds.
-uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
-uniform vec3 zenith : source_color;
-uniform vec3 mid : source_color;
+// Rebuilt: a photographed sky (HDRI) turned so that its sun stands where the scene's does; the blue a little deeper towards
+// the zenith, haze at the horizon, what lies below it a plain sea-side ground (only reflections see it).
+uniform sampler2D pano : filter_linear, repeat_enable;
+uniform float yaw = 0.0;               // turns
+uniform float exposure = 1.0;
+uniform float saturation = 1.0;
+uniform float contrast = 1.0;
 uniform vec3 horizon : source_color;
-uniform float clouds = 0.4;
+uniform float haze = 0.6;
+uniform float deepen = 0.25;
+uniform float sun_v = 0.83;            // elevation of the sun in the picture (rad)
 uniform vec3 sun_dir = vec3(0.0, 1.0, 0.0);
 void sky() {
-	vec3 e = EYEDIR; float y = max(e.y, 0.0);
-	vec3 c = mix(horizon, mid, 1.0 - exp(-y * 7.0));
-	c = mix(c, zenith, smoothstep(0.08, 0.75, y));
-	float s = max(dot(e, sun_dir), 0.0);
-	c += vec3(1.0, 0.86, 0.62) * (0.20 * pow(s, 24.0) + 0.10 * pow(s, 5.0) * (1.0 - y));
-	if (e.y > 0.015 && clouds > 0.0) {
-		vec2 p = e.xz / (e.y + 0.09);                        // a layer that bends down to the horizon
-		vec3 a = textureLod(noise_tex, p * 0.045 + vec2(0.31, 0.12), 0.0).rgb; vec3 b = textureLod(noise_tex, p * 0.16, 0.0).rgb;
-		float d = a.r * 0.62 + b.g * 0.30 + textureLod(noise_tex, p * 0.52, 0.0).b * 0.10;
-		float cover = smoothstep(0.66 - 0.16 * clouds, 0.80 - 0.10 * clouds, d) * smoothstep(0.015, 0.10, e.y);
-		float lit = 0.90 + 0.30 * pow(s, 3.0) - 0.22 * smoothstep(0.62, 0.9, d);
-		c = mix(c, vec3(1.0, 0.99, 0.97) * lit, cover * 0.85);
-	}
-	c += vec3(1.0, 0.95, 0.85) * 6.0 * smoothstep(0.99985, 0.99995, s);
+	vec3 e = EYEDIR; float y = max(e.y, 0.004); vec3 q = normalize(vec3(e.x, y, e.z));
+	vec2 uv = vec2(atan(q.x, -q.z) / TAU + 0.5 + yaw, 0.0);
+	float el = asin(q.y), sv = asin(clamp(sun_dir.y, 0.1, 0.99)); el = el < sv ? el * sun_v / sv : sun_v + (el - sv) * (0.5 * PI - sun_v) / (0.5 * PI - sv);      // the picture stretched so that its sun is as high as the scene's
+	uv.y = 0.5 - el / PI;
+	vec3 c = min(textureLod(pano, uv, 0.0).rgb, vec3(6.0)) * exposure;
+	c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation); c = pow(max(c, vec3(0.0)), vec3(contrast));
+	float blue = smoothstep(0.10, 0.45, (c.b - c.r) / max(c.b, 1e-3));
+	c *= mix(vec3(1.0), vec3(0.62, 0.80, 0.98), blue * deepen * smoothstep(0.05, 0.7, y));
+	c = mix(c, horizon, haze * exp(-y * 16.0));
+	float m = max(c.r, max(c.g, c.b)); c *= mix(1.0, (0.85 + 0.6 * (1.0 - exp(-(m - 0.85) / 0.6))) / max(m, 1e-4), step(0.85, m));      // soft roll-off: the clouds keep their shape
+	float s = dot(e, sun_dir); c += vec3(1.0, 0.95, 0.85) * 6.0 * smoothstep(0.99988, 0.99996, s);
+	c = mix(c, vec3(0.20, 0.19, 0.17), smoothstep(0.0, -0.06, e.y));
 	COLOR = c;
 }

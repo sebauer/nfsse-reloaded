@@ -6,6 +6,10 @@ import os
 import bpy
 import numpy as np
 
+from meshlib import MATS
+
+FACTORS = ("rb_flora", "rb_palm_bark")      # their colours are factors on the picture (the shaders double them again)
+
 
 def to_blender(v):
     v = np.asarray(v, float)
@@ -24,8 +28,18 @@ def material(name):
     return m
 
 
-def mesh(name, v, f, corner=None, point=None, smooth=None, normals=None, uvs=(), mat="rb_solid"):
-    """`corner`: (m, 3, 4) colours per triangle corner, or `point`: (n, 4) per vertex. `uvs`: (n, 2) arrays."""
+def built(name, m):
+    """A Mesh of meshlib.py with its materials."""
+    v, f, c, s = m.arrays(); used = np.unique(m.k[0]); c = c.copy()
+    for n in FACTORS:                                                     # factors up to 2, but colours in a GLB end at 1
+        if n in MATS: c[m.k[0] == MATS.index(n), :, :3] *= 0.5
+    return mesh(name, v, f, corner=c, smooth=s, uvs=(m.u[0],) if used.tolist() != [0] else (), mats=([MATS[i] for i in used], np.searchsorted(used, m.k[0])),
+                corner_normals=m.g[0] if np.any(m.g[0]) else None)
+
+
+def mesh(name, v, f, corner=None, point=None, smooth=None, normals=None, uvs=(), mat="rb_solid", mats=None, corner_normals=None):
+    """`corner`: (m, 3, 4) colours per triangle corner, or `point`: (n, 4) per vertex. `uvs`: arrays (n, 2) per vertex or
+    (m, 3, 2) per corner. `mats`: (names, index per triangle) instead of the one `mat`."""
     me = bpy.data.meshes.new(name)
     f = np.asarray(f, np.int32); n, m = len(v), len(f)
     me.vertices.add(n); me.vertices.foreach_set("co", to_blender(v).astype(np.float32).ravel())
@@ -39,14 +53,17 @@ def mesh(name, v, f, corner=None, point=None, smooth=None, normals=None, uvs=(),
     if me.color_attributes:
         me.color_attributes.active_color_index = 0; me.color_attributes.render_color_index = 0
     for i, uv in enumerate(uvs):
-        q = np.asarray(uv, np.float32)[f.ravel()].copy(); q[:, 1] = 1.0 - q[:, 1]           # (the exporter flips v)
+        q = np.asarray(uv, np.float32); q = (q.reshape(-1, 2) if q.ndim == 3 else q[f.ravel()]).copy(); q[:, 1] = 1.0 - q[:, 1]           # (the exporter flips v)
         me.uv_layers.new(name=f"UV{i}").data.foreach_set("uv", q.ravel())
     if smooth is None:
         smooth = np.ones(m, bool)
     me.polygons.foreach_set("use_smooth", np.broadcast_to(smooth, (m,)).astype(bool))
     if normals is not None:
         me.normals_split_custom_set_from_vertices(to_blender(normals).tolist())
-    me.materials.append(material(mat))
+    elif corner_normals is not None:
+        me.normals_split_custom_set(to_blender(corner_normals).reshape(-1, 3).tolist())        # (0, 0, 0 = the mesh's own)
+    for n in (mats[0] if mats else [mat]): me.materials.append(material(n))
+    if mats and len(mats[0]) > 1: me.polygons.foreach_set("material_index", np.asarray(mats[1], np.int32))
     return me
 
 

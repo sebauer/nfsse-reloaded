@@ -1,4 +1,5 @@
-"""A small mesh builder for the Rebuilt generator: triangles with a colour and a gloss per corner, flat or smooth.
+"""A small mesh builder for the Rebuilt generator: triangles with a colour and a gloss per corner, flat or smooth; textured
+materials (data/rebuilt/surfaces.json) with uv in metres, their fourth colour channel is occlusion (0 = open).
 Axes: Reloaded's (y up; a shape's front is +z, its left +x). numpy only; output.py makes Blender meshes from it."""
 import math
 
@@ -31,13 +32,37 @@ def rot_axis(axis, ang):
     return np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
 
 
-class Mesh:
-    def __init__(self):
-        self.v, self.f, self.c, self.s = [], [], [], []      # vertex blocks, triangle blocks, corner colours, smooth flags
-        self.n = 0
+MATS = ["rb_solid"]             # material names; a triangle carries an index
 
-    def add(self, verts, tris, col, smooth=False):
-        """`col`: one colour, one per vertex (n, 4) or one per triangle (m, 4) if the counts differ."""
+
+def mat_index(name):
+    if name not in MATS: MATS.append(name)
+    return MATS.index(name)
+
+
+def box_uv(p):
+    """Metres along each triangle's own plane, for (m, 3, 3) corners: level faces by x, z, all others by their run and height."""
+    n = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]); n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    t = np.stack([n[:, 2], np.zeros(len(n)), -n[:, 0]], 1); l = np.linalg.norm(t, axis=1); level = l < 0.55
+    t[level] = (1, 0, 0); t[~level] /= l[~level][:, None]
+    w = np.cross(n, t); w[level] = (0, 0, 1)                              # up the slope
+    return np.stack([(p * t[:, None]).sum(2), np.where(level[:, None], (p * w[:, None]).sum(2), -np.abs(w[:, 1:2]) * p[..., 1] - (p[..., 0] * w[:, 0:1] + p[..., 2] * w[:, 2:3]) * np.sign(w[:, 1:2]))], -1)
+
+
+class Mesh:
+    def __init__(self, mat="rb_solid"):
+        self.v, self.f, self.c, self.s = [], [], [], []      # vertex blocks, triangle blocks, corner colours, smooth flags
+        self.u, self.k, self.g = [], [], []                    # corner uvs, material indices, corner normals (0 = the mesh's own)
+        self.n = 0
+        self.mat = mat                                         # what add() uses unless told otherwise
+
+    def use(self, mat):
+        self.mat = mat
+        return self
+
+    def add(self, verts, tris, col, smooth=False, uv=None, mat=None, nrm=None):
+        """`col`: one colour, one per vertex (n, 4) or one per triangle (m, 4) if the counts differ. `uv`: per vertex (n, 2) or
+        per corner (m, 3, 2); without it metres along the faces. `nrm`: per vertex, if not the mesh's own."""
         verts = np.asarray(verts, float).reshape(-1, 3); tris = np.asarray(tris, int).reshape(-1, 3)
         if not len(tris):
             return self
@@ -49,6 +74,10 @@ class Mesh:
         else:
             cc = np.repeat(col[:, None, :], 3, 1)
         self.v.append(verts); self.f.append(tris + self.n); self.c.append(np.array(cc)); self.s.append(np.full(len(tris), smooth))
+        mat = mat or self.mat; self.k.append(np.full(len(tris), mat_index(mat)))
+        if uv is not None: uv = np.asarray(uv, float); uv = uv if uv.ndim == 3 else uv[tris]
+        self.u.append(uv if uv is not None else (np.zeros((len(tris), 3, 2)) if mat == "rb_solid" else box_uv(verts[tris])))
+        self.g.append(np.zeros((len(tris), 3, 3)) if nrm is None else np.asarray(nrm, float)[tris])
         self.n += len(verts)
         return self
 
@@ -60,7 +89,7 @@ class Mesh:
         v = (v * np.asarray(scale, float)) @ m.T + np.asarray(at, float)
         if tint is not None:
             c = c.copy(); c[..., :3] *= rgb(tint)[:3]
-        self.v.append(v); self.f.append(f + self.n); self.c.append(c); self.s.append(s)
+        self.v.append(v); self.f.append(f + self.n); self.c.append(c); self.s.append(s); self.u.append(o.u[0]); self.k.append(o.k[0]); self.g.append(o.g[0] @ m.T)
         self.n += len(v)
         return self
 
@@ -70,6 +99,7 @@ class Mesh:
         if len(self.v) > 1:
             self.v = [np.concatenate(self.v)]; self.f = [np.concatenate(self.f)]
             self.c = [np.concatenate(self.c)]; self.s = [np.concatenate(self.s)]
+            self.u = [np.concatenate(self.u)]; self.k = [np.concatenate(self.k)]; self.g = [np.concatenate(self.g)]
         return self.v[0], self.f[0], self.c[0], self.s[0]
 
     # --- parts ---
@@ -96,7 +126,7 @@ class Mesh:
             self.add(np.concatenate([v[:n], [[c[0], y0, c[1]]]]), [((i + 1) % n, i, n) for i in range(n)], col)
         return self
 
-    def tube(self, pts, radii, col, n=6, smooth=True, cap=True):
+    def tube(self, pts, radii, col, n=6, smooth=True, cap=True, mat=None):
         """Round bar along points with a radius each."""
         p = np.asarray(pts, float); r = np.broadcast_to(radii, (len(p),)).astype(float)
         t = np.gradient(p, axis=0); t /= np.maximum(np.linalg.norm(t, axis=1), 1e-9)[:, None]
@@ -106,13 +136,13 @@ class Mesh:
             u = ref - d * d.dot(ref); u /= np.linalg.norm(u); w = np.cross(d, u); ref = u
             an = np.arange(n) / n * 2 * math.pi
             v.append(q + rr * (np.cos(an)[:, None] * u + np.sin(an)[:, None] * w))
-        v = np.concatenate(v); tr = []
+        v = np.concatenate(v); tr = []; uv = []; L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]); w = 2 * math.pi * float(r.max()) / n
         for i in range(len(p) - 1):
             for k in range(n):
                 a, b = i * n + k, i * n + (k + 1) % n
-                tr += [(a, b, b + n), (a, b + n, a + n)]
+                tr += [(a, b, b + n), (a, b + n, a + n)]; q = [(k * w, -L[i]), (k * w + w, -L[i]), (k * w + w, -L[i + 1]), (k * w, -L[i + 1])]; uv += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
         c = rgb(col) if isinstance(col, (str, tuple)) or np.ndim(col) == 1 else np.repeat(np.asarray(col), n, 0)
-        self.add(v, tr, c, smooth)
+        self.add(v, tr, c, smooth, uv=uv, mat=mat)
         if cap and r[-1] > 0.02:
             m = (len(p) - 1) * n
             self.add(np.concatenate([v[m:], [p[-1]]]), [(k, (k + 1) % n, n) for k in range(n)], c if np.ndim(c) == 1 else np.asarray(col)[-1])
@@ -143,14 +173,17 @@ class Mesh:
         c[:, :3] *= (under + (1.08 - under) * np.clip(v[:, 1] * 0.5 + 0.55, 0, 1))[:, None]
         return self.add(v * k[:, None] * r + np.asarray(at, float), f, c, smooth)
 
-    def sweep(self, base, right, prof, col, up=None, closed=False, caps=False):
+    def sweep(self, base, right, prof, col, up=None, closed=False, caps=False, along=None, mat=None):
         """Profile [(across, height), ...] along points `base` (n, 3) with unit right vectors `right`; colours one, or one
-        per profile step. The profile runs so that its outside is on the left of its direction (right -> up)."""
+        per profile step. The profile runs so that its outside is on the left of its direction (right -> up). uv = metres
+        along (`along`, else counted from the start), metres round the profile."""
         b = np.asarray(base, float); r = np.asarray(right, float); p = np.asarray(prof, float)
         m = len(p); n = len(b)
         u = np.zeros((n, 3)); u[:, 1] = 1
         v = (b[:, None, :] + r[:, None, :] * p[None, :, 0, None] + u[:, None, :] * p[None, :, 1, None]).reshape(-1, 3)
         steps = m if closed else m - 1
+        run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(b, axis=0), axis=1))]) if along is None else np.asarray(along, float)
+        rnd = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(np.concatenate([p, p[:1]]), axis=0), axis=1))])
         i = np.arange(n - 1) * m
         for k in range(steps):
             a, c = i + k, i + (k + 1) % m
@@ -159,7 +192,8 @@ class Mesh:
             if ck is None:
                 continue
             w = np.unique(tr); idx = np.zeros(len(v), int); idx[w] = np.arange(len(w))
-            self.add(v[w], idx[tr], rgb(ck))
+            q = run[tr // m]; first = tr % m == k
+            self.add(v[w], idx[tr], rgb(ck), uv=np.stack([q, -np.where(first, rnd[k], rnd[k + 1])], -1), mat=mat)
         if caps and closed:
             for e, flip in ((0, False), (n - 1, True)):
                 q = v[e * m:(e + 1) * m]; ctr = q.mean(0)

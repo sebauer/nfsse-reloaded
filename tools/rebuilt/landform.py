@@ -306,8 +306,8 @@ class Land:
         rock = np.where(stone, sstep(0.95, 0.8, ny), rock) * (1 - 0.4 * sstep(1500, 4000, a))
         col = mix(col, rockc, rock)
         wet = sstep(0.75, 0.15, above)
-        ws = np.maximum(sand, 0.3)
-        col = mix(col, mix(rockc * 0.55, pal["sand_wet"], ws), wet)
+        col = mix(col, rockc * 0.55, wet * (1 - sand))                    # (the shader wets the sand itself)
+        self.ground = np.stack([sand, sstep(1.35, 0.35, above) * sand], 1)   # for the shader: how much is sand, how wet it is
         col = mix(col, pal["seabed"], sstep(-0.3, -3.0, above))
         col = col * (1 + 0.10 * n2 + 0.08 * n1)[:, None]
         return np.concatenate([np.clip(col, 0, 1), rock[:, None]], 1)
