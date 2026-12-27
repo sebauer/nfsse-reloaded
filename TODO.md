@@ -416,9 +416,18 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   2.9 ms headless on AL1 (before: 6.1), a decision about 0.4 ms (1.3); in the game (5120x1440, Classic) AL1 144 -> 165 FPS,
   CL1 T 116 -> 138, numbers in docs/AI_DRIVER.md "Full field". The game ticks 30 times per second (one tick every second
   frame at 60 FPS), so a frame with a tick is still about 4 ms longer than one without: the uneven frame times are
-  smaller, not gone. Left, the owner's decision: planning apart from the tick, threads or native code, decisions of far
-  cars less often (these change the AI's behaviour); the cost per drawn frame (particles, skid marks, about 1 ms GPU
-  not explained).
+  smaller, not gone. The owner's drive without an FPS limit (2026-12-27): feels much better. Dropped (they change the AI's
+  behaviour for little gain): planning apart from the tick, decisions of far cars less often. Next for the tick: the C++
+  port below. Left: the cost per drawn frame (particles, skid marks, about 1 ms GPU not explained), single frames of
+  60 ... 70 ms (cause not known).
+- [ ] **AI in C++ (GDExtension), at the end of the development** (owner 2026-12-27: yes, but only when the AI's content is
+  settled: afterwards every AI change needs a compiler run). Same algorithm, same results: `verify/field_trace.gd` must
+  stay identical (same order of operations, same mix of 32 and 64 bit). Scope: `ai_tactics.gd`, large parts of
+  `ai_driver.gd` (about 3,700 lines together) and the road functions they use; the physics can stay in GDScript (about
+  0.4 ms per tick with 8 cars). In steps: the most expensive loops first, measure, go on only if it pays. Expected on
+  AL1 with the full field (estimate, C++ taken as 10 ... 20 times faster): a frame with a tick 9.6 -> about 6.3 ms (without
+  one 5.3), 165 -> about 185 FPS. Needs one compiled library per platform (macOS, Windows, Linux) in the builds, see
+  "CI release workflow" (Release section).
 - [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
   + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Owner's plan (2026-12-11): first a
   loading indicator (progress overlay, loading in steps that let the window draw; after stage B; **done** 2026-12-11:
@@ -1159,6 +1168,7 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] **CI release workflow.** On a tag: headless `Godot --export-release "Sandbox"` for macOS/Windows/Linux
   (export templates installed in the job) plus the builder executables, draft release as in nfsse-enhanced
   (publish by hand). macOS unsigned at first: document "right-click -> Open" (Gatekeeper).
+  With the AI in C++ (AI opponents section) the job also builds its library for every platform.
 - [ ] **Licence check of the package**: no file derived from EA data in the export (export filter excludes
   `gamedata/`); LICENSE, LICENSE-assets and ASSETS.md included.
 
