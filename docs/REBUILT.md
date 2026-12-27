@@ -2,9 +2,9 @@
 
 The third look of a track beside the classic one and Reimagined: a completely new world, designed for this project and made
 in Blender. Only the course is the game's (nodes, widths, invisible walls); scenery, buildings, colours and light are ours,
-and no texture or model of the game is drawn. State of CL1: the **promenade**
-(nodes 246-554) is a style sample with textured materials, plants and buildings in near-final quality, tuned by hand at nodes
-320-370; the rest is still the **blockout** (composition, masses, colours), but shares the road, land, sea, sky and light.
+and no texture or model of the game is drawn. State of CL1: set in
+**California** along the whole track; the town and promenade (nodes 240-560) are near final quality, the other zones have their
+character, plants and landmarks, but not their last polish. No people, no parked cars yet.
 
 - Switch: `--rebuilt`, or panel tab "Reimagined", group "Rebuilt track". Default off. It excludes Reimagined.
 - Only the standard variant; T and R, and tracks without a rebuilt world, keep the classic look.
@@ -38,8 +38,9 @@ Check after a build: `godot --headless --path . -s res://verify/rebuilt_world.gd
 
 `tools/rebuilt/`: `course.py` (the road JSON, extended straight on beyond both ends), `landform.py` (one height function of
 the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py`,
-`flora.py` (palms, trees, hedges, flowers), `kit.py` (building kit, hotels, houses), `fittings.py` (lamps, benches, beds, umbrellas,
-bus shelters ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
+`flora.py` (palms, hedges, flowers), `trees.py` (oaks, chaparral, redwoods, cypresses ... and their far pictures), `kit.py` (building
+kit, hotels), `california.py` (shops, motel, diner, flats, bungalows, beach houses), `roadside.py` (US signs, signals, poles, billboards,
+hydrants), `fittings.py` (benches, beds, lifeguard towers, umbrellas ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
 the result; its shaders are in `src/rebuilt/shaders/`.
 
 - **Road corridor:** from wall to wall (+ 0.35 m) exactly on the game's segment planes. Where two planes meet at different
@@ -59,17 +60,26 @@ joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the 
 
 | shader | for |
 |---|---|
-| `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, cycle, lawn, mulch, roof, wood, fabric, metal, paint, palm_bark, leafy |
-| `flora` | leaf cards from the atlas; colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
+| `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, path, lawn, mulch, roof, shingle, siding, brick, wood, fabric, metal, paint, rock, bark, palm_bark, leafy |
+| `flora` | leaf cards from three atlases (`rb_flora`, `rb_twigs`, `rb_far`); colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
 | `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors |
 | `pane` | clear glass of railings and shelters |
 | `corridor` | the road from wall to wall: asphalt with wear, repairs, sealed cracks, drains, lids, worn lines, gutter, flush kerb, paving, zebra crossings, the mouths of side streets |
 | `terrain` | grass, scrub from afar, sand (dry, trodden, wet), rock |
 | `water`, `sky` | waves, foam lines, depth colours; a photographed sky turned and stretched so that its sun stands where the light comes from |
-| `solid`, `leaf` | plain vertex colours: what is still blockout |
+| `shaft` | shafts of light between the redwoods |
+| `solid` | plain vertex colours: glass of the landmarks, turbines, sails |
 
 The textures in `assets/rebuilt/` are made once and committed; to make them again, put the downloads named in ASSETS.md into a folder
-each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/rebuilt/bake_flora.py <downloads>` (2 min).
+each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/rebuilt/bake_flora.py <downloads>` (2 min),
+`python -I tools/rebuilt/pack_trees.py <gravel_rally_tree_pack.glb>`, then `python tools/rebuilt/bake_far.py` (also after a change to the
+shape of a tree: it draws the far pictures).
+
+### Plants and distance
+
+Every tree has a picture of itself on two crossed cards (4 triangles) from 60-150 m on (`LOD`), and throws its shadow with that picture
+(`CARD_SHADOW`): a thousand leaf cards per tree in four shadow maps were the largest single cost in the redwood grove. Small things end at
+their `REACH`; both work per cell, not per piece. Small things and shrubs are left out of the car's reflection (`NOT_MIRRORED`).
 
 ## Replacing a zone
 
@@ -92,34 +102,37 @@ Nodes are about 6 m apart. `a` = metres beyond the corridor's edge, `lat` = metr
 | `profile_l`, `profile_r` | level shoulder beside the corridor and the steepest cut / fill beyond it |
 | `hills`, `mountains`, `islands`, `bridges` | extra landforms; bridges also cut the ravine |
 | `palette`, `ground`, `shoulder` | sRGB colours; ground and rock colours by zone; what lies between asphalt and wall |
-| `edges`, `rows` | rails, fences, walls; palms, lamps, benches, poles in rows |
-| `hotels`, `streets`, `crossings`, `town`, `villas`, `landmarks`, `stacks` | buildings and landmarks; hotel `type` = `curve`, `slab`, `steps`, `deco`, `grand`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
+| `edges`, `rows`, `poles`, `bent`, `shafts` | rails and fences; palms, lamps, gum trees in rows; utility poles with wires; Monterey cypresses leaning inland; light between the redwoods |
+| `flat` | level pieces of land beside the road |
+| `front`, `streets`, `street_names`, `crossings`, `town`, `villas`, `beach_houses`, `landmarks`, `stacks` | buildings and landmarks; `front` = one list per block between two side streets, `type` = `shops`, `motel`, `diner`, `dingbat`, `apartments`, `spanish` (california.py) or `curve`, `slab`, `steps`, `deco`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
+| `billboards`, `guides` | hoardings and green guide signs (invented names only) |
 | `scatter`, `far_woods` | plants: area, number per hectare, clumping, smallest gap, `clear` = stretches kept open for a view |
 | `look`, `far_plane` | sun, sky (`hdri` in assets/reimagined/sky, `sun_u` = where its sun is across the picture; exposure, saturation, contrast, haze, deepen), light, colour grade, film curve, water |
 
 ## Design of CL1
 
-The course is a horseshoe around a bay, so the end of the track is in view from its start.
+A drive up a coast road like California's Highway 1, from south to north. Every name on a sign, a shop or a billboard is invented, and
+so is the route mark (a number over a wave). The course is a horseshoe around a bay, so the end of the track is in view from its start.
 
-| nodes | zone | idea |
-|---|---|---|
-| 0-180 | headland | downhill along umbrella pines; lighthouse on its spur, the bay, the town and its tower ahead, the final cliffs across the water |
-| 180-240 | bay | level at the beach, first villas and palms, the white arch "PALMERA BAY" |
-| 240-560 | promenade | hotel row with changing heights and setbacks, eight side streets into a town that climbs the hill; palms, cycle path, balustrade, beach clubs, pier with a big wheel (393), tower (484), marina (514-546) |
-| 560-960 | coast road | golden hills, small coves, a hillock that hides the bay before node 660, chapel on its cape (803); a palm avenue on the long straight (856-956) that aims at the dome rock |
-| 960-1140 | dunes | pale sand, sand fences, turquoise lagoon behind a spit, wind turbines on the ridge |
-| 1140-1620 | cliffs | red layered rock on the left, white parapet blocks, sea stacks; rock arch (1276), half gallery (1484-1514); the road ahead shows again and again across the coves |
-| 1620-1740 | climb | arch bridge over a ravine (1649-1667), then up into the first trees; checkpoint gate (1741) |
-| 1740-1920 | hilltop | tall pines on both sides, three clearings with a view of the bay, observatory on the last hill, a tunnel mouth closes the road |
+| nodes | zone | model | what makes the place recognisable, and what stands here |
+|---|---|---|---|
+| 0-180 | headland | Malibu | Straw-coloured hills with dark, low, wide live oaks in the folds and scrub in grey-green, olive and rust; a plain white lighthouse over an ochre bluff; a few flat modern villas; ranch fences and wooden poles with sagging wires |
+| 180-560 | bay, promenade | Santa Monica, Venice | A dead flat street grid between beach and brown hills. Washingtonia palms, very tall, very thin, small dark heads, in long rows; one- and two-storey shops with parapets, painted side walls, stucco flats on posts with a star and a name, motels round their parking lot, a diner, a few hotels and one or two Spanish Colonial buildings; signals on mast arms, red kerbs, hydrants, meters. A very wide beach with a concrete path on the sand, pale blue lifeguard towers, and the wooden pier with its wheel (393) |
+| 560-960 | coast road | Pacific Coast Highway | Beach houses on piles, shut towards the road (garage, door, high windows), open towards the surf; scrubby hills on the other side; poles and wires, W-beam rail, ice plant; a surfers' parking lot on the cape (796-810), a fish shack, an avenue of blue gums (862-956) |
+| 960-1140 | dunes | Pismo Beach | Pale dunes with slat fences, beach grass and mats of ice plant; the lagoon; the hill with the wind turbines |
+| 1140-1620 | cliffs | Big Sur | Grey-brown rock straight beside the road, steep slopes of sage and chaparral down to rocks and surf, cypresses bent inland by the wind, sea stacks; rock arch (1276), rock shed (1484-1514) |
+| 1620-1740 | climb | Bixby Creek Bridge | A pale open-spandrel arch of concrete with tall slender columns over a ravine (1649-1667), a rail with openings; pines and the first redwoods; checkpoint gate (1741) |
+| 1740-1920 | hilltop | Avenue of the Giants | Coast redwoods close to the road: huge fluted red-brown trunks, bare for the first fifteen metres, ferns below, shafts of light; three clearings with a view of the bay, observatory on the last hill |
 
 The game ends a race at node 1739 (FINISH_BEFORE_END), so the gate at 1741 is the checkpoint and the finish; the
 hilltop is the run-out.
 
 ## Known gaps
 
-- Outside the promenade: blockout (flat colours, simple shapes). Nowhere people or parked cars.
-- The far versions of plants and houses appear at once, trees by cells of 110 m, palms by whole pieces.
-- The town houses are four simple types; the landmarks (tower, wheel, pavilions, church) have no textures.
+- No people, no parked cars.
+- The far pictures of trees and the plainer houses appear at once (trees 60-150 m, houses 170-260 m).
+- The houses of the grid behind the front row are twelve types in different colours; the rock's texture repeats on long walls.
+- The town's names and signs use our own block letters, one style for everything.
 - Off the road, particles and skid marks still follow the original terrain, not the new one (inside the walls both are the
   road's planes).
 - The street lamps do not burn (CL1 is a day scene); there is no evening variant.

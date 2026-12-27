@@ -217,13 +217,12 @@ they hold material names and numbers we measured, no game pixels.
 Used only by the optional Rebuilt look (docs/REBUILT.md), all CC0 1.0 (same licence pages as above, read 2026-12-27). Not the
 unmodified downloads: `tools/rebuilt/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
 roughness / metal), 1024 px if the table says nothing else; `sets.json` holds the mean colour of each set (our own numbers). 10 MB
-with the plant atlas. The Rebuilt look also reads from `assets/reimagined/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
+with the plant atlas; the trees below come on top. The Rebuilt look also reads from `assets/reimagined/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
 `palm_tree_bark`, `marble_cliff_03`, `ground037`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
 
 | asset | source | author | licence | size |
 |---|---|---|---|---|
 | `asphalt/` (roads) | https://ambientcg.com/a/Asphalt015 | ambientCG (Lennart Demes) | CC0 | 1.1 MB |
-| `asphalt_red/` (cycle path) | https://polyhaven.com/a/asphalt_05 | Amal Kumar | CC0 | 1.0 MB |
 | `slabs/` (pavements, promenade) | https://ambientcg.com/a/PavingStones136 | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
 | `paving/` (forecourts) | https://polyhaven.com/a/rectangular_paving | Dimitrios Savva | CC0 | 0.4 MB |
 | `granite/` (bands in the paving) | https://polyhaven.com/a/granite_tile_03 | Charlotte Baglioni | CC0 | 0.7 MB |
@@ -237,6 +236,24 @@ with the plant atlas. The Rebuilt look also reads from `assets/reimagined/`: `co
 | `manhole/` (512 px, cut out) | https://ambientcg.com/a/ManholeCover009 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
 | `grate/` (drains; 512 px, cut out) | https://ambientcg.com/a/Grate001 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
 | leaves in `flora/` (cut out, scaled, tinted) | https://ambientcg.com/a/LeafSet022, https://ambientcg.com/a/LeafSet024 | ambientCG (Lennart Demes) | CC0 | in the atlas |
+
+#### Trees of the Rebuilt look (CC BY 4.0, changed by us)
+
+**"Gravel Rally tree pack" by Deni S.** (Sketchfab user deni_spa), https://sketchfab.com/3d-models/65da19fc1a4449a988f8dbaf2513ae59,
+licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; licence read from Sketchfab's public API, December 2026). The author
+states that the trees come from their game's own procedural generator, which was AI-generated under their direction, and that the bark
+textures are Poly Haven's (CC0). Credit line: *Deni S., Gravel Rally tree pack*.
+
+**We changed the files** (`tools/rebuilt/pack_trees.py`, `tools/rebuilt/trees.py`): eleven of the 27 trees, summer version only, reduced to
+their leaf cards and thicker limbs, then stretched, thinned out and recoloured as live oaks, chaparral, sycamores, pepper trees and pines; the twig
+pictures shrunk into one atlas, in which one field was painted anew (redwood sprays, fern, dry grass). Redwoods, Monterey cypresses and gum trees are our own shapes
+that use the pack's twigs. The original file is not in the repository.
+
+| asset | what is from the pack | size |
+|---|---|---|
+| `trees/trees.npz`, `trees/trees_diff.webp` | leaf cards, limbs, twig pictures | 1.5 MB |
+| `bark/` (diff, nor; `arm` derived from them) | its cedar bark (Poly Haven, CC0) | 0.3 MB |
+| `far/far_diff.webp`, `far.json` | far pictures of the finished trees, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly our own palms | 0.3 MB |
 
 ### Third-party code
 
