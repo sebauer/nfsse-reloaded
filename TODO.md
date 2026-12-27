@@ -1012,7 +1012,11 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   built 2026-12-27, to be checked by the author in the game: 14 dark pictures show their bright twin (hand-made list
   `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). To drive: CY1 60, 492-512 (the
   underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
-  Step 2: the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (AL2, AL3, CL2, CL3, TR5 have the
+  Step 2 started 2026-12-27: AL2 / AL22 and AL3 (16 pictures: rock, meadow, tree walls, AL3's left canyon wall), to be
+  checked by the author in the game. To drive: AL2 324, 816-871 (cliff on the right), 1600, 1916-2079 and 2080-2311 (rock
+  below shaded snow), AL3 0-467 and 456 (snow and trees), 584-771 (canyon), also with T. Open there: AL2's rock foot on the
+  right (`6/A000`, seg 232-395 and 1184-1351) is painted nearly black and has no bright twin.
+  Then the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (CL2, CL3, TR5 have the
   most; many are other ground, not light): look at each pair, then add it to the list or to its rejected ones.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3

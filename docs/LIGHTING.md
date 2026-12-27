@@ -154,10 +154,12 @@ entries in the list), because their walls and ceiling are painted dark as well a
 fit (AL3 seg 612).
 
 On the open road of CY1, CY2 and CY3 the game paints the sun into the walls: bright pictures on the right, dark copies on
-the left, and the wall's shadow as a band on the grass. Since 2026-12-27 these 14 textures show their bright twin as
-well (standard, T and R; hand-made list, toolkit `nfsse/painted_sides.json`), so the shade there comes from the scene
-light alone (sun direction, sun shadow, ambient, 1.1 and 1.1.3), and a change of the sun moves it. CY1's striped wall in
-the short underpasses is one of them. The long tunnels' own pictures stay.
+the left, and the wall's shadow as a band on the grass. AL2, AL22 and AL3 do the same with rock, meadow and tree walls
+(AL3's left canyon wall is one of them). Since 2026-12-27 these 30 textures (14 on the city tracks, 16 on AL2 / AL3)
+show their bright twin as well (standard, T and R; hand-made list, toolkit `nfsse/painted_sides.json`), so the shade
+there comes from the scene light alone (sun direction, sun shadow, ambient, 1.1 and 1.1.3), and a change of the sun
+moves it. CY1's striped wall in the short underpasses is one of them. The long tunnels' own pictures stay, and so does
+AL2's dark rock foot on the right (`6/A000`, seg 232-395 and 1184-1351): it has no bright twin.
 
 The darkening below is therefore **off** globally (`TUNNEL_AMBIENT_MIN` = 1.0) and only used where a track sets its
 own value (`LIGHT_SCENE` field `"tunnel_ambient"`, inherited by the track's variants): **CY2 0.5** (first guess, to be
@@ -1782,6 +1784,8 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
 
   Ruled out: a brighter painted zenith (AL3's is only 13 % under the sky's mean, AL2's 23 %); raising the walls' colour alone (-61 %
   instead of -64 %); only steep faces giving light back (the rock stays darker). The limit now is the painted rock.
+  All these numbers are from before AL2's and AL3's painted sides got their bright pictures (1.1.1): the left walls at AL3
+  584 and AL2 1600 were darker then.
 - **What is voxelised** (`_tag`): Godot takes every `GeometryInstance3D` with `gi_mode` STATIC, its default. While
   SDFGI is on everything is set to DISABLED (it still receives the light) except the track's own surfaces without
   the water and the fences, the near distant landscape and the 3D models / two-sided bitmaps of at least `PROP_MIN`.
