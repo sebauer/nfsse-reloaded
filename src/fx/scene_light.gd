@@ -404,7 +404,7 @@ const TUNNEL_AMBIENT_MIN := 1.0
 ## the car (3 ... 12 m from the camera in the chase views). Bias in m along the light, normal bias in
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
-const SUN_SHADOW_NORMAL_BIAS := 0.5
+const SUN_SHADOW_NORMAL_BIAS := 1.5      # the least; the level-ground rule alone (0.5 enough at a high sun) leaves banks facing away from the sun about 5 % too dark
 ## The normal bias is the least that keeps lit level ground out of its own shadow (sun_normal_bias_for). In shadow
 ## texels: the filter reaches r = Q × blur texels, and over that reach plus one texel the depth of level ground changes by
 ## (r + 1) / tan(elevation). The depth bias covers Dt texels of it, the normal bias covers the rest:
@@ -971,7 +971,7 @@ static func sun_bias_for(blur: float) -> float:
 
 ## The sun shadow's normal bias in shadow texels at sin(elevation) `sin_el`, blur `blur`, filter reach `q`
 ## (SUN_FILTER_Q) and shadow atlas size `atlas`; formula at SUN_SHADOW_NORMAL_BIAS. At the defaults: 2° 3.8, 12° 3.0,
-## 25° 1.9, 35° 0.7, from about 36° up 0.5.
+## 25° 1.9, from about 29° up 1.5.
 static func sun_normal_bias_for(sin_el: float, blur: float, q: float, atlas: float) -> float:
 	var el := asin(clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), sin(deg_to_rad(89.0))))
 	var r := q * blur

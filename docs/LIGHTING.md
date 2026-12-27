@@ -603,10 +603,10 @@ Two causes, both proved by A/B:
 
        r  = Q × blur                                          filter reach; Q = 3 (soft, High), 2 (hard, Low)
        Dt = shadow_bias × 0.01 × blur × Q × (atlas / 2)       what the depth bias already covers
-       normal bias = max(0.5, (r + 1 - Dt × tan(el)) / cos(el))
+       normal bias = max(1.5, (r + 1 - Dt × tan(el)) / cos(el))
 
-   At the defaults (blur 0.975, atlas 16384): 3.8 at 2°, 3.4 at 6°, 3.0 at 12°, 1.9 at 25°, 0.7 at 35°, 0.5 from about 36°.
-   Softness 0 needs 1.1 at 2°, hard shadows 1.9, softness 2 needs 9.5: the bias depends on the blur. It is set again by
+   At the defaults (blur 0.975, atlas 16384): 3.8 at 2°, 3.4 at 6°, 3.0 at 12°, 1.9 at 25°, 1.5 from about 29°.
+   Softness 0 needs 1.1 at 2° (it gets the least, 1.5), hard shadows 1.9, softness 2 needs 9.5: the bias depends on the blur. It is set again by
    `SceneLight.apply` (sun sliders, track change) and `set_soft_shadows` (soft / hard, softness).
    More than needed is wrong too: the bias moves every lit face, so at a 2° sun a shadow's edge reaches too far. The rule
    before (2026-12-17, by elevation only, 8.1 at 2°) darkened the lit lane beside the car on CL3 T segment 146.
@@ -617,10 +617,10 @@ Two causes, both proved by A/B:
    | CL3 T 146 (2°), lit shoulder beside the car | 0.99 (softness 0 1.00, hard 1.02) | 0.61 |
    | CL3 T 872 (2°), open road | 0.99 ... 1.00, also softness 0, softness 2 and hard | 0.99 ... 1.00 |
    | TR1 T 79 (12°), open road | 1.00 | 1.00 |
-   | CY1 73 (38°, new 0.5, before 2.1), grass bank facing away from the sun (0.82 = clean, the fence's shadow is real) | 0.78 | 0.82 |
+   | CY1 73 (38°, new 1.5, before 2.1), grass bank facing away from the sun (0.82 = clean, the fence's shadow is real) | 0.82 (0.78 with a least of 0.5) | 0.82 |
    | AL1 T 1355 (22°, road falls 15° away from the sun: 7° to the surface) | 0.99 (softness 2 0.96) | 1.00 (softness 2 0.96) |
 
-   The rule assumes level ground, so a steep road or bank facing away from the sun keeps a trace of self-shadowing. At softness 2
+   The rule assumes level ground, so a steep road or bank facing away from a low sun keeps a trace of self-shadowing; the least of 1.5 covers it at a high sun. At softness 2
    and a 2° sun the needed bias is so large that the lane at CL3 T 146 is still too dark (0.56).
 2. **The light math leaves the sun almost nothing.** With L = sun × sin(el) + ambient held constant, a shadow keeps
    the ambient part; at a low sun sin(el) is small and the scenes kept a high ambient, so a shadow on level ground was
@@ -1798,7 +1798,7 @@ game into the constants or data files.
 | Min sin | `SHADOW_CONTRAST_MIN_SIN` | 0.05 | > 0 | guard for a low sun | - | constant | - |
 | "Low-sun shadow" slider | `shadow_min`, `SHADOW_MIN_DEFAULT`, `SHADOW_MIN_MAX`, `shadow_floor`, `add_shadow_min_control` | 0.45 | 0 ... 0.8 (step 0.05; 0 = the old light) | the sun carries at least d of a level sunlit surface's L: ambient ≤ (1 - d) L, sun raised, L constant (1.5.1) | after brightness, before the shadow contrast; only acts where sun × sin(el) < d L (low suns, overcast); raises the sun energy (coat glint, sun-facing faces) | panel, `--shadowmin=<d>`; per scene × LIGHT_SCENE `shadow_min` (TR7 T 0: flat overcast) | label ("not needed" / the floored energies), `verify/shadow_contrast.gd` section 4 |
 | Low-sun face cap | track_material.gd `SUN_FACE_CAP`, `SUN_FACE_KNEE`, `sun_light_consts` (TRACK_SHADER `light()`, skid marks) | 10, 0.5 | cap > 1 / knee 0 ... 1 (1e6 = the old light) | the sun's diffuse on a track face at most ≈ cap × a level face's (soft knee from knee × cap); stops the 1 / sin(el) sun energy of a 2 ... 6° sun from burning sun-facing walls white (1.5.1) | identical for suns above ≈ 20° (Burley × N·L ≤ 1.74); props and cars not affected; the road gloss's knee follows the capped diffuse | constant | CL3 T `--seg=143` and CL2 T `--seg=100 --pan=180` screenshots |
-| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS` (the least), `SUN_FILTER_Q` | 0.02 m, 0.5, soft 3 / hard 2 | small | car shadow meets the tyres vs. acne (depth bias: a gap at the tyres at a low sun; normal bias: too little = the lit road shadows itself, too much = shadow edges reach too far at a low sun) | depth bias raised below blur 0.5 only (`sun_bias_for`); normal bias follows blur, soft / hard, elevation and atlas size (`sun_normal_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
+| Shadow bias | `SUN_SHADOW_BIAS`, `SUN_SHADOW_NORMAL_BIAS` (the least), `SUN_FILTER_Q` | 0.02 m, 1.5, soft 3 / hard 2 | small | car shadow meets the tyres vs. acne (depth bias: a gap at the tyres at a low sun; normal bias: too little = the lit road shadows itself, too much = shadow edges reach too far at a low sun) | depth bias raised below blur 0.5 only (`sun_bias_for`); normal bias follows blur, soft / hard, elevation and atlas size (`sun_normal_bias_for`, `sun_bias`; 1.5.1) | constant | `verify/shadow_contrast.gd` section 4, screenshots |
 | Shadow distance | `SUN_SHADOW_MAX_DISTANCE`, `_DIST_MIN/_MAX`, `set_shadow_distance`, `add_shadow_controls` | **500 m** (since 2026-12-05; 110 m before) | 80 ... 500 m (step 10) | how far sun shadows reach; splits / fade scale with it | `SUN_SHADOW_SPLITS` (range ends 50 / 110 / 240 m at 500 m, 20 / 37 / 64 m at 80 m; first end 12 m until 2026-12-27) / `_SPLIT_EXP` / `_FADE_M`; atlas 16384 in project.godot (8192 before; +400 MB); a longer first range = thin shadows even farther ahead, a coarser car shadow (GRAPHICS.md "Light and camera") | panel "Shadow distance", `--shadowdist=<m>` | label |
 | Soft shadows | `SUN_SOFT_FILTER` / `SUN_HARD_FILTER`, `set_soft_shadows` | on (Soft High) | on / off | wide, smooth filter; off = old hard values | normal bias (1.5.1) | panel checkbox, `--hardshadows` | - |
 | Softness | `SUN_SOFT_BLUR` × slider k (`SUN_SOFT_DEFAULT_K`), `SUN_SOFT_BLUR_MIN` | 1.5 × 0.65 = 0.975 (k 1.5 until 2026-12-27) | k 0 ... 2 | shadow blur, in shadow texels: higher = thin shadows paler | depth and normal bias (1.5.1) | panel, `--softness=<k>` | - |

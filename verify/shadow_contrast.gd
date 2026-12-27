@@ -86,11 +86,11 @@ func _check_formulas() -> void:
 	print("default scene, 50°, c = -1: ambient %.3f sun %.3f" % [dm.x, dm.y])
 
 ## The normal bias (shadow texels) that keeps lit level ground clean: the filter reaches `reach` = Q × blur texels, one more
-## for the texel itself; the depth bias (0.02, raised below blur 0.5) covers part of it. At least 0.5.
+## for the texel itself; the depth bias (0.02, raised below blur 0.5) covers part of it. At least 1.5.
 func _want_nb(el: float, blur: float, soft: bool, atlas: float) -> float:
 	var a := deg_to_rad(clampf(el, 2.0, 89.0)); var reach := blur * (3.0 if soft else 2.0)
 	var depth_texels := (0.02 if blur >= 0.5 else 0.01 / blur) / 100.0 * reach * (atlas / 2.0)
-	return maxf(0.5, (reach + 1.0) / cos(a) - depth_texels * sin(a) / (cos(a) * cos(a)))
+	return maxf(1.5, (reach + 1.0) / cos(a) - depth_texels * sin(a) / (cos(a) * cos(a)))
 
 ## Low sun (scene_light.gd shadow_floor, SHADOW_MIN_DEFAULT; sun_bias_for, sun_normal_bias_for): the floor keeps L, gives
 ## the sun at least d of L on level ground and leaves a light that already has it bit-exact (all scenes at 50°); the depth
@@ -143,7 +143,7 @@ func _check_low_sun() -> void:
 					_expect(nb >= prev - 1e-4, "%s: %.4f falls below the higher sun's %.4f" % [what, nb, prev])
 					prev = nb
 					if soft and blur == blur0 and atlas == 16384.0: nb0[el] = nb
-	var known := {2.0: 3.8, 6.0: 3.4, 12.0: 3.0, 25.0: 1.9, 35.0: 0.7, 38.0: 0.5, 50.0: 0.5, 85.0: 0.5}   # at the defaults
+	var known := {2.0: 3.8, 6.0: 3.4, 12.0: 3.0, 25.0: 1.9, 35.0: 1.5, 38.0: 1.5, 50.0: 1.5, 85.0: 1.5}   # at the defaults
 	for el: float in known: _expect(absf(nb0[el] - known[el]) <= 0.051, "normal bias at %.0f°: %.3f, not %.1f" % [el, nb0[el], known[el]])
 	print("sun normal bias: 50° %.2f, 35° %.2f, 25° %.2f, 12° %.2f, 6° %.2f, 2° %.2f; depth bias (blur %.3f) %.3f at every elevation" % [
 		nb0[50.0], nb0[35.0], nb0[25.0], nb0[12.0], nb0[6.0], nb0[2.0], blur0, SceneLight.sun_bias_for(blur0)])
