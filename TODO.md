@@ -418,8 +418,11 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   frame at 60 FPS), so a frame with a tick is still about 4 ms longer than one without: the uneven frame times are
   smaller, not gone. The owner's drive without an FPS limit (2026-12-27): feels much better. Dropped (they change the AI's
   behaviour for little gain): planning apart from the tick, decisions of far cars less often. Next for the tick: the C++
-  port below. Left: the cost per drawn frame (particles, skid marks, about 1 ms GPU not explained), single frames of
-  60 ... 70 ms (cause not known).
+  port below. The single frames of 60 ... 90 ms and the shorter ones were things set up at their first use (the first
+  gravel stones, HUD glyphs, prop planes read back for the headlight shadows): prepared during loading since 2026-12-27
+  (docs/SETUP.md "Loading"); in 45 s of AL1 / CL1 T with the full field the only frames over 20 ms left were 0 ... 3 AI ticks
+  (20 ... 23 ms, with another Godot running). The F3 text is laid out 10 times per second instead of every frame: about
+  0.5 ms per frame less. Left: the cost per drawn frame (particles, skid marks, about 1 ms GPU not explained).
 - [ ] **AI in C++ (GDExtension), at the end of the development** (owner 2026-12-27: yes, but only when the AI's content is
   settled: afterwards every AI change needs a compiler run). Same algorithm, same results: `verify/field_trace.gd` must
   stay identical (same order of operations, same mix of 32 and 64 bit). Scope: `ai_tactics.gd`, large parts of
@@ -1005,6 +1008,12 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   Same day, after the author's test (AL3 seg 612: bright road under dark painted walls did not fit): the long tunnels
   of AL1, AL3 and CL2 keep their painting (`"keep"` entries in the list, survive a rerun) and the ambient darkening is
   off (`TUNNEL_AMBIENT_MIN` 1.0); only the bridges and arches of CY1, CY2, TR1, TR5 are unpainted.
+- [ ] Painted sides: the game also paints sun and shade into the open road's walls and verges. Step 1 (CY1, CY2, CY3)
+  built 2026-12-27, to be checked by the author in the game: 14 dark pictures show their bright twin (hand-made list
+  `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). To drive: CY1 60, 492-512 (the
+  underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
+  Step 2: the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (AL2, AL3, CL2, CL3, TR5 have the
+  most; many are other ground, not light): look at each pair, then add it to the list or to its rejected ones.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
   after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There

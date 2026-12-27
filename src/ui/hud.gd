@@ -328,6 +328,18 @@ func load_art() -> String:
 	info = shapes
 	return ""
 
+## Every glyph the race can draw rendered into the fonts' textures ahead (main.gd _warm_up; once per program start): the bar's
+## digits and labels, the pause box and the results table (results.gd, the same font as `_font`). Distance field glyphs cost
+## about 4 ms each when first drawn.
+func warm_up() -> void:
+	var ts := TextServerManager.get_primary_interface()
+	var ascii := ""
+	for c in range(33, 127): ascii += char(c)
+	for e: Array in [[_font_digits, GLYPHS + "/"], [_font, ascii], [_font_upright, "".join(PAUSE_TEXT[pause_lang])]]:
+		var rid: RID = (e[0] as Font).get_rids()[0]
+		for ch: String in e[1]:       # renders the glyph and uploads its texture
+			ts.font_get_glyph_texture_rid(rid, Vector2i(FONT_PX, 0), ts.font_get_glyph_index(rid, FONT_PX, ch.unicode_at(0), 0))
+
 func loaded() -> bool:
 	return not info.is_empty()
 

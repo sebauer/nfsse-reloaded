@@ -192,6 +192,14 @@ keys do nothing (a second load request is ignored), the race countdown starts af
 a load runs in one go as before (`--loadsteps` forces the steps). The work itself is not faster: the first single race
 on a track still costs about 25 s (parallel loading: TODO.md).
 
+The last step, `Effects…` (main.gd `_warm_up`; also after a car change in the panel, nothing headless), prepares what the
+race would otherwise set up at its first use, in one frame of up to 90 ms: the glyphs of the HUD, the pause box and the
+results table (`GameHud.warm_up`, about 0.25 s, once per program start), and by drawing them for two frames in the main view and
+the mirror the particle effects (`CarParticles.warm_up`), the skid marks (`SkidMarks.warm_up`) and every car's beams, glare
+and fog cones (`CarLights.warm_up`), about 0.1 s. They are drawn at zero strength: nothing to see. An effect with a material
+of its own that appears only during a race belongs in there too. The planes for the lamp-facing prop shadows are read
+while the track loads (`CarLights.cache_prop`).
+
 The AI's calibration, racing lines and profiles are kept on disk (docs/AI_DRIVER.md "Disk cache"), in
 `user://cache/ai/` (Windows `%APPDATA%\Godot\app_userdata\NFSSE Reloaded\cache\ai`, macOS
 `~/Library/Application Support/Godot/app_userdata/NFSSE Reloaded/cache/ai`): the same race again, also after a
