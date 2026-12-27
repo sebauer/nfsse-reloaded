@@ -349,7 +349,7 @@ const VOL_LAMP_MARGIN := 25.0   # m: default "lamp_far" = length - this (the cla
 const VOL_LAMP_NEAR := 0.7      # default "lamp_near" = this × lamp_far
 ## Sun shafts (2026-12-10): the sun's light_volumetric_fog_energy = vol_fog "sun_energy" × the panel's "Sun shafts"
 ## (sunshaft_k, --sunshafts=<k>, 0 ... SUN_SHAFT_K_MAX) where a scene has volumetric fog, else 0. The sun's shadow
-## map (trees: alpha-cut sun-facing copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
+## map (trees: alpha-cut shadow copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
 ## the track model) cuts the lit mist into shafts.
 const SUN_SHAFT_K_MAX := 3.0
 const SUN_SHAFT_K_DEFAULT := 0.0
@@ -559,6 +559,22 @@ func start_track(t: String, v: String) -> void:
 	reset_sun()
 	apply_sun_dir()
 	sun_shadow_rot = sun.rotation_degrees
+
+## The glb materials of `track`'s one-plane roadside bitmaps whose sun shadow comes from a copy turned to the sun (plants,
+## bodies with depth), as a set; every other bitmap casts it as it stands. data/lights/prop_shadows.json, hand-made.
+static func turned_prop_shadows(track: String) -> Dictionary:
+	var out := {}
+	for m in prop_shadow_classes(track).get("turn", []): out[str(m)] = true
+	return out
+
+## The entry {"turn": [...], "fixed": [...]} of `track` in prop_shadows.json ({} if none; a string = that track's).
+static func prop_shadow_classes(track: String) -> Dictionary:
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.PROP_SHADOWS))
+	if not js is Dictionary: push_warning("cannot read " + GamePaths.PROP_SHADOWS); return {}
+	var tracks: Dictionary = js.get("tracks", {})
+	var e: Variant = tracks.get(track, {})
+	if e is String: e = tracks.get(e, {})
+	return e if e is Dictionary else {}
 
 ## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
 ## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.

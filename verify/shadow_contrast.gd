@@ -14,7 +14,8 @@ extends SceneTree
 #     3. the "Sun elevation" / "Sun heading" sliders (SceneLight.add_sun_controls, sun_rot_with, reset_sun): untouched
 #        they show the scene's sun_rot and the sun has it; set to (elevation, heading) the sun, the
 #        environment, the mirror environment and the coat's glint equal the formulas with that sun_rot (as if it were
-#        in LIGHT_SCENE), the props' sun-facing shadow copies are turned to it (on a track with props); reset_sun
+#        in LIGHT_SCENE), the props' sun-facing shadow copies are turned to it, those of flat and built props stay in
+#        their plane (on a track with props; classes: verify/prop_shadows.gd); reset_sun
 #        (track / variant change) restores the start values bit-exactly.
 #     4. low sun (shadow_floor, sun_bias_for, sun_normal_bias_for): the floor keeps L, gives the sun at least d of L,
 #        leaves every non-variant track's own light bit-exact; the depth bias depends on the blur only (the old value
@@ -233,11 +234,10 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 		_expect(scol.is_equal_approx(Vector3(sun.light_color.r, sun.light_color.g, sun.light_color.b) * sun.light_energy), "%s coat sun_col" % tname)
 		var turned := 0
 		for c in copies:
-			var nd := c.get_parent() as MeshInstance3D
-			var x: Variant = sl.sun_shadow_xform(nd, (main.get("prop_rest") as Dictionary)[nd])
+			var x: Variant = _shadow_want(sl, c.get_parent())
 			if x != null and c.global_transform.is_equal_approx(x as Transform3D): turned += 1
-		_expect(turned == copies.size(), "%s el %.0f h %.0f: %d of %d prop shadow copies turned" % [tname, p.x, p.y, turned, copies.size()])
-		print("%s sun slider el %.0f h %.0f: ambient %.3f sun %.3f, %d prop shadows turned" % [tname, p.x, p.y,
+		_expect(turned == copies.size(), "%s el %.0f h %.0f: %d of %d prop shadow copies placed" % [tname, p.x, p.y, turned, copies.size()])
+		print("%s sun slider el %.0f h %.0f: ambient %.3f sun %.3f, %d prop shadows placed" % [tname, p.x, p.y,
 			env.ambient_light_energy, sun.light_energy, turned])
 	sl.reset_sun(); sl.apply()
 	_expect(sun.rotation_degrees == rot0, "%s reset: sun %s vs %s" % [tname, sun.rotation_degrees, rot0])
@@ -246,7 +246,11 @@ func _check_sun_sliders(env: Environment, sun: DirectionalLight3D, tname: String
 	_expect(is_equal_approx(es.value, roundf(eh0.x)) and is_equal_approx(hs.value, roundf(eh0.y)), "%s reset: sliders" % tname)
 	var back := 0
 	for c in copies:
-		var nd := c.get_parent() as MeshInstance3D
-		var x: Variant = sl.sun_shadow_xform(nd, (main.get("prop_rest") as Dictionary)[nd])
+		var x: Variant = _shadow_want(sl, c.get_parent())
 		if x != null and c.global_transform.is_equal_approx(x as Transform3D): back += 1
 	_expect(back == copies.size(), "%s reset: %d of %d prop shadow copies back" % [tname, back, copies.size()])
+
+## Where the sun shadow copy of prop plane `nd` belongs: turned to the sun, or (flat and built props) in the plane itself.
+func _shadow_want(sl: SceneLight, nd: MeshInstance3D) -> Variant:
+	var rest: Transform3D = (main.get("prop_rest") as Dictionary)[nd]
+	return sl.sun_shadow_xform(nd, rest) if main.call("_sun_shadow_turns", nd) else rest

@@ -106,8 +106,8 @@ Sun direction live (2026-12-05): the panel's "Sun elevation" (2 ... 85°) and "S
 back to it on every track or variant change (`reset_sun`). They put `x = -elevation`, `y = -heading` into the sun
 (`sun_rot_with`); untouched (NAN), the scene's `sun_rot` is used bit-exactly. A move re-runs `SceneLight.apply`
 (so `contrast_light`, the mirror's tunnel environment, the coat's glint and bloom / haze see the new elevation) and
-turns the props' sun-facing shadow copies again from their rest pose (signal `sun_moved` -> main.gd
-`_turn_sun_shadows`, only when the rotation changed): the result equals that `sun_rot` written into `LIGHT_SCENE`. The sun's and ambient's energies stay the
+turns the props' sun-facing shadow copies again from their rest pose (plants and bodies with depth only, see 1.5; signal
+`sun_moved` -> main.gd `_turn_sun_shadows`, only when the rotation changed): the result equals that `sun_rot` written into `LIGHT_SCENE`. The sun's and ambient's energies stay the
 scene's, so a lower sun lights level ground less (`L = sun × sin(el) + ambient`), exactly as a table entry would.
 `--sunelev=<deg>` / `--sunheading=<deg>` replace the scene's values on every track (they persist across track changes
 like `--haze`; the sliders reset to the option's value, not the scene's). Labels: "Sun elevation 12° (track 12°)".
@@ -524,7 +524,10 @@ section 1.8). Details: GRAPHICS.md "Car materials",
 ### 1.5 Shadows
 
 The sun (`DirectionalLight3D`) casts shadows of everything: track, roadside props (one-plane bitmaps through a
-sun-facing shadow-only copy, `_add_sun_facing_shadow`) and the car. Sun knobs: table 2.1.
+shadow-only copy, `_add_sun_facing_shadow`) and the car. Sun knobs: table 2.1. The copy of a plant or a body with
+depth faces the sun; the copy of a flat or built prop (sign, gantry, railing, lamp, banner) stays in its plane. The
+classes are the `turn` / `fixed` lists per track in `data/lights/prop_shadows.json` (glb material names; to change one,
+move the name to the other list, then run `verify/prop_shadows.gd`).
 
 Pool lights cast the car's shadow only (`track_lights.gd` `car_shadows`, called from `_tunnel_light` after
 `car_lights`): every pool light has `shadow_caster_mask = CarMesh.CAR_LAYER` (the layer the car's body, wells and
@@ -884,7 +887,7 @@ session, frame times higher overall, two runs each, without / length 72 / length
 
 Sun shafts (panel "Sun shafts", `--sunshafts=<k>`, default 0 = off): the sun's `light_volumetric_fog_energy` =
 `vol_fog.sun_energy` (TR3, TR3 T: 4) × k. The sun's shadow map has the forest in it (track model incl. its alpha-cut
-tree textures; bitmap props through their sun-facing copies, `main.gd _add_sun_facing_shadow`), so the lit mist is
+tree textures; bitmap props through their shadow copies, `main.gd _add_sun_facing_shadow`), so the lit mist is
 shadowed. First test (2026-12-10, segment 900, k 1 and 2): no visible shafts, the mist only turns into a bright
 white (TR3) or pink (TR3 T) wall above the road; the low overcast sun and the dense canopy give no gaps for beams
 at this froxel resolution. Cost about +0 ... 1.5 ms (noisy). Kept off; would need a scene with a clear sun through

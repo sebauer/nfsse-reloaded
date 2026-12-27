@@ -1,0 +1,92 @@
+{"format": "sun shadow of the one-plane roadside bitmaps (TRI type 4), Reloaded only, made by hand from the pictures (main.gd _add_sun_facing_shadow): per track the glb materials of its props; turn = plants and bodies with depth: the shadow copy is turned to face the sun; fixed = flat and built things (signs, gantries, railings, lamps, banners): the shadow falls from the plane as it stands. Every type-4 material is listed exactly once (verify/prop_shadows.gd); at run time a missing one counts as fixed. A string instead of the lists = the same as that track.",
+ "tracks": {
+  "AL1": {
+   "turn": ["foreground/6/0000", "foreground/10/0000", "foreground/11/0000", "foreground/12/0000", "foreground/17/0000"],
+   "fixed": ["foreground/0/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000", "foreground/5/0000",
+    "foreground/7/0000", "foreground/8/0000", "foreground/9/0000", "foreground/13/0000", "foreground/14/0000",
+    "foreground/15/0000", "foreground/16/0000", "foreground/18/0000", "foreground/19/0000", "foreground/22/0000",
+    "foreground/23/0000", "foreground/31/0000"]},
+  "AL2": {
+   "turn": ["foreground/8/0000", "foreground/9/0000", "foreground/10/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/6/0000", "foreground/7/0000", "foreground/31/0000"]},
+  "AL22": "AL2",
+  "AL3": {
+   "turn": ["foreground/6/0000", "foreground/7/0000", "foreground/8/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/5/0000", "foreground/12/0000", "foreground/13/0000", "foreground/31/0000"]},
+  "CL1": {
+   "turn": ["foreground/7/0000", "foreground/14/0000", "foreground/15/0000", "foreground/17/0000"],
+   "fixed": ["foreground/0/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000", "foreground/5/0000",
+    "foreground/6/0000", "foreground/8/0000", "foreground/9/0000", "foreground/10/0000", "foreground/11/0000",
+    "foreground/12/0000", "foreground/16/0000", "foreground/18/0000", "foreground/31/0000"]},
+  "CL2": {
+   "turn": ["foreground/10/0000", "foreground/11/0000", "foreground/12/0000", "foreground/13/0000", "foreground/14/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/5/0000", "foreground/6/0000", "foreground/7/0000", "foreground/31/0000"]},
+  "CL3": {
+   "turn": ["foreground/7/0000", "foreground/9/0000", "foreground/10/0000", "foreground/14/0000", "foreground/16/0000",
+    "foreground/30/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/5/0000", "foreground/8/0000", "foreground/22/0000", "foreground/29/0000", "foreground/31/0000"]},
+  "CY1": {
+   "turn": ["foreground/16/0000", "foreground/19/0000"],
+   "fixed": ["foreground/0/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000", "foreground/5/0000",
+    "foreground/6/0000", "foreground/7/0000", "foreground/8/0000", "foreground/10/0000", "foreground/11/0000",
+    "foreground/12/0000", "foreground/13/0000", "foreground/18/0000", "foreground/20/0000", "foreground/21/0000",
+    "foreground/22/0000", "foreground/23/0000", "foreground/24/0000", "foreground/26/0000", "foreground/27/0000",
+    "foreground/31/0000"]},
+  "CY2": {
+   "turn": ["foreground/12/0000", "foreground/13/0000", "foreground/14/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/7/0000", "foreground/8/0000", "foreground/9/0000", "foreground/11/0000", "foreground/31/0000"]},
+  "CY3": {
+   "turn": ["foreground/11/0000", "foreground/14/0000"],
+   "fixed": ["foreground/0/0000", "foreground/1/0000", "foreground/2/0000", "foreground/3/0000", "foreground/4/0000",
+    "foreground/7/0000", "foreground/8/0000", "foreground/10/0000", "foreground/16/0000", "foreground/31/0000"]},
+  "TR1": {
+   "turn": ["foreground/0/0800", "foreground/0/0900", "foreground/0/1000", "foreground/0/1400", "foreground/0/1900",
+    "foreground/0/3200", "foreground/0/3300"],
+   "fixed": ["foreground/0/0100", "foreground/0/0200", "foreground/0/0300", "foreground/0/0400", "foreground/0/1600",
+    "foreground/0/1700", "foreground/0/2200", "foreground/0/2500", "foreground/0/2600", "foreground/0/2800",
+    "foreground/0/3100", "foreground/0/3400", "foreground/0/3500", "foreground/0/3800", "foreground/0/3900"]},
+  "TR2": {
+   "turn": ["foreground/0/1800", "foreground/0/1900", "foreground/0/2000", "foreground/0/2100", "foreground/0/3400",
+    "foreground/0/3800", "foreground/0/4200", "foreground/0/4300", "foreground/0/4400"],
+   "fixed": ["foreground/0/0500", "foreground/0/0700", "foreground/0/0800", "foreground/0/0900", "foreground/0/1000",
+    "foreground/0/1100", "foreground/0/1200", "foreground/0/1300", "foreground/0/1400", "foreground/0/1500",
+    "foreground/0/1600", "foreground/0/1700", "foreground/0/2300", "foreground/0/2400", "foreground/0/2700",
+    "foreground/0/3000", "foreground/0/3300", "foreground/0/3500", "foreground/0/3600", "foreground/0/3700"]},
+  "TR3": {
+   "turn": ["foreground/0/1900", "foreground/0/2000", "foreground/0/2100", "foreground/0/2200", "foreground/0/2300",
+    "foreground/0/3600", "foreground/0/3800"],
+   "fixed": ["foreground/0/0100", "foreground/0/0700", "foreground/0/0800", "foreground/0/0900", "foreground/0/1000",
+    "foreground/0/1100", "foreground/0/1500", "foreground/0/1600", "foreground/0/1700", "foreground/0/1800",
+    "foreground/0/2400", "foreground/0/2500", "foreground/0/2800", "foreground/0/3200", "foreground/0/3300",
+    "foreground/0/3400", "foreground/0/3500", "foreground/0/3700", "foreground/0/3900", "foreground/0/4000"]},
+  "TR4": {
+   "turn": ["foreground/0/0500", "foreground/0/0800", "foreground/0/2900", "foreground/0/3100"],
+   "fixed": ["foreground/0/0000", "foreground/0/0100", "foreground/0/0600", "foreground/0/0900", "foreground/0/1100",
+    "foreground/0/1200", "foreground/0/1700", "foreground/0/1900", "foreground/0/2000", "foreground/0/2300",
+    "foreground/0/2600", "foreground/0/2800", "foreground/0/3400", "foreground/0/4200", "foreground/0/4300",
+    "foreground/0/4400", "foreground/0/4700"]},
+  "TR5": {
+   "turn": ["foreground/0/0000", "foreground/0/0400", "foreground/0/0500", "foreground/0/0900"],
+   "fixed": ["foreground/0/0100", "foreground/0/0800"]},
+  "TR6": {
+   "turn": ["foreground/0/0200", "foreground/0/0300", "foreground/0/0400", "foreground/0/0500", "foreground/0/0600",
+    "foreground/0/0700", "foreground/0/0800", "foreground/0/2900", "foreground/0/3000", "foreground/0/3300",
+    "foreground/0/3500", "foreground/0/3600", "foreground/0/3700", "foreground/0/4000", "foreground/0/4500",
+    "foreground/0/4600"],
+   "fixed": ["foreground/0/1300", "foreground/0/1700", "foreground/0/1800", "foreground/0/1900", "foreground/0/2000",
+    "foreground/0/2100", "foreground/0/2200", "foreground/0/2300", "foreground/0/2400", "foreground/0/2500",
+    "foreground/0/2600", "foreground/0/2700", "foreground/0/2800", "foreground/0/3100", "foreground/0/3200",
+    "foreground/0/3400", "foreground/0/3900", "foreground/0/4400"]},
+  "TR7": {
+   "turn": ["foreground/0/0900", "foreground/0/1000", "foreground/0/1100", "foreground/0/2400", "foreground/0/4500"],
+   "fixed": ["foreground/0/0000", "foreground/0/0800", "foreground/0/1500", "foreground/0/1700", "foreground/0/2000",
+    "foreground/0/2100", "foreground/0/2200", "foreground/0/2300", "foreground/0/2500", "foreground/0/2800",
+    "foreground/0/2900", "foreground/0/3200", "foreground/0/3300", "foreground/0/3400", "foreground/0/3500",
+    "foreground/0/3600", "foreground/0/3700", "foreground/0/3800", "foreground/0/3900", "foreground/0/4000",
+    "foreground/0/4400"]}
+ }}

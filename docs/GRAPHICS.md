@@ -120,10 +120,19 @@ the far cascades are a little sharper than near ones (their C is larger); a full
 
 Roadside bitmaps (trees, signs, lamps; TRI type 4) are single flat planes, so a plane standing edge-on to the
 fixed sun cast only a thin line: which ones had a shadow depended on the road's direction (CL1: a fifth of them
-nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one now casts its shadow from a copy turned
-about its vertical centre line to face the sun (shadows only, hidden while the prop lies knocked over); the visible
-plane casts none, and its material receives none (the crossing copy would shade half of it; so the car's shadow
-does not fall on signs either). Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
+nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one casts its shadow from a copy (shadows only,
+hidden while the prop lies knocked over); the visible plane casts none, and its material receives none (a crossing
+copy would shade half of it; so the car's shadow does not fall on signs either). Where the copy stands depends on
+the picture (`data/lights/prop_shadows.json`, made by hand, per track and glb material):
+
+- `turn`: plants and bodies with depth (trees, cacti, rocks, animals, balloons, barrels). The copy is turned about
+  the plane's vertical centre line to face the sun.
+- `fixed`: flat and built things (signs, gantries, railings, street lamps, banners, buildings). The copy stays in the
+  plane, so the shadow keeps the direction of the gantry or bridge and starts at the foot of the mast. A plane
+  that stands edge-on to the sun casts only a thin line, or nothing visible: on CY1 (sun across the road) 162 of the
+  295 fixed props stand within 15 degrees of that, among them 110 of the 174 street lamps and 5 of the 7 gantries.
+
+A material missing from the file counts as fixed; `verify/prop_shadows.gd` finds missing and unused entries. Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
 
 Tunnels (node modes 4, 7, 9, 12, 13): the scene light is not changed there. The sun's shadow of the tunnel roof
 darkens the road by itself, so a tunnel is darker than the game's unlit drawing (on purpose; the earlier tunnel light

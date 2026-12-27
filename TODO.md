@@ -916,12 +916,16 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   Open: the owner's look in a race (full field, night), TR5's dirt-coloured road (`ROLL_WITHIN_VERGE`), the pale
   dust trace on the asphalt.
 
-- [ ] Wrong shadows of upright sprites (the author, 2026-12-07): sign boards over the road (frequent on CY, motorway
+- [x] Wrong shadows of upright sprites (the author, 2026-12-07; built 2026-12-27, to be checked by the author in the game): sign boards over the road (frequent on CY, motorway
   signs) cast strange shadows, as seemingly all upright sprites do; the shadows of the overpass guard rails lie on the
   ground at another angle than the overpass itself. Likely cause (**unconfirmed**): the shadow-only copy turned towards
   the sun (`_add_sun_facing_shadow`), which is wrong for planes that belong to a structure. Those need to cast in their
-  own orientation; the "clean solution" below must not turn them either.
-- [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
+  own orientation; the "clean solution" below must not turn them either. Cause confirmed. Now only plants and bodies
+  with depth are turned; flat and built props cast as they stand (`data/lights/prop_shadows.json`,
+  `verify/prop_shadows.gd`, docs/GRAPHICS.md). Left: a fixed plane edge-on to the sun casts almost no shadow (CY1: 110
+  of 174 street lamps, 5 of 7 gantries); decide in the game whether that is fine or whether masts and posts
+  need a shadow of their own (e.g. a copy turned about the mast foot instead of the picture's centre).
+- [ ] Prop shadows, clean solution (the author, 2026-12-04): the current fix (`_add_sun_facing_shadow`, a shadow-only copy of every type-4 prop turned towards the sun) is a stopgap: it doubles the prop instances in the shadow pass (CL1 +798), is fixed to one sun direction (must be re-turned when the sun changes per track), and the visible plane no longer receives shadows (car shadow no longer falls on signs). Replace it with a vertex shader in the shadow pass of the prop materials that turns the plane towards the sun, so there are no copies. It must respect the classes in `data/lights/prop_shadows.json`: only the `turn` materials are turned, the `fixed` ones cast as they stand. Measure FPS before/after; check all tracks, not just CL1/CY1/AL1.
 - [x] Car receives no shadows (the author, 2026-12-04): done as "Car materials" (docs/GRAPHICS.md "Car materials"): lit car shaders (`BODY_LIT_SHADER` / `TYRE_LIT_SHADER` in `car_mesh.gd`, Godot's standard lighting: sun, its shadows incl. soft-shadow / shadow-distance settings, ambient, tunnel light), material classes per texel from `data/materials/<CAR>.json` (paint / glass / trim / chrome / rubber / light), reflections of the sky (radiance of the horizon sky) and optionally of the scenery (ReflectionProbe, "Reflect scenery"); game panel "Car materials" (off = the old unlit look, pixel-identical), "Reflections × k". Wheel wells, tyre blur, brake lights kept; no self-shadow acne found (sun biases unchanged).
 - [x] MRX7 rear window is split into three parts: the inner area is wrongly classified as trim (the author,
   2026-12-07). Done 2026-12-07: glass regions in `data/materials/MRX7.json` (rear window `rsid`, the UV triangle of its two
