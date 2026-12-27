@@ -1647,12 +1647,29 @@ panel's checkbox (Graphics → "Quality & performance"). Off, the picture is as 
   back to the flat ambient, so there is no edge; a difference in level or hue shows as a drift there.
 - **Level:** SDFGI's rays read the sky, whose light is not the scene's hand-set ambient. `sdfgi_energy` = luminance of
   the flat ambient (`ambient_light_color` × `ambient_track`) / luminance of the sky's light from above (read once per
-  track load, `RenderingServer.sky_bake_panorama`) × the slider; the sun's `light_indirect_energy` is divided by the
-  same factor, so its bounce keeps its size. The match is one of
-  luminance, not of hue: the sky's light is bluer, so asphalt and shadows turn violet, and on the picture (after the
-  film curve) the open road comes out about 10 % brighter (CL1, Reimagined).
-- **Tunnels:** the tunnel darkness (1.1.1) lowers the flat ambient only and so does nothing inside the cascades; the
-  walls keep the sky out instead. The level leaves that darkness out on purpose.
+  track load, `RenderingServer.sky_bake_panorama`) × the slider; the `light_indirect_energy` of the sun and the track
+  lamps is divided by the same factor, so their bounce keeps its size. AL1's and AL3's dark blue skies need 5.4 and
+  5.2 (`LEVEL_MAX` 16; the first round's 4 left them a quarter too dark). On CL1 Reimagined (film curve) the open road
+  still came out about 10 % brighter in the first round, before the tint.
+- **Hue** (`_apply_tint`, "SDFGI sky tint"): the painted skies are far more saturated than a real sky's light (blue / red
+  AL1 13, AL3 11, CY1 3.2), which turned roads and shadows blue or turquoise. The light is moved towards the track's
+  ambient colour by `tint_k` (per channel in stops, same luminance), but only as far as the sky is *bluer* than that
+  colour: full from half a stop on (`COOL_FULL`), nothing for a warmer sky. So one rule covers all tracks: the sunsets
+  (CL3 T, TR1 T) keep the warm light that is SDFGI's gain there. The two sky shaders do it in the pass for the
+  radiance map only (`AT_CUBEMAP_PASS`, uniform `gi_tint`, 0 while SDFGI is off): the visible sky, the car's coat, the
+  sea and the landscape sample the picture themselves and do not change; what else reads the radiance map (sky
+  reflections beyond the cascades and in the mirror) takes the tinted colour while SDFGI is on. A sky much greener than
+  the ambient but not bluer would not be caught.
+- **Tunnels** (`_tunnel_copy`, `_apply_tunnel`, "SDFGI tunnel light"): the flat ambient, with the tunnel darkness (1.1.1),
+  does nothing inside the cascades. The lamps do reach the voxels (dynamic lights, up to 128 per cascade; CY1 has 46 on,
+  AL1's tunnels have none), but the walls' textures have the darkness painted in (1 ... 2 %) and a voxel stores 5 bits per
+  channel, so 66 ... 97 % of their texels were exactly black and bounced nothing. The strips of the chunks with tunnel
+  nodes therefore go into the voxels as undrawn copies with another end of fragment() (`VOXEL_CODE`): their colour
+  raised to `WALL_ALBEDO`, plus a weak light of their own, `tunnel_k` × the flat ambient (× the track's
+  `tunnel_ambient`). Only GI rays that hit a tunnel wall bring it back, so it fades out at the portals by itself.
+- **Canyons:** a deep canyon gets much darker than with the flat ambient (AL3 seg 612: -64 %). That is the walls'
+  occlusion (without them in the voxels the road is as bright as today), on textures that are painted dark already.
+  Raising the walls' colour as in the tunnels hardly helps there. Not compensated.
 - **What is voxelised** (`_tag`): Godot takes every `GeometryInstance3D` with `gi_mode` STATIC, its default. While
   SDFGI is on everything is set to DISABLED (it still receives the light) except the track's own surfaces without
   the water and the fences, the near distant landscape and the 3D models / two-sided bitmaps of at least `PROP_MIN`.
@@ -1916,8 +1933,10 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | Alpha edge | `ALPHA_EDGE`, `A2C_RENDER_MODE`, `a2c_fragment`, track_material.gd `TRACK_SHADER` placeholder 1 / 3 | 0.0 | 0 ... 0.5 (added to the scissor 0.5; > 0 cuts near tree walls away) | alpha to coverage on the track shader's cut surfaces | lower: dots in the sky; props not included (1.11.1) | constant | `verify/variants.gd`, screenshot |
 | SSAO shape | `AO_RADIUS`, `AO_POWER`, `AO_DETAIL`, `AO_HORIZON`, `AO_SHARPNESS`, `AO_LIGHT_AFFECT` | 1.2 m, 1.6, 0.3, 0.08, 0.98, 0.2 | Godot's ranges | reach, falloff, small-scale pass, flat-occluder cut, blur, share of direct light | larger radius rings the low-poly hills | constant | screenshot pair `--nossao` |
 | "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (Graphics → "Quality & performance"), `--ssao=<k>`, `--nossao` | label |
-| "SDFGI (experimental)" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | off; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`; constants | screenshot pair, `--perf=sdfgi` |
+| "SDFGI (experimental)" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | off; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes; the constants need a restart | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`; constants | screenshot pair, `--perf=sdfgi` |
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
+| "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
+| "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
 | Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
 | Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |

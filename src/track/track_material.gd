@@ -72,6 +72,7 @@ void fragment() {
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
 	%s
+	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
 """

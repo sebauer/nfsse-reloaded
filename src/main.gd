@@ -326,6 +326,7 @@ uniform float top_fade_rows = 0.0;
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
 
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
@@ -353,6 +354,7 @@ void sky() {
 		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
 		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
 	}
+	if (AT_CUBEMAP_PASS) COLOR = mix(COLOR, gi_tint.rgb * dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 }
 """
 
