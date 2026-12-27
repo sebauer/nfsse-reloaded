@@ -63,7 +63,7 @@ class Mesh:
     def add(self, verts, tris, col, smooth=False, uv=None, mat=None, nrm=None):
         """`col`: one colour, one per vertex (n, 4) or one per triangle (m, 4) if the counts differ. `uv`: per vertex (n, 2) or
         per corner (m, 3, 2); without it metres along the faces. `nrm`: per vertex, if not the mesh's own."""
-        verts = np.asarray(verts, float).reshape(-1, 3); tris = np.asarray(tris, int).reshape(-1, 3)
+        verts = np.array(verts, float).reshape(-1, 3); tris = np.asarray(tris, int).reshape(-1, 3)      # a copy: shapes bend their last parts in place (turbine)
         if not len(tris):
             return self
         col = np.asarray(col, float) if not isinstance(col, (str, tuple)) else rgb(col)
