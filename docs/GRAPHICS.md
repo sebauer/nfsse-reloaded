@@ -2379,6 +2379,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     (1.1 / 21 %). In the sun nothing changes. At 0.4 the Corvette's boot and bumper sank into one black (14 / 43 %).
   - Table against the road as drawn (82 places at nodes 912 ... 952 from above): correlation 0.994. At 250 km/h from node 900 to
     970 the factor rises steadily, at most 0.006 per frame; at 100 km/h it dips by at most 0.07 between the trees.
+  - Cost once the table is there (AL1, 2560 × 1440, three cars with the metallic base, on / off, three runs each): 2.65 / 2.66 ms GPU and
+    1.38 / 1.38 ms render CPU. The frames in which the table is made were not measured on their own.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
