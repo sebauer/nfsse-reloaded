@@ -440,6 +440,16 @@ const FLAKE_SPARK := 0.25
 const CAR_FILL := 1.5
 const FILL_SHAPE := Vector2(0.7, -0.3)
 const FILL_SUN := 0.4
+## Light in the shade (Reloaded 2026-12-27; panel "Light in the shade", car_shade, --carshade=<k>, 0 ... 1, default CAR_SHADE,
+## 1 = the same light in sun and shade): the car fill light and the surroundings' part of the metallic base (metal_amb) are
+## the same everywhere, so a car in deep shade was about as bright as one on a sunlit road. Both are × shade_gain(): from
+## car_shade where no sun reaches the car's surroundings (sun_share 0, CarShade) to 1 in the sun. Only the cars with the
+## "Metallic base", by its strength. The coat's two art-directed sky terms ("Sky in coat", "Horizon in coat") follow
+## CAR_SHADE_SKY of the way: at full strength they left white streaks on roof and pillars next to a dark road. Godot's
+## ambient / SDFGI and the coat's own reflections are not touched. In tunnels boost_w
+## fades the same light, so the smaller of the two counts, not their product (no double darkening at a portal).
+const CAR_SHADE := 0.55
+const CAR_SHADE_SKY := 0.5
 ## Paint value floor (Reloaded 2026-12-18): the paint texels' colour (linear) is lifted to a soft minimum of its
 ## largest channel, m' = sqrt(m² + PAINT_FLOOR²), the hue kept (× m' / m): at 0.02 the black Diablo (0.006) became a
 ## dark grey (0.021), at 0.01 (below) 0.012. Paint class only, both looks, also in tunnels and at night (it is the
@@ -470,7 +480,7 @@ const PAINT_FLOOR := 0.01
 ## saturation and × METAL_SKY_GAIN (the film curve shows a grey sky brighter than a blue one of the same luminance).
 ## The car's own probe renders the sky that way (sky_dome, METAL_SKY_LAYER), so all classes mirror it at their own
 ## roughness, behind the real scenery. Cars without their own probe (opponents, "Reflect scenery" off): sky_swap for paint,
-## glass and lenses, rims and chrome keep the blue. "Sky in coat", "Horizon in coat" and the glass's sky × METAL_SKY.w
+## glass and lenses, sky_swap_metal for rims and chrome. "Sky in coat", "Horizon in coat" and the glass's sky × METAL_SKY.w
 ## saturation too.
 ## All × boost_w (boost_weight(): off in "dark" scenes, faded in tunnels), the lamps' diffuse and reflections (LIGHT_GLSL)
 ## as without it.
@@ -564,10 +574,12 @@ static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × t
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
 static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): ambient once more on side / down faces, 0 ... 2
+static var car_shade := CAR_SHADE           # "Light in the shade" (--carshade=<k>): 0 ... 1, 1 = as in the sun
 static var horizon_gain := HORIZON_GAIN     # "Horizon in coat" (--horizon=<k>): grazing sky / ground in the coat, 0 ... 2
 static var metal_base := METAL_BASE_DEFAULT # "Metallic base" (--metalbase=<k>): 0 ... 1, 0 = off (METAL_*; the cars drawn from a GLB)
 static var metal_base_all := false          # "Metallic base on all cars" (--metalbaseall): the original cars too
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
+static var dome_at := Vector4.ZERO      # the centre of the player's probe, w = 1 while it shows the less blue sky (sky_swap_metal)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 var _fine_map := {}                     # material-map key -> entry of data/materials/fine/<CAR>.json (while building)
 
@@ -753,56 +765,8 @@ float metal_sky_w(vec3 c) { return metal_sky.x * smoothstep(metal_sky.y, metal_s
 vec3 metal_sky_col(vec3 c) { return metal_sky_gain * mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, metal_sky.w); }
 """
 
-## The metallic base coat's part of the body shader (METAL_*): metal_l goes from fragment() to light() (CAR_LIGHT_GLSL).
-const METAL_GLSL := """
-#define METAL_BASE
-uniform float metal_base = 0.0;                      // "Metallic base" of this car (0: nothing of this runs)
-uniform vec3 metal_mix = vec3(0.3, 0.6, 0.35);      // METAL_DIFFUSE, METAL_ROUGHNESS, METAL_FLOP
-uniform vec4 metal_flake = vec4(0.003, 0.03, 0.15, 0.6);   // METAL_FLAKE, METAL_FLAKE_RANGE, METAL_FLAKE_WHITE
-uniform vec3 metal_amb = vec3(0.4);                  // the scene's ambient (linear)
-uniform vec3 metal_top = vec3(1.0);                  // the surroundings the lobe sees, relative to the ambient (metal_env)
-uniform vec3 metal_hor = vec3(1.0);
-uniform vec3 metal_gnd = vec3(1.0);
-""" + METAL_SKY_GLSL + """
-varying vec4 metal_l;                                // the lobe's colour / ALBEDO; ALBEDO without the layer / with it (0 = off)
-// the flakes' lobe of one light: GGX (METAL_ROUGHNESS) with Smith-Schlick, x N.L, no Fresnel (metal under a coat)
-float metal_lobe(vec3 n, vec3 v, vec3 l) {
-	float nl = dot(n, l);
-	if (nl <= 0.0) return 0.0;
-	float nv = clamp(dot(n, v), 0.001, 1.0);
-	float a = metal_mix.y * metal_mix.y;
-	float k = 0.5 * a;
-	float nh = clamp(dot(n, normalize(l + v)), 0.0, 1.0);
-	float dd = nh * nh * (a * a - 1.0) + 1.0;
-	return nl * a * a / (PI * dd * dd) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
-}
-uniform float metal_dome = 0.0;                      // 1: this car's probe shows the less blue sky by itself (sky_dome)
-// what the lobe sees of the surroundings around direction r (its width is in the soft steps): ground, horizon, sky
-vec3 metal_env(vec3 r) {
-	vec3 e = mix(metal_gnd, metal_hor, smoothstep(-0.45, 0.2, r.y));
-	return mix(e, metal_top, smoothstep(0.1, 0.9, r.y));
-}
-"""
-
-## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
-const BODY_LIT_SHADER := """
-shader_type spatial;
-render_mode cull_back, specular_disabled;
-""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + METAL_GLSL + CAR_LIGHT_GLSL + """
-const int N = 24;              // ARCH_SAMPLES
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (class_texture)
-uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
-uniform float cls_ccr[6];       // clearcoat roughness
-uniform vec4 cls_col[6];        // preview colour
-uniform float refl_k = 1.0;    // reflection strength × daylight
-uniform bool matview = false;
-uniform int wells = 0;
-uniform vec4 well_a[4];
-uniform float well_top[96];
-uniform float refl_p = 1.0;     // reflection strength for Godot's reflection path: × daylight without the probe
-uniform float coat_gain = 1.0;  // coat_gain(): × COAT_F0
-uniform float sky_boost = 0.0;  // "Sky in coat" (0 in dark scenes)
+## The sky the car's coat, glass and rims mirror, sampled in the shader (BODY_LIT_SHADER, TYRE_LIT_SHADER).
+const COAT_SKY_GLSL := """
 uniform vec3 sky_top : source_color = vec3(0.3, 0.45, 0.8);   // zenith colour of the coat's sky
 uniform vec3 sky_hor : source_color = vec3(0.7, 0.75, 0.8);   // horizon colour of the coat's sky
 uniform vec4 sky_shape = vec4(0.5, -0.01, 0.04, 3.0);         // SKY_GRADIENT, SKY_EDGE, SKY_FRESNEL_POW
@@ -870,6 +834,102 @@ vec3 env_est(vec3 r) {
 	}
 	return col;
 }
+"""
+## The less blue sky (METAL_SKY) where no probe of the car's own shows it (after METAL_SKY_GLSL and COAT_SKY_GLSL).
+const SKY_SWAP_GLSL := """
+// METAL_SKY without the probe's own less blue sky (metal_dome): for a mirror direction r into the sky the blue part of
+// what Godot's path would mirror there (F0 f1, smooth) is taken away by a smaller F0 (returned) and drawn from the sky
+// itself (add); scenery above the horizon is weaker there
+float sky_swap(vec3 r, float f1, float nv, float k, out vec3 add) {
+	vec3 sk = env_est(r);
+	float f2 = f1 * (1.0 - k * metal_sky_w(sk) * smoothstep(0.0, 0.25, r.y));
+	float sch = pow(1.0 - nv, 5.0);
+	add = (mix(f1, min(50.0 * f1, 1.0), sch) - mix(f2, min(50.0 * f2, 1.0), sch)) * metal_sky_col(sk);
+	return f2;
+}
+// the same for a rough metal (rims, chrome). What it mirrors is a wide, pale mean of the sky (with SDFGI its reflection, not
+// the sky picture), so the sky here is a mean over the whole turn, and only as much as needed is taken off the F0: the
+// channel that has too much sets it, the others are given back as light. ALBEDO and METALLIC that give the smaller F0 and
+// keep the diffuse share (A (1 - m) as it was, mix(d0, A, m) = the smaller F0). Not inside the player's probe (dome_box:
+// its centre, w = 1 while it shows the less blue sky), which these cars mirror there. p = the position in the view.
+uniform vec4 dome_box = vec4(0.0);
+uniform vec3 dome_half = vec3(40.0, 20.0, 40.0);     // half of PROBE_SIZE
+void sky_swap_metal(vec3 p, vec3 n, vec3 v, mat4 inv_view, float spec, float k, inout vec3 alb, inout float met, inout vec3 emi) {
+	const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+	if (dome_box.w > 0.0 && all(lessThan(abs((inv_view * vec4(p, 1.0)).xyz - dome_box.xyz), dome_half))) return;
+	vec3 r = reflect(-normalize((inv_view * vec4(v, 0.0)).xyz), normalize((inv_view * vec4(n, 0.0)).xyz));
+	float d0 = 0.16 * spec * spec;
+	vec3 f0 = mix(vec3(d0), alb, met);
+	float al = dot(alb, lw);
+	if (met <= 0.0 || al <= 1e-4) return;
+	vec3 sk = vec3(1e-3);
+	for (int i = 0; i < 8; i++) {
+		float az = TAU * float(i) / 8.0;
+		sk += env_est(vec3(sin(az), (i & 1) == 0 ? 0.25 : 0.8, cos(az))) / 8.0;     // 14 and 39 degrees up
+	}
+	vec3 to = mix(sk, metal_sky_col(sk), k * metal_sky_w(sk) * smoothstep(0.0, 0.25, r.y));
+	vec3 q = to / sk;
+	float keep = min(min(q.r, q.g), min(q.b, 1.0));
+	emi += f0 * (to - keep * sk);
+	float d = al * (1.0 - met);
+	float g = keep * dot(f0, lw) + d;
+	float a = 0.5 * (g + sqrt(max(g * g - 4.0 * d0 * d, 0.0)));
+	alb *= a / al;
+	met = clamp(1.0 - d / a, 0.0, 1.0);
+}
+"""
+
+## The metallic base coat's part of the body shader (METAL_*): metal_l goes from fragment() to light() (CAR_LIGHT_GLSL).
+const METAL_GLSL := """
+#define METAL_BASE
+uniform float metal_base = 0.0;                      // "Metallic base" of this car (0: nothing of this runs)
+uniform vec3 metal_mix = vec3(0.3, 0.6, 0.35);      // METAL_DIFFUSE, METAL_ROUGHNESS, METAL_FLOP
+uniform vec4 metal_flake = vec4(0.003, 0.03, 0.15, 0.6);   // METAL_FLAKE, METAL_FLAKE_RANGE, METAL_FLAKE_WHITE
+uniform vec3 metal_amb = vec3(0.4);                  // the scene's ambient (linear)
+uniform vec3 metal_top = vec3(1.0);                  // the surroundings the lobe sees, relative to the ambient (metal_env)
+uniform vec3 metal_hor = vec3(1.0);
+uniform vec3 metal_gnd = vec3(1.0);
+""" + METAL_SKY_GLSL + """
+varying vec4 metal_l;                                // the lobe's colour / ALBEDO; ALBEDO without the layer / with it (0 = off)
+// the flakes' lobe of one light: GGX (METAL_ROUGHNESS) with Smith-Schlick, x N.L, no Fresnel (metal under a coat)
+float metal_lobe(vec3 n, vec3 v, vec3 l) {
+	float nl = dot(n, l);
+	if (nl <= 0.0) return 0.0;
+	float nv = clamp(dot(n, v), 0.001, 1.0);
+	float a = metal_mix.y * metal_mix.y;
+	float k = 0.5 * a;
+	float nh = clamp(dot(n, normalize(l + v)), 0.0, 1.0);
+	float dd = nh * nh * (a * a - 1.0) + 1.0;
+	return nl * a * a / (PI * dd * dd) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+}
+uniform float metal_dome = 0.0;                      // 1: this car's probe shows the less blue sky by itself (sky_dome)
+// what the lobe sees of the surroundings around direction r (its width is in the soft steps): ground, horizon, sky
+vec3 metal_env(vec3 r) {
+	vec3 e = mix(metal_gnd, metal_hor, smoothstep(-0.45, 0.2, r.y));
+	return mix(e, metal_top, smoothstep(0.1, 0.9, r.y));
+}
+"""
+
+## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
+const BODY_LIT_SHADER := """
+shader_type spatial;
+render_mode cull_back, specular_disabled;
+""" + TUNNEL_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + METAL_GLSL + CAR_LIGHT_GLSL + """
+const int N = 24;              // ARCH_SAMPLES
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (class_texture)
+uniform vec4 cls_a[6];          // roughness, specular, metallic, clearcoat per class
+uniform float cls_ccr[6];       // clearcoat roughness
+uniform vec4 cls_col[6];        // preview colour
+uniform float refl_k = 1.0;    // reflection strength × daylight
+uniform bool matview = false;
+uniform int wells = 0;
+uniform vec4 well_a[4];
+uniform float well_top[96];
+uniform float refl_p = 1.0;     // reflection strength for Godot's reflection path: × daylight without the probe
+uniform float coat_gain = 1.0;  // coat_gain(): × COAT_F0
+uniform float sky_boost = 0.0;  // "Sky in coat" (0 in dark scenes)
+""" + COAT_SKY_GLSL + """
 // COAT_KNEE: the factor that takes the reflected environment's luminance y through the soft knee (y up to the
 // knee k unchanged, above it k + (y - k) / (1 + (y - k) / k), at most 2 k), faded in by the weight w
 float knee_scale(float y, float k, float w) {
@@ -888,16 +948,7 @@ vec3 sky_shaped(vec3 r) {
 }
 // the shaped sky at metal_sky.w of its saturation, by k (METAL_SKY)
 vec3 less_blue(vec3 c, float k) { return mix(c, mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, metal_sky.w), k); }
-// METAL_SKY without the probe's own less blue sky (metal_dome): for a mirror direction r into the sky the blue part of
-// what Godot's path would mirror there (F0 f1, smooth) is taken away by a smaller F0 (returned) and drawn from the sky
-// itself (add); scenery above the horizon is weaker there
-float sky_swap(vec3 r, float f1, float nv, float k, out vec3 add) {
-	vec3 sk = env_est(r);
-	float f2 = f1 * (1.0 - k * metal_sky_w(sk) * smoothstep(0.0, 0.25, r.y));
-	float sch = pow(1.0 - nv, 5.0);
-	add = (mix(f1, min(50.0 * f1, 1.0), sch) - mix(f2, min(50.0 * f2, 1.0), sch)) * metal_sky_col(sk);
-	return f2;
-}
+""" + SKY_SWAP_GLSL + """
 uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_HALO
 uniform vec3 sun_glint_lim = vec3(0.25, 11.0, 30.0);        // COAT_SUN_FRESNEL_MAX, COAT_SUN_GLINT_KNEE
 uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
@@ -1123,6 +1174,8 @@ void fragment() {
 			vec3 f0 = mix(vec3(0.16 * a.y * a.y), c.rgb, a.z);
 			EMISSION += light_refl(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, f0, a.x, a.w, ccr);
 		}
+		if (a.z > 0.0 && metal_base * boost_w > 0.0 && metal_dome < 1.0)
+			sky_swap_metal(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, SPECULAR, metal_base * boost_w * (1.0 - metal_dome), ALBEDO, METALLIC, EMISSION);
 	}
 }
 """
@@ -1136,7 +1189,9 @@ void fragment() {
 const TYRE_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back, specular_disabled;
-""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + """
+""" + TUNNEL_GLSL + LIGHT_GLSL + SUN_SPEC_GLSL + CAR_LIGHT_GLSL + METAL_SKY_GLSL + COAT_SKY_GLSL + SKY_SWAP_GLSL + """
+uniform float metal_base = 0.0;                 // "Metallic base" (METAL_SKY: the rims' sky)
+uniform float metal_dome = 0.0;                 // 1: this car's probe shows the less blue sky by itself
 uniform sampler2D tyre_still : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D tyre_blur : source_color, filter_linear_mipmap_anisotropic;
 uniform float blur = 0.0;
@@ -1220,6 +1275,8 @@ void fragment() {
 			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, mix(0.5 * rim0, wheel_look.w * rim, boost_w));
 			EMISSION += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
 		}
+		if (rim > 0.0 && metal_base * boost_w > 0.0 && metal_dome < 1.0)
+			sky_swap_metal(VERTEX, NORMAL, VIEW, INV_VIEW_MATRIX, SPECULAR, metal_base * boost_w * (1.0 - metal_dome), ALBEDO, METALLIC, EMISSION);
 	}
 }
 """
@@ -1262,6 +1319,10 @@ var lr_n := 0                           # reflected track lights (set_lights); 0
 var head_car_set := -1.0                # CarLights.car_head as set on the materials (CarLights.step re-sets it on a change)
 var lr_ps := PackedVector4Array()       # their position (world) and radius, LIGHT_MAX entries
 var lr_cl := PackedVector4Array()       # their radiance and length
+var sun_share := 1.0                    # how much sun the car's surroundings get (CarShade.step)
+var shade_at := Vector3.INF             # where that was (CarShade), INF = no value yet
+var shade_set := 1.0                    # shade_gain() as on the materials
+var dome_set := Vector4.ZERO            # dome_at as on this car's materials (opponents)
 var probe: ReflectionProbe              # "Reflect scenery", null while off
 var own_probe := true                   # false: drop_probe (opponents)
 var probe_plain: ReflectionProbe        # for the cars without "Metallic base" while this one has it, else null
@@ -1856,7 +1917,7 @@ func apply_sky() -> void:
 	var me := metal_env()
 	for l: Array in look:
 		var m := l[0] as ShaderMaterial
-		m.set_shader_parameter("metal_amb", me[0]); m.set_shader_parameter("metal_top", me[1])
+		m.set_shader_parameter("metal_top", me[1])
 		m.set_shader_parameter("metal_hor", me[2]); m.set_shader_parameter("metal_gnd", me[3])
 		m.set_shader_parameter("sky_top", sky_top); m.set_shader_parameter("sky_hor", sky_horizon)
 		m.set_shader_parameter("sky_shape", Vector4(SKY_GRADIENT, SKY_EDGE.x, SKY_EDGE.y, SKY_FRESNEL_POW))
@@ -1955,20 +2016,46 @@ static func metal_env() -> Array[Vector3]:
 func _set_coat_gain() -> void:
 	var g := coat_gain()
 	var dark := bool(sky.get("dark", false))
-	var sb := 0.0 if dark else sky_boost * sky_level()
 	var kn := Vector2(coat_knee_level(), 0.0 if dark else daylight)    # COAT_KNEE: daylight only (the estimate is the sky)
+	_set_shade_params()
 	var bw := boost_weight()
-	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
 	for l: Array in look:
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_gain", g)
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_knee", kn)
-		(l[0] as ShaderMaterial).set_shader_parameter("sky_boost", sb)
 		(l[0] as ShaderMaterial).set_shader_parameter("boost_w", bw)
-		(l[0] as ShaderMaterial).set_shader_parameter("fill_amb", amb * car_fill * bw)
 		(l[0] as ShaderMaterial).set_shader_parameter("fill_shape", Vector3(FILL_SHAPE.x, FILL_SHAPE.y, FILL_SUN))
-		(l[0] as ShaderMaterial).set_shader_parameter("graze", Vector3(horizon_gain * bw, HORIZON_POW, sky_level()))
 		(l[0] as ShaderMaterial).set_shader_parameter("graze_up", HORIZON_UP)
 		(l[0] as ShaderMaterial).set_shader_parameter("ground_col", ground_colour())
+
+## Whether this car's light follows sun and shade ("Light in the shade").
+func shade_on() -> bool:
+	return car_shade < 1.0 and metal_k() > 0.0 and not bool(sky.get("dark", false))
+
+## The factor on the car fill light and on the surroundings of the metallic base (CAR_SHADE); both have boost_w already.
+func shade_gain() -> float:
+	if not shade_on(): return 1.0
+	var f := lerpf(car_shade, 1.0, sun_share)
+	var bw := boost_weight()
+	return lerpf(1.0, minf(1.0, f / bw) if bw > 0.0 else 1.0, metal_k())
+
+## The shade value of this frame on the materials (CarShade.update), only when it changed.
+func set_shade() -> void:
+	var g := shade_gain()
+	if g == shade_set or (absf(g - shade_set) < 0.001 and g > 0.0 and g < 1.0): return
+	_set_shade_params()
+
+func _set_shade_params() -> void:
+	shade_set = shade_gain()
+	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
+	var bw := boost_weight()
+	var ks := lerpf(1.0, shade_set, CAR_SHADE_SKY)
+	var sb := 0.0 if bool(sky.get("dark", false)) else sky_boost * sky_level() * ks
+	for l: Array in look:
+		var m := l[0] as ShaderMaterial
+		m.set_shader_parameter("fill_amb", amb * car_fill * bw * shade_set)
+		m.set_shader_parameter("metal_amb", amb * shade_set)
+		m.set_shader_parameter("sky_boost", sb)
+		m.set_shader_parameter("graze", Vector3(horizon_gain * bw * ks, HORIZON_POW, sky_level()))
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
 ## the tunnel look (TUNNEL_LOOK) in. The ends 0 and 1 are always set exactly (outside: tunnel = 0, shaders as before).
@@ -2170,6 +2257,10 @@ func _plain_car_near() -> bool:
 ## queued when its transform or settings changed (dirty) or while it is in UPDATE_ALWAYS; ALWAYS renders all six
 ## faces at once, ONCE one step per frame).
 func _update_probe(dt: float) -> void:
+	if own_probe: dome_at = Vector4.ZERO if probe == null or sky_dome == null else Vector4(probe.global_position.x, probe.global_position.y, probe.global_position.z, 1.0)
+	elif metal_k() > 0.0 and dome_set != dome_at:
+		dome_set = dome_at
+		for l: Array in look: (l[0] as ShaderMaterial).set_shader_parameter("dome_box", dome_at)
 	if probe == null: return
 	probe_wait -= dt
 	if probe_wait <= 0.0:
