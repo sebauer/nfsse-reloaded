@@ -48,6 +48,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
+uniform vec3 gi_rest = vec3(0.0);   // SDFGI only (sdfgi.gd _apply_rest): the weak light the terrain gives off in its voxels, never drawn
 %s
 varying vec3 world_n;
 void vertex() {
@@ -72,6 +73,7 @@ void fragment() {
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
 	%s
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION += gi_rest;   // SDFGI's voxel pass
 	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
