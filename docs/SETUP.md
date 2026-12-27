@@ -162,7 +162,7 @@ save the loading overlay at step n of the startup load, 1 = the first, then quit
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky
 in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 3, 1 = physical; capped at 0.175 in tunnels and dark scenes),
 `--skyboost=<k>` (extra painted sky above the horizon line in the clear coat, 0 ... 3, default 0 = off; off in tunnels and
-dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0 = off, × 2.5 with the Reimagined HDRI sky;
+dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.5, 0 = off, × 2.5 with the Reimagined HDRI sky;
 daylight only, not on the sun glint or lamps),
 `--sunglint=<k>` (the sun's highlights on the car: coat glint, glass, chrome; × after their soft limit, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
 0 ... 1, default 0.3, 0 = off), `--metalbase=<k>` (metallic base coat and less blue sky in the reflections, 0 ... 1, default 1, 0 = off),

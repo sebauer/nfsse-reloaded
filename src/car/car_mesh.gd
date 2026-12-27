@@ -324,7 +324,7 @@ const MAT_PARAMS := {
 ## above 1 art-directed (2026-12-16, after the model of Forza / GT: their paint reflects far more than a real coat
 ## would on a low-poly body seen from the chase camera): at 2 the face-on panels (bonnet, roof, boot) mirror twice
 ## as much, grazing stays a mirror. "Probe at maximum" (2026-12-27, the owner's decision): the default is 3 (F0 0.12),
-## with the painted sky terms (SKY_BOOST, HORIZON_GAIN) and the limit (COAT_KNEE) at 0: the painted sky knows no trees or
+## with the painted sky terms (SKY_BOOST, HORIZON_GAIN) at 0 and the limit (COAT_KNEE) at 0.5: the painted sky knows no trees or
 ## hills and made the car look like chrome; the probe shows the real scenery. Before: 1.15 = F0 0.046 (the owner's "+15 %"
 ## of the way from physical to d7b2906's 2, which was far too strong together with the painted sky). Until
 ## 2026-12-16 the coat was damped to f0 0.007, f90 0.35 (gain 0.175 here) because a sunlit white surface and the LDR
@@ -378,15 +378,15 @@ const SKY_SATURATION := 0.4
 ## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
 ## zenith 0.2 linear against 0.06 ... 0.09, so the same knob gives the same perceived coat on both). Per sky source,
 ## not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones; a per-track
-## normalisation to the sky's own brightness would undo exactly that. Default 0 = off since 2026-12-27 ("probe at maximum",
-## COAT_SKY_GAIN: the estimate comes from the painted sky, which knows no trees or hills); it also limited the sky in glass
-## and lenses (MAT_LOOK), so that is unlimited too. Before: 0.12 (the owner's classic tuning: at the
+## normalisation to the sky's own brightness would undo exactly that. Default 0.5 since 2026-12-27 (the owner's decision with
+## "probe at maximum", COAT_SKY_GAIN): it holds down very bright skies and clouds (CY1), a blue sky stays below it. It limits the
+## sky in glass and lenses (MAT_LOOK) too. Before: 0.12 (the owner's classic tuning: at the
 ## default coat the boot / roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36
 ## (37.5), CL1 seg 300 15 (16)); Reimagined 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
 ## HDRI 0.12 clamped the clouds out of bonnet and roof; 0.3 brings them back, 0.5 is about the same as off on CL1).
 ## 2026-12-18 (9aaece7 ... this fix) the default was 0.3 for both looks: the classic look's roof and boot mirrored
 ## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
-const COAT_KNEE := 0.0
+const COAT_KNEE := 0.5
 const COAT_KNEE_HDRI := 2.5
 ## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
 ## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in

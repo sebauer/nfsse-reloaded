@@ -2193,7 +2193,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the environment BRDF's Fresnel part with f90 = clamp(50 f0); the shader sets f0 = 0.04 × "Coat reflection" ×
   coat × reflection strength (SPECULAR = √(f0 / 0.16)): at 1 exactly Schlick 0.04 ... 1; the default 3 (F0 0.12)
   is art-directed, and so are "Sky in coat" (the horizon picture added above the horizon line), "Horizon in coat" and
-  "Coat limit" (a soft knee on bright sky and scenery), all three 0 by default ("Probe at maximum" below, docs/LIGHTING.md 1.4).
+  "Coat limit" (a soft knee on bright sky and scenery, 0.5 by default); the first two are 0 by default ("Probe at maximum" below, docs/LIGHTING.md 1.4).
   The base colour × (1 − that reflectance). Until 2026-12-16 the coat was damped (f0 0.007, f90 0.35, `COAT_SKY_GAIN` 0.35 / 50) because a
   sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
@@ -2215,13 +2215,13 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Probe at maximum (2026-12-27, the owner's decision): the paint mirrors the "Reflect scenery" probe at `COAT_SKY_GAIN` 3 and
-  nothing painted: `SKY_BOOST`, `HORIZON_GAIN` and `COAT_KNEE` are 0 (before: 1.15, 0.225, 0.9, 0.12). "Sky in coat" and
+  nothing painted: `SKY_BOOST` and `HORIZON_GAIN` are 0, `COAT_KNEE` is 0.5 (before: 1.15, 0.225, 0.9, 0.12). "Sky in coat" and
   "Horizon in coat" draw the horizon picture, which knows no trees or hills. On AL2 seg 387 they were about four times
   as strong on the bonnet as all real scenery in the reflection, and the car looked like chrome. The sliders, options and
   the code stay; `--coatsky=1.15 --skyboost=0.225 --horizon=0.9 --coatknee=0.12` gives the old values.
   - The gain above 1 still goes in tunnels and dark scenes (`coat_gain()`), so there the coat is as before.
-  - The coat limit 0 also lifts the limit on the painted sky in glass and lenses (`MAT_LOOK`, unchanged), which shows
-    under bright skies (CY1).
+  - The coat limit 0.5 (the owner's decision, 2026-12-27) holds down very bright skies and clouds (CY1), in the paint and in the
+    painted sky of glass and lenses (`MAT_LOOK`, unchanged).
   - Cars without a probe of their own (opponents) mirror the player's within its box (`PROBE_SIZE`), outside it the sky alone.
     Where the sky is blue, `sky_swap` ("Metallic base coat" below) draws most of what their paint mirrors above the horizon from the
     sky picture, in the box too. Both at the same gain and through trees and hills.
@@ -2252,7 +2252,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   in bonnet and roof. That 0.3 was first set for both looks (9aaece7), and the classic look's roof and boot then
   mirrored the horizon picture's clouds at near full strength (AL1 seg 20, chase cam). Since the coat fix the knob
   is normalised per sky source: "Coat limit" is in units of the horizon picture (default `COAT_KNEE` 0.12, the
-  owner's classic tuning; 0 since "Probe at maximum"), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.3,
+  owner's classic tuning; 0.5 since "Probe at maximum"), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.3,
   `CarMesh.coat_knee_level()`): the HDRI as drawn is about 2 ... 2.5 × as bright as the pictures. Per sky source,
   not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones, and a
   per-track normalisation to each sky's own brightness would undo that.
