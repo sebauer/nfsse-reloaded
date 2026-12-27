@@ -2420,6 +2420,34 @@ leaving shadow has faded out, so never more than the set number render. Omni (cu
 128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.
 
+### Own car models (GLB, experimental)
+
+`--carglb=<absolute directory>` draws every car whose `<directory>/<CAR>.glb` exists (`CZR1.glb`, `DVIPER.glb`, ...; the
+player and the opponents) with that model; the other cars, and every car without the option, are unchanged. Code:
+`src/car/car_glb.gd`, called at the end of `CarMesh.create`. A file that cannot be used (not readable, a wheel node
+missing) is reported once and the game's model stays.
+
+- Frame: glTF +y up, +z = the nose, +x = the car's left, metres, transforms applied (scale 1), tyres on y = 0, centre
+  line x = 0. Four nodes `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, origin = the wheel's centre, hold everything
+  that spins; every other mesh is body, with its own wheel arches. Along the car the model is moved so that the
+  midpoint of its axles lies on the game model's.
+- The game's model is still built, only its meshes (body, well liners, 3D tyres) are hidden. Suspension, travel limits,
+  steering and rolling move the GLB's parts through the same nodes; physics and collision box do not know about it; the
+  headlight beams' and glare's place comes from `data/lights/cars.json`. From the GLB come the wheels' centre, radius
+  and width (rolling speed, skid marks, smoke) and the body's bounds.
+- Materials: `cls_<class>__<name>`, class = `paint`, `glass`, `trim`, `chrome`, `rubber` or `light`, get
+  `BODY_LIT_SHADER` with that class as a constant, so "Car materials", the light reflections and the panel settings
+  apply. Taken from the GLB: base colour × its texture (tiled), the normal map (needs tangents), double-sided, alpha
+  cut-out. Blended materials are drawn opaque; roughness, metallic and emission are ignored. In the wheel nodes `rubber`
+  and `chrome` get the values of the original's 3D tyres (near-black rubber, neutral metal rims). "Car materials" off
+  does not change these models. Materials without the prefix are drawn as imported.
+- Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
+  brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
+  (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
+  texture (`LAMP_CONTRAST`), so the lens stays readable. Its bright texels set the full glow, so a lamp should not share
+  its texture with brighter parts.
+- Missing: levels of detail, a blurred picture for fast wheels (spokes can seem to turn backwards).
+
 ### Car lights
 
 Reloaded only (the game has no car lights; 2026-12-06, to be checked by the author in the game): `car_lights.gd`.
