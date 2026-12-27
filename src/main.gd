@@ -74,6 +74,9 @@ var beam_on := true                   # panel "Lighthouse beam" / --nobeam
 var beam_angle_fixed := NAN           # --beamangle=<deg>: the beam stands at that heading (screenshots, checks)
 var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
 var prop_rest := {}          # such a node -> its standing global transform
+var prop_turned := {}        # glb material names of the track's one-plane props whose sun shadow is turned to the sun
+var prop_depth := {}         # the other ones: glb material name -> depth of its shadow body in m (PropShadowBody)
+var prop_bodies: PropShadowBody
 var prop_drawn := PackedByteArray()   # road.knocked as last drawn
 var prop_anim: Array[Dictionary] = []  # animated prop descriptions of the track (_collect_prop_anim)
 var animated_props := true    # game panel "Animated props" (--staticprops: off = the glb's first frame, as before)
@@ -837,7 +840,6 @@ func _build_world() -> void:
 	listener = AudioListener3D.new(); listener.name = "listener"
 	listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_IDLE_STEP
 	add_child(listener); listener.make_current()
-	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
@@ -1089,6 +1091,8 @@ func set_beam(on: bool) -> void:
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
 func _collect_props(model: Node3D) -> void:
 	prop_meshes.clear(); prop_rest.clear()
+	prop_turned = SceneLight.turned_prop_shadows(road.track_name)
+	prop_depth = SceneLight.prop_shadow_depths(road.track_name); prop_bodies = PropShadowBody.new()
 	prop_drawn = PackedByteArray(); prop_drawn.resize(road.knocked.size())
 	var re := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
 	var stack: Array[Node] = [model]
@@ -1116,13 +1120,21 @@ func _head_shadow_layer(nd: Node) -> void:
 
 ## A bitmap prop is one flat plane, so its shadow is as wide as the plane seen from the sun: one standing edge-on
 ## to the (fixed) sun casts a line, and which signs and trees have a shadow depended on the road's direction
-## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy turned about the plane's vertical centre
-## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
-## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
+## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy (shadows only; a child, hidden while the prop
+## lies knocked over); the plane itself casts none and its material receives none, else a crossing copy would shade
+## half of it. For plants and bodies with depth (_sun_shadow_turns) the copy is turned about the plane's vertical
+## centre line to face the sun; flat and built things (signs, gantries, railings, lamps, banners) keep it in the
+## plane itself, else their shadow leaves the posts or the bridge they belong to, with a mesh of its own: the plane plus
+## a body of the picture's outline (prop_depth, PropShadowBody), so it is not a hairline edge-on. Reloaded only.
 func _add_sun_facing_shadow(mi: MeshInstance3D, v: PackedVector3Array) -> void:
-	var x: Variant = scene_light.sun_shadow_xform(mi, mi.global_transform, v)
+	var x: Variant = mi.global_transform
+	if _sun_shadow_turns(mi): x = scene_light.sun_shadow_xform(mi, mi.global_transform, v)
 	if x == null: return
-	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
+	var mesh := mi.mesh; var m := mesh.surface_get_material(0)
+	var depth: float = prop_depth.get(m.resource_name, 0.0) if m != null else 0.0
+	var solid := prop_bodies.build(mi, depth) if depth > 0.0 else []
+	if not solid.is_empty(): mesh = solid[0]; x = solid[1]
+	var copy := MeshInstance3D.new(); copy.mesh = mesh; copy.name = "sun_shadow"
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	mi.add_child(copy); copy.global_transform = x
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1130,13 +1142,19 @@ func _add_sun_facing_shadow(mi: MeshInstance3D, v: PackedVector3Array) -> void:
 		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 		if bm: bm.disable_receive_shadows = true
 
+## Whether the sun shadow of one-plane prop `mi` is turned to face the sun (data/lights/prop_shadows.json "turn").
+func _sun_shadow_turns(mi: MeshInstance3D) -> bool:
+	var m := mi.mesh.surface_get_material(0)
+	return m != null and prop_turned.has(m.resource_name)
+
 ## The sun moved at run time ("Sun elevation" / "Sun heading"; SceneLight.sun_moved): turns every sun-facing shadow
 ## copy to it again, from its prop's rest pose (prop_rest), as _add_sun_facing_shadow would have at load with that sun.
+## The copies of flat and built props stay in their plane.
 func _turn_sun_shadows() -> void:
 	for arr: Array in prop_meshes.values():
 		for nd: Node in arr:
 			var copy := nd.get_node_or_null("sun_shadow") as MeshInstance3D
-			if copy == null or not prop_rest.has(nd): continue
+			if copy == null or not prop_rest.has(nd) or not _sun_shadow_turns(nd as MeshInstance3D): continue
 			var g: Transform3D = prop_rest[nd]
 			var x: Variant = scene_light.sun_shadow_xform(nd as MeshInstance3D, g)
 			if x != null: copy.transform = g.affine_inverse() * (x as Transform3D)
@@ -2717,7 +2735,6 @@ func _process(dt: float) -> void:
 	reimagined_grass.update(cam_seg)                          # Reimagined: grass around the camera (off: nothing)
 	reimagined_scatter.update(cam_seg)
 	reimagined_horizon.update(env)                            # ... its haze follows the scene's
-	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
