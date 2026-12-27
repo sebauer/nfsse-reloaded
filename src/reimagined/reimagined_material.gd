@@ -121,6 +121,7 @@ struct Lay { vec3 c; vec3 n; float r; float ao; };
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+	if (PROJECTION_MATRIX[3][3] > 0.5) NORMAL = -NORMAL;   // orthogonal = SDFGI's voxel pass (sdfgi.gd): it takes the lit side of a voxel from here, and the glb's normals point inwards
 	world_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 

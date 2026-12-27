@@ -669,7 +669,7 @@ func apply_vol_settings(ls: Dictionary) -> void:
 	if sun != null: sun.light_volumetric_fog_energy = float(vf.sun_energy) * sunshaft_k
 	if sunshaft_label != null:
 		sunshaft_label.text = "Sun shafts × %.2f (sun in the mist %.2f)" % [sunshaft_k, float(vf.sun_energy) * sunshaft_k]
-	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false
+	mirror_open_env = env.duplicate(); mirror_open_env.volumetric_fog_enabled = false; mirror_open_env.sdfgi_enabled = false
 	if mirror_env != null: mirror_env.volumetric_fog_enabled = false
 
 ## Weight 0 ... 1 of a fog zone {"from", "to", "fade", "fade_in", "fade_out"} at fractional segment s: 1 inside
