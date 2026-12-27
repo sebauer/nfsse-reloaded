@@ -2198,15 +2198,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
   scenes (TR3, TR4, TR7, every T variant), so the lamps in the paint do not get brighter (docs/LIGHTING.md 1.4).
-  Plus a sun glint (emission): the sun's image in the same coat around the sun's mirror direction, a gaussian core
+  Plus a sun glint: the sun's image in the same coat around the sun's mirror direction, a gaussian core
   of `COAT_SUN_SIZE` (0.022 rad) plus a faint wide halo (see "Sun glint, two lobes" below; wider and dimmer with
   "Paint roughness"), radiance `COAT_SUN_RADIANCE` (160) × the coat's Schlick Fresnel at v·h capped at 0.25 × the
   sun's brightness capped at 1.5, through a soft knee (`COAT_SUN_GLINT_KNEE`, 11 towards 30), in the sun's colour,
   × "Sun glint" (docs/LIGHTING.md 1.4; part D had one lobe of 100 at 0.06 rad without caps: a blown blot at a low
-  sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are capped, knee'd emission
+  sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are capped and knee'd terms
   (`COAT_SUN_KNEE`, 1.5 towards 4) instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded
-  out on faces turned from the sun; not shadowed (emission has no shadow map), so
-  under a tree or bridge it stays. Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
+  out on faces turned from the sun, and all of them gone in the sun's shadow (see "Sun highlights in the shade"
+  below). Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
   in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
   about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
   a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
@@ -2291,6 +2291,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   a core of `COAT_SUN_SIZE` 0.022 rad at `COAT_SUN_RADIANCE` 160 (hotter, about a fifth of the old energy, so the
   bloom stays small) plus a faint wide halo `COAT_SUN_HALO` (0.15 rad, 1.5 % of the core's peak) for the gentle
   falloff; both wider and dimmer with "Paint roughness".
+- Sun highlights in the shade (2026-12-27, all cars): the glint's core and halo, the flakes' sheen and sparkle, and the
+  highlights of glass, chrome, trim, lenses, rims and rubber follow the sun shadow as drawn, per pixel and with its soft
+  edge. Until then they were emission, which knows no shadow: the glint stayed on the bonnet under trees and behind
+  hills. `fragment()` still works them out as finished radiance (caps, knees, daylight fade) and hands the sum on in
+  `sun_hl`; `light()` (`CAR_LIGHT_GLSL`) adds it to `SPECULAR_LIGHT` × `ATTENUATION`, for the sun its shadow alone.
+  Godot adds `SPECULAR_LIGHT` to the pixel as it adds `EMISSION` (not × albedo, metallic or the light's energy), so in
+  the sun the picture is unchanged; without shadows and beyond the shadow distance the factor is 1. No texture read
+  or pass more. Passing trees switch the glint within one to three frames; the bloom is never stronger than in open sun.
+  The water's glitter (`track_water.gd`) is still emission.
 - Wheels, glass, lamp lenses, flakes (2026-12-18, the paint review): the wheel picture is desaturated (`RIM_DESAT`
   0.9: the beige tinted the metal's reflection), so its tinted texels count as rim metal too, with `RIM_ROUGHNESS` 0.2
   and `RIM_METALLIC` 0.4 (a sun highlight; at 0.6 the ground's warm tint in the metal's reflection read as beige
