@@ -37,7 +37,8 @@ Check after a build: `godot --headless --path . -s res://verify/rebuilt_world.gd
 ## How it is made
 
 `tools/rebuilt/`: `course.py` (the road JSON, extended straight on beyond both ends), `landform.py` (one height function of
-the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py`,
+the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py` (names and
+signs as meshes from three free fonts),
 `flora.py` (palms, hedges, flowers), `trees.py` (oaks, chaparral, redwoods, cypresses ... and their far pictures), `kit.py` (building
 kit, hotels), `california.py` (shops, motel, diner, flats, bungalows, beach houses), `roadside.py` (US signs, signals, poles, billboards,
 hydrants), `fittings.py` (benches, beds, lifeguard towers, umbrellas ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
@@ -61,13 +62,13 @@ joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the 
 | shader | for |
 |---|---|
 | `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, path, lawn, mulch, roof, shingle, siding, brick, wood, fabric, metal, paint, rock, bark, palm_bark, leafy |
-| `flora` | leaf cards from three atlases (`rb_flora`, `rb_twigs`, `rb_far`); colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
+| `flora` | leaf cards from two atlases (`rb_flora`, `rb_twigs`); colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
 | `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors |
 | `pane` | clear glass of railings and shelters |
 | `corridor` | the road from wall to wall: asphalt with wear, repairs, sealed cracks, drains, lids, worn lines, gutter, flush kerb, paving, zebra crossings, the mouths of side streets |
 | `terrain` | grass, scrub from afar, sand (dry, trodden, wet), rock |
 | `water`, `sky` | waves, foam lines, depth colours; a photographed sky turned and stretched so that its sun stands where the light comes from |
-| `shaft` | shafts of light between the redwoods |
+| `far` | the far pictures of the trees |
 | `solid` | plain vertex colours: glass of the landmarks, turbines, sails |
 
 The textures in `assets/rebuilt/` are made once and committed; to make them again, put the downloads named in ASSETS.md into a folder
@@ -75,11 +76,23 @@ each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/r
 `python -I tools/rebuilt/pack_trees.py <gravel_rally_tree_pack.glb>`, then `python tools/rebuilt/bake_far.py` (also after a change to the
 shape of a tree: it draws the far pictures).
 
-### Plants and distance
+### Things and distance
 
-Every tree has a picture of itself on two crossed cards (4 triangles) from 60-150 m on (`LOD`), and throws its shadow with that picture
-(`CARD_SHADOW`): a thousand leaf cards per tree in four shadow maps were the largest single cost in the redwood grove. Small things end at
-their `REACH`; both work per cell, not per piece. Small things and shrubs are left out of the car's reflection (`NOT_MIRRORED`).
+Trees, shrubs and houses change into a simpler version of themselves (`LOD`), small things end (`REACH`). Nothing jumps: every single
+plant or house dissolves pixel by pixel by its own distance, the simpler version showing in exactly the pixels the finer one leaves
+out (`shaders/fade.gdshaderinc`, the principle of Reimagined's props). `rebuilt_world.gd` compiles the shaders of the library's shapes with
+`FADED` and gives every shape materials of its own with its distances. The nodes' visibility ranges only save work: `_range()` makes
+them wide enough never to cut into a dissolve. (Before, the two versions were switched by those ranges alone. Godot measures them from
+the middle of a node's box; the boxes of the two versions differ, so there were spots where neither was drawn: a group of
+trees or shrubs was gone for a frame, and the bright ground or sky behind it flashed up.)
+
+The simple version of a tree is one upright card that turns towards the eye (`far.gdshader`) and shows the picture of the tree from that
+side, one of eight (`bake_far.py`). In the sun's shadow map the same card faces the sun and throws the tree's shadow at all
+distances (`CARD_SHADOW`), so the shadow does not change with the version. Small things and shrubs are left out of the car's
+reflection (`NOT_MIRRORED`).
+
+`verify/film.gd` films a drive that is the same every time, `verify/flashes.py` finds what appears, vanishes or flashes in it; with
+`--truth` it compares with the same drive filmed with `--filmfull` (everything in its full version). Both headers have the command lines.
 
 ## Replacing a zone
 
@@ -102,7 +115,7 @@ Nodes are about 6 m apart. `a` = metres beyond the corridor's edge, `lat` = metr
 | `profile_l`, `profile_r` | level shoulder beside the corridor and the steepest cut / fill beyond it |
 | `hills`, `mountains`, `islands`, `bridges` | extra landforms; bridges also cut the ravine |
 | `palette`, `ground`, `shoulder` | sRGB colours; ground and rock colours by zone; what lies between asphalt and wall |
-| `edges`, `rows`, `poles`, `bent`, `shafts` | rails and fences; palms, lamps, gum trees in rows; utility poles with wires; Monterey cypresses leaning inland; light between the redwoods |
+| `edges`, `rows`, `poles`, `bent` | rails and fences; palms, lamps, gum trees in rows; utility poles with wires; Monterey cypresses leaning inland |
 | `flat` | level pieces of land beside the road |
 | `front`, `streets`, `street_names`, `crossings`, `town`, `villas`, `beach_houses`, `landmarks`, `stacks` | buildings and landmarks; `front` = one list per block between two side streets, `type` = `shops`, `motel`, `diner`, `dingbat`, `apartments`, `spanish` (california.py) or `curve`, `slab`, `steps`, `deco`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
 | `billboards`, `guides` | hoardings and green guide signs (invented names only) |
@@ -122,7 +135,7 @@ so is the route mark (a number over a wave). The course is a horseshoe around a 
 | 960-1140 | dunes | Pismo Beach | Pale dunes with slat fences, beach grass and mats of ice plant; the lagoon; the hill with the wind turbines |
 | 1140-1620 | cliffs | Big Sur | Grey-brown rock straight beside the road, steep slopes of sage and chaparral down to rocks and surf, cypresses bent inland by the wind, sea stacks; rock arch (1276), rock shed (1484-1514) |
 | 1620-1740 | climb | Bixby Creek Bridge | A pale open-spandrel arch of concrete with tall slender columns over a ravine (1649-1667), a rail with openings; pines and the first redwoods; checkpoint gate (1741) |
-| 1740-1920 | hilltop | Avenue of the Giants | Coast redwoods close to the road: huge fluted red-brown trunks, bare for the first fifteen metres, ferns below, shafts of light; three clearings with a view of the bay, observatory on the last hill |
+| 1740-1920 | hilltop | Avenue of the Giants | Coast redwoods close to the road: huge fluted red-brown trunks, bare for the first fifteen metres, ferns below; three clearings with a view of the bay, observatory on the last hill |
 
 The game ends a race at node 1739 (FINISH_BEFORE_END), so the gate at 1741 is the checkpoint and the finish; the
 hilltop is the run-out.
@@ -130,9 +143,8 @@ hilltop is the run-out.
 ## Known gaps
 
 - No people, no parked cars.
-- The far pictures of trees and the plainer houses appear at once (trees 60-150 m, houses 170-260 m).
-- The houses of the grid behind the front row are twelve types in different colours; the rock's texture repeats on long walls.
-- The town's names and signs use our own block letters, one style for everything.
+- At the sides of a 32:9 picture things are drawn much larger than in its middle; the far pictures of the redwoods look soft there.
+- The houses of the grid behind the front row are twelve types in different colours.
 - Off the road, particles and skid marks still follow the original terrain, not the new one (inside the walls both are the
   road's planes).
 - The street lamps do not burn (CL1 is a day scene); there is no evening variant.

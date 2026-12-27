@@ -148,8 +148,8 @@ class Scenery:
                 for q, yy, sk in zip(p, y, s[keep]):
                     self.m(self.chunk(sk)).use("rb_wood").box(q[0], yy - 0.25, q[2], 0.07, 1.0 + rng.uniform(0.1, 0.45), 0.05, c("timber_grey", rng.uniform(0.6, 0.9)), yaw=rng.uniform(0, 3)); self.m(self.chunk(sk)).use("rb_solid")
             elif k == "logs":
-                self.posts(n0, n1, 0.5, side, 0.55, (0.20, 0.60, 0.20), (0.25, 0.175, 0.115, 0), "rb_wood")
-                self.run(n0, n1, side, 0.55, [(-0.10, 0.44), (0.0, 0.40), (0.10, 0.44), (0.12, 0.54), (0.0, 0.63), (-0.12, 0.54)], (0.30, 0.215, 0.145, 0), closed=True, mat="rb_wood")
+                self.posts(n0, n1, 0.5, side, 0.55, (0.20, 0.60, 0.20), (0.15, 0.105, 0.07, 0), "rb_wood")
+                self.run(n0, n1, side, 0.55, [(-0.10, 0.44), (0.0, 0.40), (0.10, 0.44), (0.12, 0.54), (0.0, 0.63), (-0.12, 0.54)], (0.18, 0.125, 0.083, 0), closed=True, mat="rb_wood")
             elif k == "posts":
                 for s in np.arange(n0, n1, 4.0):
                     p, _ = self.at(s, side, 0.35); self.put("post", *p, self.yaw_road(s) + PI, node=s)

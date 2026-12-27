@@ -152,6 +152,9 @@ missing.)
 |---|---|---|---|
 | `assets/fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`assets/fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
 | `assets/fonts/CopperplateHud.ttf` (digits, R, N, / without serifs, bolder) | derived from the font above by `assets/fonts/make_hud_font.py` | SIL Open Font License 1.1, like its source | `hud.gd` |
+| `assets/rebuilt/fonts/BarlowSemiCondensed-Bold.ttf` (unmodified): road signs of the Rebuilt look | Barlow, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | SIL Open Font License 1.1 (`barlow-OFL.txt` beside it) | `tools/rebuilt/lettering.py` (letters become meshes; the game does not load the file) |
+| `assets/rebuilt/fonts/Bungee-Regular.ttf` (unmodified): shop fronts, boards, gates | Bungee, Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) | SIL Open Font License 1.1 (`bungee-OFL.txt`) | the same |
+| `assets/rebuilt/fonts/Pacifico-Regular.ttf` (unmodified): names in handwriting | Pacifico, Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico) | SIL Open Font License 1.1 (`pacifico-OFL.txt`) | the same |
 
 ### Tracked in the repository (third-party CC0 assets, not game data)
 
@@ -253,7 +256,7 @@ that use the pack's twigs. The original file is not in the repository.
 |---|---|---|
 | `trees/trees.npz`, `trees/trees_diff.webp` | leaf cards, limbs, twig pictures | 1.5 MB |
 | `bark/` (diff, nor; `arm` derived from them) | its cedar bark (Poly Haven, CC0) | 0.3 MB |
-| `far/far_diff.webp`, `far.json` | far pictures of the finished trees, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly our own palms | 0.3 MB |
+| `far/far_diff.webp`, `far.json` | far pictures of the finished trees from eight sides, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly our own palms | 2.4 MB |
 
 ### Third-party code
 
