@@ -663,7 +663,8 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   without an edge. Sampled colours (sRGB): AL1 #174715 (forest), AL2 / AL22 #17293b, AL3 #3a4b6e, CL1 #8999ae,
   CL2 #8a8478, CL3 #beab80, CY1 #4e5724, CY2 #707478, CY3 #77706e, TR1 #df781f, TR2 #374a17, TR3 #93989e, TR4
   #000000 (mountain silhouette; overridden), TR5 #dd9457, TR6 #9a8580, TR7 #484b4e. Where the skyline is a dark ground
-  band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there.
+  band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there
+  (since 2026-12-27 a thin one in a colour of its own, docs/LIGHTING.md 1.1.3).
 - Mirror: it renders with the world environment (glow and fog included); its tunnel copy (`SceneLight.mirror_env`) gets the
   same glow / fog values (`apply_post`). The car's "Reflect scenery" probe has no glow (no post-processing in
   probes); whether Godot fogs the probe pass was not checked: the probe sees the scenery close to the car, where the

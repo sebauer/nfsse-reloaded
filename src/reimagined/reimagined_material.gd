@@ -509,6 +509,7 @@ func begin_track(track: String, variant: String, post: PostFx) -> void:
 		if vs.has(look_name): look_now = vs[look_name]
 		else: look_name = ""
 	SceneLight.look_scene = {}
+	SceneLight.look_track = track if enabled and track != "" and not load_table(track).is_empty() else ""   # its own light, not DAY_SCENE
 	var sc := scene_fields(track, look_now)
 	if not sc.is_empty(): SceneLight.look_scene[track] = sc
 	if post != null: post.tone = look_now.get("tone", {})
