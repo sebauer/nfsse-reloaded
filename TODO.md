@@ -412,10 +412,13 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   game's results / records screens (menus, separate topic); time trial shows 1/1 (the game: 1/2 or 2/2 against the
   record split `[0x6ea6c]`); the best-lap / final-lap messages (`0x2c9c` ... `0x2cbc`) and the four-second hold of the
   last lap time are not shown.
-- [ ] Full field: CPU. 8 cars cost 6.2 ... 6.5 ms per physics tick headless (tactics decisions 3.5 ms of it: 2.5 per tick
-  at 1.4 ms), about 13 ms per drawn frame at 60 FPS: frame drops likely. Ideas: decisions of far cars less often
-  (`DECIDE_TICKS` by distance to the camera or the player), the perception's sight checks, threads. GPU cost of 16
-  headlight spots with beam shadows not measured (in the game: FPS at the start of a night race, TR3 / CL1 T).
+- [ ] Full field: CPU. Step 1 done 2026-12-27 (same results bit by bit, `verify/field_trace.gd`): a tick with 8 cars costs
+  2.9 ms headless on AL1 (before: 6.1), a decision about 0.4 ms (1.3); in the game (5120x1440, Classic) AL1 144 -> 165 FPS,
+  CL1 T 116 -> 138, numbers in docs/AI_DRIVER.md "Full field". The game ticks 30 times per second (one tick every second
+  frame at 60 FPS), so a frame with a tick is still about 4 ms longer than one without: the uneven frame times are
+  smaller, not gone. Left, the owner's decision: planning apart from the tick, threads or native code, decisions of far
+  cars less often (these change the AI's behaviour); the cost per drawn frame (particles, skid marks, about 1 ms GPU
+  not explained).
 - [ ] Full field: load time. The first single race on a track costs about 26 s (AL1; per car calibration 0.4 s, line
   + profile 1.1 ... 1.5 s, rubber band profiles 1.5 ... 2 s; cached afterwards). Owner's plan (2026-12-11): first a
   loading indicator (progress overlay, loading in steps that let the window draw; after stage B; **done** 2026-12-11:

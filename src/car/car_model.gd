@@ -161,6 +161,7 @@ var lim_front := 0.0                # +0x3d1 axle grip limit, m/s^2
 var lim_rear := 0.0                 # +0x3cd
 var accel_long := 0.0               # +0x415 / total longitudinal accel of the last tick
 var dbg := {}
+var ai_view: RefCounted = null     # AiTactics.View: its place on the road as the AIs measure it, kept until it moves (no physics)
 var _acc := 0.0
 var prev_pos := Vector2.ZERO        # state of the previous tick, for drawing between ticks
 var prev_heading := 0.0
