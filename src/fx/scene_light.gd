@@ -14,7 +14,6 @@ class_name SceneLight
 extends Node
 
 signal sun_moved            ## the sun's rotation changed since the props' shadow copies were turned (sun_shadow_rot)
-signal day_light_changed    ## "New day light" was switched: glare, cockpit and SDFGI take the scene's values again
 signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat's glint) was set again
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
@@ -233,15 +232,17 @@ const LIGHT_PRESETS := {
 	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
 		"ambient_color": Color(0.93, 0.95, 1.0), "glare": 0.0},
 }
-## New day light (Reloaded, 2026-12-27, for the owner's review; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the
-## track's LIGHT_SCENE entry on its standard textures and the R variant (day_fields; merged by light_scene), never on a
-## T variant and never under Reimagined's own light (look_track). Off = "New day light" / --olddaylight: LIGHT_SCENE alone,
-## the light of before. TEMPORARY switch: once the owner has decided, the winner goes into LIGHT_SCENE (mind that the
-## T entries inherit from there) and this table, day_light and the checkbox go.
+## Day light (Reloaded, 2026-12-27; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the track's LIGHT_SCENE entry on its
+## standard textures and the R variant (day_on, day_fields; merged by light_scene), never on a T variant and never under
+## Reimagined's own light (look_track). A table of its own because both start from the track's LIGHT_SCENE entry: in
+## there, these values would reach them too. So on the tracks listed here the LIGHT_SCENE entry is the base of the T variant
+## (also of its cockpit reference, Cockpit.probe_ref) and of the look, and holds what they share with the day (fog zones,
+## grade ...); tune the day here.
+## (TR4 and TR5 have no T: TR5's entry and TR4's haze_color and cockpit show nowhere.)
 ## The day tracks take DAY_PRESET first (a warm sun, a cool and weaker ambient: shadows cooler and deeper), then their own
 ## fields. "lit" (instead of "sun") = the luminance of a level sunlit white surface, sun and ambient together; the sun's
 ## factor is worked out from it (day_fields), because the light colours are less luminous than white (linear 0.90 and
-## 0.79): the old white light has 1.01, TR5 0.86. sun_rot: the heading of the brightest part of the painted sky; most
+## 0.79): SUN_ENERGY and AMBIENT_ENERGY in white at 50° give 1.01. sun_rot: the heading of the brightest part of the painted sky; most
 ## pictures repeat every 90°, of the equal headings the one that has the sun beside the road most of the way, on CY2 and
 ## CY3 behind the car (from the side the street walls shade the whole road). "ambient" 1.0 on AL2, AL3: their rock and
 ## forest are painted dark and shade much of the road. "tunnel_ambient" is worked out too (day_fields). haze_color: the painted hills or low sky just above the picture's skyline.
@@ -276,7 +277,6 @@ const DAY_SCENE := {
 const DAY_AL2_HORIZON_FOG := {"dist": 2475.0, "max": 0.85, "fall": 25.0}
 ## The painted forest and hills in the thin haze (0.45; "row" = their top edge). In the lake zone the fog's 0.63 is the larger one.
 const DAY_AL2_HORIZON_HAZE := {"dist": 1200.0, "row": 72.0, "fade": 10.0}
-static var day_light := not "--olddaylight" in OS.get_cmdline_user_args()
 static var look_track := ""           # the track Reimagined has its own look for (ReimaginedMaterial.begin_track): no DAY_SCENE there
 static var _day := {}                  # day_fields' results
 const AMBIENT_K_MAX := 1.5
@@ -785,7 +785,7 @@ func car_sun() -> void:
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
 ## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
-## DAY_SCENE where it applies (day_on), not with `day` false.
+## DAY_SCENE where it applies (day_on), not with `day` false (the T variants' base: Cockpit.probe_ref, day_fields).
 static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
 static func light_scene(track: String, v: String = "", day := true) -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
@@ -799,7 +799,7 @@ static func light_scene(track: String, v: String = "", day := true) -> Dictionar
 
 ## Whether DAY_SCENE lies over the light of track `track`, variant `v`.
 static func day_on(track: String, v: String = "") -> bool:
-	return day_light and v != "T" and track != look_track and DAY_SCENE.has(track)
+	return v != "T" and track != look_track and DAY_SCENE.has(track)
 
 ## The LIGHT_SCENE fields DAY_SCENE lays over track `track`: DAY_PRESET (not with "preset" false) and the track's own,
 ## with the sun's factor that gives a level sunlit surface the luminance "lit".
@@ -812,19 +812,12 @@ static func day_fields(track: String) -> Dictionary:
 		var amb := AMBIENT_ENERGY * float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance()
 		var full := sin(deg_to_rad(-(out.sun_rot as Vector3).x)) * (out.sun_color as Color).srgb_to_linear().get_luminance()
 		out["sun"] = (float(out.lit) - amb) / (full * SUN_ENERGY); out.erase("lit")
-	# deep in a tunnel the flat ambient stays what it was: many have no lamps, the sky's cooler light does not get there
+	# deep in a tunnel the flat ambient keeps LIGHT_SCENE's luminance: many have no lamps, the sky's cooler light does not get there
 	var was := light_scene(track, "", false)
 	out["tunnel_ambient"] = float(was.get("tunnel_ambient", TUNNEL_AMBIENT_MIN)) * float(was.get("ambient", 1.0)) \
 			/ (float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance())
 	_day[track] = out
 	return out
-
-## The panel's "New day light": the scene again with or without DAY_SCENE; main.gd takes the rest from day_light_changed.
-func set_day_light(on: bool) -> void:
-	if on == day_light: return
-	day_light = on
-	apply()
-	day_light_changed.emit()
 
 ## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
 ## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
@@ -1103,10 +1096,6 @@ func add_sun_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
 		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
 	reset_sun()
-	var day := CheckBox.new(); day.text = "New day light"; day.focus_mode = Control.FOCUS_NONE
-	day.button_pressed = day_light
-	day.tooltip_text = "Temporary, to compare: the new light of the day tracks and TR4; off = the light of before. --olddaylight"
-	day.toggled.connect(set_day_light); box.add_child(day)
 	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
