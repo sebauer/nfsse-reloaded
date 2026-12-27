@@ -1016,12 +1016,12 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   built 2026-12-27, to be checked by the author in the game: 14 dark pictures show their bright twin (hand-made list
   `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). To drive: CY1 60, 492-512 (the
   underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
-  Step 2 started 2026-12-27: AL2 / AL22 and AL3 (16 pictures: rock, meadow, tree walls, AL3's left canyon wall), to be
-  checked by the author in the game. To drive: AL2 324, 816-871 (cliff on the right), 1600, 1916-2079 and 2080-2311 (rock
+  Step 2 started 2026-12-27: AL2 / AL22 and AL3 (16 pictures: rock, meadow, tree walls, AL3's left canyon wall),
+  checked by the author 2026-12-27 (good). Places: AL2 324, 816-871 (cliff on the right), 1600, 1916-2079 and 2080-2311 (rock
   below shaded snow), AL3 0-467 and 456 (snow and trees), 584-771 (canyon), also with T. AL2's rock foot on the
   right (`6/A000`, seg 232-395 and 1184-1351), painted nearly black without a bright twin, stays as it is (the author,
   2026-12-27).
-  Step 3 built 2026-12-27: AL1 and TR6 (7 pictures), to be checked by the author in the game. To drive: TR6
+  Step 3 built 2026-12-27: AL1 and TR6 (7 pictures), checked by the author the same day (good). Places: TR6
   180-196 and 548-992 (left canyon wall), AL1 504-2079 with 1156-1423
   (hollow on the right), also with T. CL2 and CL3 keep their painted grass on the left: tried, too bright and flat by day (the
   author, 2026-12-27). The review of all tracks is complete; CL1, TR1 ... TR5 and TR7 have no pair (reasons in the list and in the
