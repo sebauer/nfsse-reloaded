@@ -255,7 +255,8 @@ from there) and `DAY_SCENE`, `day_light`, the checkbox and `--olddaylight` go.
   the sun beside the road most of the way, on CY2 / CY3 the one behind the car (from the side the street walls shade the
   whole road).
 - **Haze:** AL1 ... AL3, CY1, TR2 had none because the skyline sample is a dark ground band (3.5); they get 0.0005 (5 % at
-  100 m, 22 % at 500 m) in the colour of the painted hills or low sky above it. The others keep 0.0006. AL2's lake zone lies
+  100 m, 22 % at 500 m; AL1, which has the longest views, 0.0004) in the colour of the painted hills or low sky above it. On
+  AL1, AL2, AL22 and CY1 the painted ground band gets the same haze (1.6 "Horizon haze"). The others keep 0.0006. AL2's lake zone lies
   over the thin haze, so its horizon fog has `dist` 2475 for the same amount (0.63).
 - **Tunnels:** the ambient deep in a tunnel keeps its old luminance (`"tunnel_ambient"` is worked out by `day_fields`): several
   have no lamps.
@@ -265,12 +266,12 @@ from there) and `DAY_SCENE`, `day_light`, the checkbox and `--olddaylight` go.
 
 | Track | Elevation, heading | ambient / sun energy | lit | Haze, colour |
 |---|---|---|---|---|
-| AL1 | 38°, 288° | 0.32 / 1.49 | 1.08 | 0.0005 (0.32, 0.42, 0.58) |
-| AL2, AL22 | 42°, 270° | 0.40 / 1.27 | 1.08 | 0.0005 (0.36, 0.43, 0.57), lake zone as before |
+| AL1 | 38°, 288° | 0.32 / 1.49 | 1.08 | 0.0004 (0.29, 0.39, 0.53), horizon haze 1800 m |
+| AL2, AL22 | 42°, 270° | 0.40 / 1.27 | 1.08 | 0.0005 (0.36, 0.43, 0.57), horizon haze 1200 m, lake zone as before |
 | AL3 | 38°, 288° | 0.40 / 1.38 | 1.08 | 0.0005 (0.36, 0.43, 0.58) |
 | CL1 | 38°, 130° | 0.32 / 1.49 | 1.08 | as before |
 | CL2, CL3 | 35°, 85° / 86° | 0.32 / 1.60 | 1.08 | as before |
-| CY1 | 38°, 265° | 0.32 / 1.49 | 1.08 | 0.0005 (0.56, 0.59, 0.60) |
+| CY1 | 38°, 265° | 0.32 / 1.49 | 1.08 | 0.0005 (0.56, 0.59, 0.60), horizon haze 800 m |
 | CY2, CY3 | 38°, 190° / 198° | 0.32 / 1.49 | 1.08 | as before |
 | TR1, TR6 | 38°, 135° / 130° | 0.32 / 1.35 | 1.00 (bright sand) | as before |
 | TR2 | 38°, 222° | 0.32 / 1.49 | 1.08 | 0.0005 (0.36, 0.47, 0.55) |
@@ -710,7 +711,7 @@ post-processing in probes).
     density    = LIGHT_SCENE.haze (HAZE_DEFAULT 0.0006; 0 on the test ground) × "Haze" (haze_k, 0 ... 3)
     colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (horizon_haze_color: mean of the
                  rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
-    fog_sky_affect 0 (Godot's fog never touches the horizon picture; only "Horizon fog" below mixes it, in the
+    fog_sky_affect 0 (Godot's fog never touches the horizon picture; only "Horizon fog" and "Horizon haze" below mix it, in the
     sky shader), fog_light_energy 1, no sun scatter, no aerial
     perspective, no height fog
 
@@ -816,6 +817,35 @@ same Sky) show it as well. The ambient is a fixed colour (`AMBIENT_SOURCE_COLOR`
 at the test spots: road unchanged (≤ 0.1 %), the sky part CL3 T 1430 +7.7 %, CL3 1250 +0.6 %, TR3 900 -1.0 %, TR3 990
 -0.3 %, TR3 T 990 -3.4 %. Cost: no measurable FPS change (TR3 and CL3, standing and driving, within ±1 %; the sky's
 radiance cubemap is re-rendered only when a uniform changes). Check: `verify/fog_zones.gd` section 6.
+
+**Horizon haze** (2026-12-27, new day light only: AL1, AL2, AL22, CY1): the horizon fog counts only the zones' extra mist, so
+with a constant track haze the far 3D land (1 ... 3 km) went pale blue in front of a vivid painted forest. DAY_SCENE
+`"horizon_haze"` {`dist`, `row`, `fade`} puts the picture's painted ground band into the track's own haze, as if it stood
+`dist` m away:
+
+    amount = 1 - exp(-track haze × "Haze" × dist)                     constant along the road, no zones
+    band   = smoothstep(row - fade, row, picture row)                 full from the band's top edge `row` down
+             × (1 - smoothstep(b, 2 b, picture's blue))               b = the haze colour's blue (linear)
+    sky    = mix(picture, haze colour, max(amount × band, horizon fog's share))
+
+| Track | `dist` | amount | `row` / `fade` | What the rows are |
+|---|---|---|---|---|
+| AL1 | 1800 m | 0.51 | 64 / 12 | top edge of the green forest (skyline row 75); above it the mountains' feet |
+| AL2, AL22 | 1200 m | 0.45 | 72 / 10 | top edge of the dark forest hills (skyline row 82); above it the snowy treeline |
+| CY1 | 800 m | 0.33 | 60 / 20 | houses and trees (skyline row 86), the tallest trees reach row 43 |
+
+- Rows of the picture, not degrees: the band's edge stays at the same painted trees in every view (the picture's scale follows the
+  fov).
+- The blue term keeps sky, clouds and snow that show between or right above the trees: they are bluer than the haze.
+- `max`, not a sum: a fog zone's amount already holds the haze under it. AL2's lake (0.63) is above 0.45, so it looks as before.
+- Not in the sky's radiance map (`AT_CUBEMAP_PASS`): SDFGI's sky light stays as it is (the road's luminance too). The car's reflection
+  probe sees the hazed band, faintly.
+- None on AL3 (its painted ground is blue-grey mountains, already the haze's tone) and TR2 (no long views; the painted autumn hill
+  stands right behind the track). `dist` larger = the band paler; match it to the far land's tone beside it.
+
+Mean colour (sRGB) of the far land / the painted band beside it: AL1 seg 460 (63, 101, 131) / (14, 82, 1) before,
+(53, 91, 110) / (48, 99, 113) now; AL2 seg 420 (52, 81, 99) / (7, 36, 0) before, (54, 83, 102) / (59, 89, 115) now. The mountains
+above the band are unchanged. Check: `verify/fog_zones.gd` section 7.
 
 **Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
 camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
@@ -1928,6 +1958,7 @@ Values per track: section 3.3.
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
 | Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
 | Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°; AL2, AL22 and their T: `AL2_HORIZON_FOG` 1100 m, 0.85, 25°; CL1 and its variants: `CL1_HORIZON_FOG` 1500 m, 0.85, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
+| Horizon haze | `DAY_SCENE.horizon_haze` {`dist`, `row`, `fade`}, `horizon_haze_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` (`haze_amount`, `haze_rows`) | off (AL1 1800 m, 64, 12; AL2, AL22 1200 m, 72, 10; CY1 800 m, 60, 20) | dist > 0 m, 0 < fade < row < skyline row | the painted ground band in the track's own haze (1.6) | × "Haze"; the larger of it and the horizon fog; not in the radiance map | table | `verify/fog_zones.gd` section 7, screenshot AL1 seg 460 |
 | Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.5 / 15 / 2, CL3 T 0.85 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
 | Volumetric fog | `LIGHT_SCENE.vol_fog`, `VOL_FOG_DEFAULTS`, `vol_density`, `apply_vol_settings` | off (only TR3, TR3 T; R inherits TR3's) | fields below | froxel fog near the camera, lamps glow in it (1.6 "Volumetric fog") | on top of the haze; mirror never | table | `verify/fog_zones.gd` section 4, screenshot `--volfog=0` vs 1 |
 | Vol. zone / density | `vol_fog.zone`, `.density` | -1, 0 (TR3: 1, 0.004) | zone index or -1; density ≥ 0 per m | density × that zone's weight | × "Volumetric fog" | table | label shows the density |
@@ -2256,7 +2287,8 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | TR4 | 0.0025 | 22 % / 71 % | (0.11, 0.12, 0.15) set (sampled #000000 = the mountain silhouette) | night city haze; a black haze would only darken |
 
 None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05). With the new day light (1.1.3) AL1,
-AL2, AL22, AL3, CY1 and TR2 have a haze of 0.0005 with a colour of their own, TR4 a bluer one.
+AL2, AL22, AL3, CY1 and TR2 have a haze of 0.0005 (AL1 0.0004) with a colour of their own, TR4 a bluer one; on AL1, AL2, AL22
+and CY1 the painted ground band gets it too (1.6 "Horizon haze").
 
 TR3 zone fog (2026-12-10, first guess from screenshots; the start of the mist moved up to the town sign after the
 author's test; road heights from `gamedata/tracks/TR3/TR3_road.json`, 1024 nodes,

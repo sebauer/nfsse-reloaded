@@ -328,6 +328,10 @@ uniform float top_fade_rows = 0.0;
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+// Reloaded horizon haze (LIGHT_SCENE "horizon_haze"): the picture's painted ground band in the track's own haze, haze_amount
+// from picture row haze_rows.y down, none above row haze_rows.x. 0 = off (unchanged)
+uniform float haze_amount = 0.0;
+uniform vec2 haze_rows = vec2(0.0, 1.0);
 uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
 uniform float gi_low = 1.0e6;   // ... and the most luminance it has below the horizon there
 
@@ -353,10 +357,17 @@ void sky() {
 		// Reloaded only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
 		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
 	}
+	float fog = 0.0;
 	if (fog_amount > 0.0) {
 		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
-		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
+		fog = fog_amount * (1.0 - smoothstep(0.0, fog_fall, el));
 	}
+	if (haze_amount > 0.0 && !AT_CUBEMAP_PASS) {     // not in the radiance map: the scene's light (SDFGI) stays as it is
+		// sky, clouds and snow showing between or above the painted trees have more blue than the haze: they keep their colour
+		float band = smoothstep(haze_rows.x, haze_rows.y, row) * (1.0 - smoothstep(fog_color.b, 2.0 * fog_color.b, COLOR.b));
+		fog = max(fog, haze_amount * band);            // the larger one: a fog zone's amount already holds the haze under it
+	}
+	if (fog > 0.0) COLOR = mix(COLOR, fog_color, fog);
 	if (AT_CUBEMAP_PASS && EYEDIR.y < 0.0) COLOR *= min(1.0, gi_low / max(dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), 1e-5));
 	if (AT_CUBEMAP_PASS) COLOR = mix(COLOR, gi_tint.rgb * dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 }
