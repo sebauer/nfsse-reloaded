@@ -673,7 +673,7 @@ func _has_anim() -> bool:
 		if (pg[1] as Dictionary).has("anim"): return true
 	return false
 
-## Every shining light of an animated group: energy = class energy × strength × gain × weight × distance fade ×
+## Every shining light of an animated group: energy = class energy × strength × scene gain × gain × weight × distance fade ×
 ## frame gain × flicker, the flicker factor within [1 - flicker, 1]; its colour the frame's (anim_color).
 func _check_fire(tl: TrackLights) -> void:
 	var cam: Camera3D = main.get("cam")
@@ -682,7 +682,8 @@ func _check_fire(tl: TrackLights) -> void:
 		if li < 0 or tl.lamp_anim[li] < 0 or not tl.pool[p].visible: continue
 		var cls: Dictionary = tl.lamp_class[li]
 		var fade := 1.0 - smoothstep(TrackLights.fade_near(), TrackLights.fade_far(), cam.global_position.distance_to(tl.lamp_pos[li]))
-		var base := float(cls.energy) * TrackLights.strength * float(cls.get("outside", TrackLights.OUTSIDE_GAIN)) * tl.lamp_gain[li] * tl.pool_w[p] * fade * tl.anim_gain(li)
+		var base := float(cls.energy) * TrackLights.strength * float(cls.get("outside", TrackLights.OUTSIDE_GAIN)) * tl.lamp_gain[li] * tl.pool_w[p] * fade * tl.anim_gain(li) \
+				* (TrackLights.scene_gain if cls.has("outside") else 1.0)
 		if base <= 1e-4: continue
 		fire_n += 1
 		var k := tl.pool[p].light_energy / base

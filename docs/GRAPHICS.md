@@ -26,7 +26,8 @@ environment's ambient), the "Reflect scenery" probe (rendered with it), the mirr
 sun glint (sun factor). The sky shader does not use the ambient. In tunnels the sun is not changed; deep in long
 tunnels the ambient is lowered relative to the track's value (tunnel darkness, docs/LIGHTING.md 1.1.1), because the
 road textures no longer carry the game's painted roof shadows (the toolkit's glb gives those darker copies their
-open-road twin; under bridges and arches the real sun shadow alone darkens the road). Note: with less ambient
+open-road twin; under bridges and arches the real sun shadow alone darkens the road; the walls of CY1 ... CY3 lost
+their painted shade the same way, LIGHTING.md 1.1.1). Note: with less ambient
 the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
 own colour (sun 0.61 + ambient). Two optional fields per track (none set yet; the owner tunes them with the sliders
 first): `"brightness"` (default 1.0) and `"contrast"` (default 0.0), see the next two paragraphs.
@@ -663,7 +664,8 @@ Reloaded only, both on by default; every knob and the per-track values: [LIGHTIN
   without an edge. Sampled colours (sRGB): AL1 #174715 (forest), AL2 / AL22 #17293b, AL3 #3a4b6e, CL1 #8999ae,
   CL2 #8a8478, CL3 #beab80, CY1 #4e5724, CY2 #707478, CY3 #77706e, TR1 #df781f, TR2 #374a17, TR3 #93989e, TR4
   #000000 (mountain silhouette; overridden), TR5 #dd9457, TR6 #9a8580, TR7 #484b4e. Where the skyline is a dark ground
-  band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there.
+  band (AL1, AL2, AL22, AL3, CY1, TR2) a haze would only darken the distance: haze 0 there
+  (since 2026-12-27 a thin one in a colour of its own, docs/LIGHTING.md 1.1.3).
 - Mirror: it renders with the world environment (glow and fog included); its tunnel copy (`SceneLight.mirror_env`) gets the
   same glow / fog values (`apply_post`). The car's "Reflect scenery" probe has no glow (no post-processing in
   probes); whether Godot fogs the probe pass was not checked: the probe sees the scenery close to the car, where the
