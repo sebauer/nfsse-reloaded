@@ -434,12 +434,13 @@ static func probe_light(n: Vector3, amb: Color, sun: Color, to_sun: Vector3) -> 
 	var c := amb + sun * maxf(n.dot(to_sun), 0.0); c.a = 1.0
 	return c
 
-## Daylight reference of track `track` for the probe normal `n`: probe_light under the track's STANDARD LIGHT_SCENE
-## entry at default sliders (ambient, sun, colours, sun_rot; brightness, low-sun floor and shadow contrast as
+## Daylight reference of track `track` for the probe normal `n`: probe_light under the track's STANDARD scene
+## light at default sliders (ambient, sun, colours, sun_rot; brightness, low-sun floor and shadow contrast as
 ## SceneLight.apply does them). The light the dashboard art is taken to be painted for: the measurement divided by it is
 ## 1 in open sun on the standard variant whatever the car's heading, below 1 in shadow, tunnels, evening and night.
-## Its luminance, at least 0.05. With the new day light (SceneLight.DAY_SCENE) the day tracks' standard and R variant `v` take
-## that light; the T variants and the night track TR4 keep the day they were measured against.
+## Its luminance, at least 0.05. The day tracks' standard and R variant `v` take their day light
+## (SceneLight.DAY_SCENE); the T variants and the night track TR4 the LIGHT_SCENE entry alone, the day
+## they were measured against.
 static func probe_ref(track: String, n: Vector3, v: String = "") -> float:
 	var day := SceneLight.day_on(track, v) and not bool(SceneLight.light_scene(track, v).get("dark", false))
 	var ls := SceneLight.light_scene(track, "", day)

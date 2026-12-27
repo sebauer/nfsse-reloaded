@@ -68,7 +68,7 @@ func _process(dt: float) -> bool:
 	var sl: SceneLight = main.get("scene_light")
 	var n := ck.probe_root.global_transform.basis.z.normalized() if ck.probe_root != null else Cockpit.probe_normal(main.get("cam"))
 	var ref := Cockpit.probe_ref(sl.track_name, n, sl.variant)
-	# the reference counts sRGB colours, on a scene with the new day light linear ones (as Cockpit.probe_ref)
+	# the reference counts sRGB colours, on a scene with SceneLight.DAY_SCENE linear ones (as Cockpit.probe_ref)
 	var ac := sl.env.ambient_light_color; var sc := sl.sun.light_color
 	if SceneLight.day_on(sl.track_name, sl.variant): ac = ac.srgb_to_linear(); sc = sc.srgb_to_linear()
 	var open := Cockpit._lum(Cockpit.probe_light(n, ac * sl.env.ambient_light_energy,

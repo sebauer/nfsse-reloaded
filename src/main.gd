@@ -793,9 +793,6 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
-	scene_light.day_light_changed.connect(func() -> void:      # "New day light": what else follows the scene
-		post.apply(); sdfgi.load_track()
-		if cockpit != null: cockpit.reset_light())
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)

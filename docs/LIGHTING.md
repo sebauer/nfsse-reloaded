@@ -20,7 +20,7 @@ panel rows) is `scene_light.gd` (`SceneLight`, main.gd `scene_light`), the track
 
 ```
  SceneLight light_scene(track, variant) = LIGHT_SCENE[track]                per track and texture variant,
-            <- DAY_SCENE[track] ("New day light", standard and R, 1.1.3)
+            <- DAY_SCENE[track] (day light, standard and R only, 1.1.3)
             <- LIGHT_PRESETS[preset of "<T>/<V>"] <- LIGHT_SCENE["<T>/<V>"]      constant (section 1.7)
             (ambient, sun, brightness, contrast, bloom, haze, haze_color,
              sun_rot, sun_color, ambient_color)
@@ -115,7 +115,7 @@ Use them to find a `sun_rot`, then bake it into `LIGHT_SCENE`.
 
 Order in `SceneLight.apply` (`scene_light.gd`):
 
-0. `light_scene(track, variant)`: the track's entry with the variant's preset and entry laid over it (section 1.7);
+0. `light_scene(track, variant)`: the track's entry with the day light (1.1.3) or the variant's preset and entry laid over it (section 1.7);
    "LIGHT_SCENE.x" below means this merged entry. `apply_sun_dir()` sets the sun's rotation (`sun_rot` with the
    "Sun elevation" / "Sun heading" sliders on top; also called by `start_track` from main.gd `_on_track_selected` before the model
    loads: the sun-facing prop shadow copies are turned at load, and again by main.gd `_turn_sun_shadows` when a sun
@@ -234,13 +234,16 @@ standard, T and R picture was checked (R pictures equal the standard ones).
 Part D's numbers (1.11.9) were the brightest pixels; for glows the centre of the bright region is taken here (AL2 / AL22
 T: 24.6° was the dome's top, its centre is at the light's 20°).
 
-### 1.1.3 New day light (2026-12-27, for the owner's review)
+### 1.1.3 Day light (2026-12-27)
 
-The tables above and in 3.1 / 3.5 are the light of before. `DAY_SCENE` (scene_light.gd) lays a new one over it on the day
-tracks and the night track TR4: a warm lower sun, a cool weaker ambient (shadows cooler and deeper), a thin haze, lamps
-that carry the night road. **Temporary switch:** panel Lighting "New day light" (default on), `--olddaylight` = exactly the old
-values. Once decided, the winner goes into `LIGHT_SCENE` (its fields must not reach the `"<T>/T"` entries, which inherit
-from there) and `DAY_SCENE`, `day_light`, the checkbox and `--olddaylight` go.
+`DAY_SCENE` (scene_light.gd) lays the light of the day tracks and the night track TR4 over their `LIGHT_SCENE` entries: a
+warm lower sun, a cool weaker ambient (shadows cooler and deeper), a thin haze, lamps that carry the night road.
+
+It is a table of its own because the `"<T>/T"` entries and Reimagined's look inherit the track's `LIGHT_SCENE` entry and
+must not get these values. On the tracks of the table below, `LIGHT_SCENE` (the tables above and in 3.1 / 3.5) is therefore only
+the base of the T variant (its cockpit reference included, 1.9) and of CL1's Reimagined looks, and holds what day and T share (fog zones, grade, `road_gloss`):
+tune the day in `DAY_SCENE`. TR4 and TR5 have no T; TR5's entry and TR4's `haze_color` and `cockpit` show nowhere.
+"Before" below = the light until 2026-12-27, those `LIGHT_SCENE` values alone.
 
 - **Where:** the standard textures and R (the same painted sky). Unchanged: every T variant, TR3, TR7, the test ground, and a
   track with a Reimagined look while Reimagined is on (CL1, "current" too; `SceneLight.look_track`).
@@ -250,7 +253,7 @@ from there) and `DAY_SCENE`, `day_light`, the checkbox and `--olddaylight` go.
 - **Preset:** sun 38° high, (1.0, 0.95, 0.87); ambient factor 0.8, (0.82, 0.91, 1.0); no sun glare (these skies paint no
   sun). Light colours are less luminous than white (linear 0.90 and 0.79), so a tinted light at the old energies is
   dull; `"lit"` therefore gives the luminance of a level sunlit white surface, and `day_fields` works out the sun's factor:
-  1.08 (the old light 1.01). A level surface in the shade gets 0.25 (AL2, AL3 0.31) instead of 0.40.
+  1.08 (before: 1.01). A level surface in the shade gets 0.25 (AL2, AL3 0.31) instead of 0.40.
 - **Sun heading:** the brightest part of the painted sky. Most pictures repeat every 90°; of the equal headings the one with
   the sun beside the road most of the way, on CY2 / CY3 the one behind the car (from the side the street walls shade the
   whole road).
@@ -258,9 +261,9 @@ from there) and `DAY_SCENE`, `day_light`, the checkbox and `--olddaylight` go.
   100 m, 22 % at 500 m; AL1, which has the longest views, 0.0004) in the colour of the painted hills or low sky above it. On
   AL1, AL2, AL22 and CY1 the painted ground band gets the same haze (1.6 "Horizon haze"). The others keep 0.0006. AL2's lake zone lies
   over the thin haze, so its horizon fog has `dist` 2475 for the same amount (0.63).
-- **Tunnels:** the ambient deep in a tunnel keeps its old luminance (`"tunnel_ambient"` is worked out by `day_fields`): several
+- **Tunnels:** the ambient deep in a tunnel keeps the luminance `LIGHT_SCENE` gives it (`"tunnel_ambient"` is worked out by `day_fields`): several
   have no lamps.
-- **TR4:** a bluish moon and ambient at half the old light, and `"lamps"` / `"lamp_reach"`: the pool lights in the open × 3 in
+- **TR4:** a bluish moon and ambient at half the light of before, and `"lamps"` / `"lamp_reach"`: the pool lights in the open × 3 in
   energy and × 1.5 in range (`TrackLights.scene_gain` / `scene_reach`; not the tunnel classes, and not the lamps' image in
   the car's paint). `road_gloss` unchanged. `"cockpit"` 0.6 instead of 0.3: the dashboard stays about as bright.
 
@@ -818,7 +821,7 @@ at the test spots: road unchanged (≤ 0.1 %), the sky part CL3 T 1430 +7.7 %, C
 -0.3 %, TR3 T 990 -3.4 %. Cost: no measurable FPS change (TR3 and CL3, standing and driving, within ±1 %; the sky's
 radiance cubemap is re-rendered only when a uniform changes). Check: `verify/fog_zones.gd` section 6.
 
-**Horizon haze** (2026-12-27, new day light only: AL1, AL2, AL22, CY1): the horizon fog counts only the zones' extra mist, so
+**Horizon haze** (2026-12-27, day light only: AL1, AL2, AL22, CY1): the horizon fog counts only the zones' extra mist, so
 with a constant track haze the far 3D land (1 ... 3 km) went pale blue in front of a vivid painted forest. DAY_SCENE
 `"horizon_haze"` {`dist`, `row`, `fade`} puts the picture's painted ground band into the track's own haze, as if it stood
 `dist` m away:
@@ -932,7 +935,7 @@ for the light:
 
 - **Scene light:** `light_scene(track, variant)` lays, field by field, the preset named by `LIGHT_SCENE["<T>/<V>"]`
   (`LIGHT_PRESETS`) and then that entry over `LIGHT_SCENE["<T>"]`. No R entry exists: R uses the track's light (its
-  horizon is the standard one), the new day light (1.1.3) included; T never gets that.
+  horizon is the standard one), the day light (1.1.3) included; T never gets that.
 - **Presets** (untuned): `evening` (AL, CL, CY, TR6: sunsets) = ambient × 1.2, sun × 1.6, brightness 0.9, sun colour
   (1.0, 0.8, 0.6), ambient colour (1.0, 0.87, 0.76): a level surface ≈ 0.83 at 20° sun elevation, ≈ 0.55 at 6°.
   `overcast` (TR1, TR2, TR3, TR7: grey / stormy skies) = ambient × 1.7, sun × 0.4, contrast -0.3, sun colour
@@ -1282,7 +1285,7 @@ under the track's **standard** LIGHT_SCENE entry at default sliders, for the pro
 ref    = lum(ambient colour × ambient + sun colour × sun × max(n · to_sun, 0))        (Cockpit.probe_light)
          ambient, sun = SceneLight.scene_light × scene_brightness, low-sun floor and shadow contrast as apply() does
          them (standard entry, default sliders), to_sun from its sun_rot, n = the probe normal
-         new day light (1.1.3): its entry and linear colours on the day tracks' standard and R; T and TR4 keep the old
+         the day tracks' standard and R: with DAY_SCENE (1.1.3) and linear colours; T and TR4: the LIGHT_SCENE entry alone
 scene  = "sun" quad / ref, / max(1, its largest channel) × scene_factor                (never above the reference)
 scene_factor = LIGHT_SCENE "cockpit" of track / variant, else COCKPIT_DARK 0.75 in a "dark" scene, else 1
 lamps  = ("all" - "sun") / ref × "Cockpit lamp light"
@@ -1706,9 +1709,7 @@ s         "Sun glare" k × scene "glare" × edge fade × (1 - tunnel darkness) �
   1, because every one of them paints a low sun or a sunset glow, and a warm glare on it is what those pictures show;
   the glare takes the sun's colour (normalised), so it is warm there. The overcast preset (TR3, TR7 T: grey skies, no
   disc): 0. TR1 / TR2 T: 0.6 (a whole sun disc through thin clouds).
-- **Day tracks:** the default sun stands at 50° (`SUN_ROTATION_DEG`), above the chase view's top edge (about 32° at
-  16:9), so the glare shows only on crests, with a lower "Sun elevation", or on TR5 (the painted disc at 22°).
-  With the new day light (1.1.3) only on TR5: `"glare"` 0 where no sun is painted.
+- **Day tracks** (1.1.3): only TR5 (the painted disc at 22°); `"glare"` 0 on the others, where no sun is painted.
 
 Cost (AL1 field start as 1.11, `--sunelev=10` so the sun is on the picture, two runs each): render GPU 1.82 / 1.82 ms
 mean on, 1.79 / 1.80 off (`--nosunglare`): about +0.02 ms. Off the picture, behind the camera, in tunnels and in dark
@@ -1755,7 +1756,7 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
   raised to `WALL_ALBEDO`, plus a weak light of their own (`gi_rest`), `tunnel_k` × the flat ambient (× the track's
   `tunnel_ambient`). Only GI rays that hit a tunnel wall bring it back, so it fades out at the portals by itself.
 - **Canyons** (`_apply_rest`, "SDFGI shade light", 2026-12-27): AL3's canyon (seg 560 ... 720, around the tunnel at 616 ... 639)
-  came out nearly black. Measured at seg 584 (road, linear, Look Classic without grade): the new day light (1.1.3) takes
+  came out nearly black. Measured at seg 584 (road, linear, Look Classic without grade): the day light (1.1.3) takes
   20 % off, SDFGI 78 %. That is the walls' occlusion: the road sees 23 % of the sky, and the rock is painted so dark
   (2 ... 9 %, the snow above it 23 %) that hardly anything bounces back. In the Modern look's film curve the rest falls into the
   toe. So the terrain gives a weak light back outdoors too, as the tunnels' walls do: a ray that meets it brings
@@ -1824,7 +1825,7 @@ game into the constants or data files.
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
-| "New day light" (temporary) | `SceneLight.day_light`, `DAY_PRESET`, `DAY_SCENE`, `day_fields` | on | on / off | the new light of the day tracks and TR4 over `LIGHT_SCENE`, off = the light of before (1.1.3) | standard and R only; not TR3, TR7, T, Reimagined's looks | panel checkbox, `--olddaylight`; values: edit the tables | `verify/day_light.gd` |
+| Day light | `SceneLight.DAY_PRESET`, `DAY_SCENE`, `day_on`, `day_fields` | table in 1.1.3 | fields as `LIGHT_SCENE`, plus `lit`, `preset` | the light of the day tracks and TR4 over `LIGHT_SCENE` | standard and R only; not TR3, TR7, T, Reimagined's looks | edit the tables | `verify/day_light.gd` |
 | Sunlit level | `DAY_PRESET.lit`, per track `DAY_SCENE.lit` | 1.08 | > the ambient's luminance | luminance of level sunlit white ground; the sun's factor follows from it | colours, elevation and ambient change the shadows, not this level | table | `verify/day_light.gd` prints the energies |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `gamedata/tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
@@ -1871,7 +1872,7 @@ Values per track: section 3.3.
 |---|---|---|---|---|---|---|---|
 | "Track lights" | `TrackLights.enabled`, `TrackLights.add_controls` | on | on / off | all pool lights (tunnel, street, fire, edge, signs, towers) and with them all lamp reflections on the car | - | panel checkbox, `--nolights` | `verify/track_lights.gd -- --track=<T> --nolights` |
 | "Light strength" | `TrackLights.strength` | 1.0 | 0 ... 2 (step 0.05) | × every pool light's energy | also × the car reflection's radiance | panel, `--lightstrength=<k>` | label |
-| Scene lamp gain / reach | `DAY_SCENE` / `LIGHT_SCENE` fields `"lamps"`, `"lamp_reach"` (`TrackLights.scene_gain`, `scene_reach`, set by `SceneLight.apply`) | 1; TR4 with the new day light 3 / 1.5 | ≥ 0 | × energy / range of the pool lights in the open (classes with `outside`) | not the tunnel classes; not their image in the car's paint; × "Light strength" | table | `verify/track_lights.gd -- --track=TR4`, screenshot TR4 seg 1008 |
+| Scene lamp gain / reach | `DAY_SCENE` / `LIGHT_SCENE` fields `"lamps"`, `"lamp_reach"` (`TrackLights.scene_gain`, `scene_reach`, set by `SceneLight.apply`) | 1; TR4 3 / 1.5 | ≥ 0 | × energy / range of the pool lights in the open (classes with `outside`) | not the tunnel classes; not their image in the car's paint; × "Light strength" | table | `verify/track_lights.gd -- --track=TR4`, screenshot TR4 seg 1008 |
 | "Light distance" | `TrackLights.distance`, `DISTANCE_MIN` / `_MAX`; `fade_near()` / `fade_far()` | 1.0 (150 m, to 250 m) | 0.5 ... 2 (step 0.05) | × `FADE_NEAR` and `FADE_FAR`; the search window follows `fade_far()` | above about 1.4 more lamps rank within the full-energy distance than `POOL_SIZE` on CY3 (the nearest keep their light, the farthest go dark); GPU cost grows with it (TR4 seg 1006: 8.75 ms at 0.5, 8.93 at 1, 9.00 at 2) | panel (label shows the metres), `--lightdistance=<k>` (factor) or `<m>` (> 10: metres of full energy, / 150) | label, `verify/track_lights.gd -- --track=<T> --lightdistance=<k>` |
 | Pool size | `POOL_SIZE` | 96 | ≥ max lamps ranked within `FADE_NEAR` (section 3.4) | lights available at once | cost per light; `verify/track_lights.gd` prints `max_wanted`, `max_near` and the pool's own cut (`TrackLights.min_cut`) | constant | `verify/track_lights.gd` (`max_near` ≤ `POOL_SIZE`, no lamp within `fade_near()` without a light) |
 | Kinds | `KINDS` | tunnels, street, fire, edge, signs, towers, foundry | - | which `data/lights/<kind>_<T>.json` load | a new kind needs an entry here | constant | - |
@@ -2026,7 +2027,7 @@ Values per track: section 3.3.
 | "Cockpit lamp light" | `Cockpit.lamp_k` | 1.0 | 0 ... 2 (step 0.05) | × the measured lamp part ("all" - "sun" quad: pool and car lights); 1 = as measured | "Track lights" off or "Light strength" 0: no lamp part | panel, `--cockpitlamps=<k>` | drive past lamps (TR4, CY2 tunnel), column "lamps" |
 | Probe rate | `Cockpit.probe_every` | 1 | 0, 1, 2, ... | the probe renders every n-th frame; 0 = no probe (fallback: the unshadowed scene light) | n > 1: the light updates less often | `--cockpitprobe=<n>` | `verify/cockpit_light.gd --perf` |
 | Dark scene factor | `COCKPIT_DARK` | 0.75 | 0 ... 1 | × the sun / ambient part in a `"dark"` scene without its own `"cockpit"` (every T variant) | not the lamps | constant | screenshot of a T variant |
-| Scene factor per track | `LIGHT_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.3, TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is lit like a day (sun 50°), so it needs a low value | edit the table | screenshot |
+| Scene factor per track | `LIGHT_SCENE` / `DAY_SCENE` field `"cockpit"` (scene_light.gd) | TR3 0.6, TR4 0.6 (`DAY_SCENE`), TR7 0.65 (variants inherit) | 0 ... 1 | replaces `COCKPIT_DARK` / 1 for that scene | TR4's night is measured against its brighter `LIGHT_SCENE` light (1.1.3) | edit the table | screenshot |
 | Tint | `COCKPIT_TINT` | 0.6 | 0 ... 1 | share of the light's hue (evening sun, sodium lamps) | 0 = grey dimming only; "Cockpit light range" scales what is left (0.6 × 0.45 at the defaults) | constant | screenshot T variant |
 | Probe place | `PROBE_POS`, `PROBE_TILT_DEG` | (0, -0.25, 0.45) m, 20° | - | where the probe sits in the camera's frame (x right, y up, z forward) and how far its normal leans back from the camera's up towards the driver; more tilt: the sun from behind counts more, from ahead less (normalised away in daylight) | the reference uses the same normal | constant | `verify/cockpit_light.gd --check-sun` on AL1 |
 | Probe size | `PROBE_QUAD`, `PROBE_PX`, `PROBE_SAMPLES` | 0.1 m, 32 x 16, 4 | PROBE_PX not below 32 x 16 | quad edge, viewport size (one quad per half), sample grid per quad | smaller viewports lose pool lights (1.9 limits) | constant | column "lamps" against "pool" |
@@ -2108,8 +2109,8 @@ The painted sea of CL1 / CL3 and the mountain lake of AL2 / AL22 as water to the
 
 ### 3.1 Scene light and data files
 
-Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L at 50°. The day tracks and TR4 get other
-values from the new day light, on by default: table in 1.1.3.
+Effective defaults (sliders at 1 / 1 / 0): ambient = 0.4 × factor, sun 0.8, L at 50°. On the day tracks and TR4
+the day light lies over these values (table in 1.1.3); there they are the base of the T variants.
 
 | Track | `LIGHT_SCENE` | Ambient / sun / L | tunnels_ | street_ (gain) | fire_ | edge_ | signs_ | towers_ | foundry_ | emissive_ | props_ (research only) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -2286,7 +2287,7 @@ Bloom: `GLOW_INTENSITY` 0.8 on every track (no `bloom` entry yet). Haze density 
 | TR3 | 0.004 + zones: 0.010 / 0.0018 | 33 % / 86 %; valley 63 % / 99 %; heights 16 % / 59 % | #93989e (sampled) | misty, "enchanted" (TODO "Misty mood, TR3"); zone fog below |
 | TR4 | 0.0025 | 22 % / 71 % | (0.11, 0.12, 0.15) set (sampled #000000 = the mountain silhouette) | night city haze; a black haze would only darken |
 
-None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05). With the new day light (1.1.3) AL1,
+None of these is tuned in the game yet (one screenshot each of TR3 and TR4, 2026-12-05). By day (1.1.3) AL1,
 AL2, AL22, AL3, CY1 and TR2 have a haze of 0.0005 (AL1 0.0004) with a colour of their own, TR4 a bluer one; on AL1, AL2, AL22
 and CY1 the painted ground band gets it too (1.6 "Horizon haze").
 
@@ -2531,7 +2532,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
 ## 4. Known limits and open points
-- **New day light (2026-12-27, 1.1.3):** judged on one or two spots per track, not in the game yet. Long stretches in the
+- **Day light (2026-12-27, 1.1.3):** tuned on one or two spots per track. Long stretches in the
   shade (AL2's rock cuttings, CY2's walls) are much darker than before.
 - **Post extras (2026-12-15, 1.11):** The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's
   forest roof, TR7's hall or a night track; its values and the colour grades are first guesses, not checked in the game.
