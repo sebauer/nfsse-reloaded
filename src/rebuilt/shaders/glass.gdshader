@@ -30,7 +30,7 @@ void fragment() {
 		if (abs(h.x - 0.5 * r1 - 0.25) < 0.09 && abs(h.y - 0.40) < 0.08) c = mix(vec3(0.25, 0.32, 0.36), vec3(0.45, 0.30, 0.18), r2);                                    // a picture
 		if (shop > 0.5) { float sh = step(0.5, fract(h.y * 4.0)) * 0.4 + 0.6; c = mix(c, vec3(0.45, 0.36, 0.26) * sh, step(0.35, fract(h.x * 3.0 + r2))); }
 	}
-	vec3 day = mix(0.60, mix(0.10, 0.34, shop), smoothstep(0.0, 1.0, dz)) * inside * mix(vec3(1.0), vec3(1.12, 0.96, 0.78), shop);                                                          // daylight falls off into the room
+	vec3 day = mix(0.60, mix(0.10, 0.20, shop), smoothstep(0.0, 1.0, dz)) * inside * mix(vec3(1.0), vec3(1.12, 0.96, 0.78), shop);                                                          // daylight falls off into the room
 	c *= day; c += vec3(1.0, 0.72, 0.42) * 0.9 * shop * smoothstep(0.30, 0.0, abs(h.y - 0.12)) * (0.4 + 0.6 * r1);
 	// curtains: sheer ones drawn to different widths, heavy ones at the sides
 	float open = mix(0.10, 0.95, r1 * r1 + 0.2), w = abs(q.x - 0.5) * 2.0; float fold = 0.80 + 0.20 * sin(q.x * 85.0 + 3.0 * sin(q.x * 13.0 + r2 * 6.0));

@@ -29,6 +29,15 @@ uniform vec3 needles = vec3(0.15, 0.105, 0.05);
 uniform float crossings[8];                                // zebra crossings (m along the course; < -1e5 = none)
 uniform float mouths[8];                                   // side streets that open into the road on its left (the same)
 
+varying flat vec2 next;                                    // the crossing and the mouth nearest to this piece (m along)
+void vertex() {
+	next = vec2(-1e6);
+	for (int i = 0; i < 8; i++) {
+		if (abs(UV.y - crossings[i]) < abs(UV.y - next.x)) next.x = crossings[i];
+		if (abs(UV.y - mouths[i]) < abs(UV.y - next.y)) next.y = mouths[i];
+	}
+}
+
 float band(float x, float c, float half_w, float w) { return clamp((half_w - abs(x - c)) / w + 0.5, 0.0, 1.0) * clamp(2.0 * half_w / w, 0.0, 1.0); }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 17351.7); }
 
@@ -70,7 +79,7 @@ void fragment() {
 	}
 	// the mouth of a side street: asphalt with rounded corners through the pavement
 	float mouth = 0.0;
-	if (x < 0.0) for (int i = 0; i < 8; i++) { float q = 1.0 - clamp(d / 3.2, 0.0, 1.0); mouth = max(mouth, clamp((3.9 + 3.2 * (1.0 - sqrt(max(1.0 - q * q, 0.0))) - abs(s - mouths[i])) / ws + 0.5, 0.0, 1.0)); }
+	if (x < 0.0 && abs(s - next.y) < 8.0) { float q = 1.0 - clamp(d / 3.2, 0.0, 1.0); mouth = clamp((3.9 + 3.2 * (1.0 - sqrt(max(1.0 - q * q, 0.0))) - abs(s - next.y)) / ws + 0.5, 0.0, 1.0); }
 	// --- the asphalt ---
 	float town = smoothstep(7.5, 9.5, vr);
 	vec3 t1 = texture(road_diff, p / 2.1).rgb, t2 = texture(road_diff, vec2(s, -x) / 7.9 + 0.31).rgb;
@@ -78,7 +87,7 @@ void fragment() {
 	float lw = mix(3.6, vr * 0.5, step(7.0, vr)); float lane = x < 0.0 ? min(-x, 99.0) : mod(x, lw); float lm = x < 0.0 ? vl * 0.5 : lw * 0.5;       // m into the lane, its middle
 	float tracks = exp(-pow((abs(lane - lm) - 0.80) / 0.34, 2.0)), oil = exp(-pow((lane - lm) / 0.42, 2.0));
 	vec3 col = asphalt * mix(1.0, grain, 0.85) * mix(1.0, grain2, 0.35) * (0.80 + 0.22 * n.r + 0.26 * m.b);
-	col *= 1.0 - 0.15 * tracks * (0.4 + l.b) - 0.16 * oil * (0.35 + 0.9 * l.g);
+	col *= 1.0 - 0.24 * tracks * (0.4 + l.b) - 0.16 * oil * (0.35 + 0.9 * l.g);
 	rough = 0.88 - 0.10 * tracks * (0.4 + l.b) - 0.06 * oil; spec = 0.38;
 	bump = texture(road_nor, p / 2.1).xyz * 2.0 - 1.0; bump.xy *= 1.0 - 0.45 * tracks;
 	// repairs: rectangles of younger asphalt, their edges sealed
@@ -104,8 +113,8 @@ void fragment() {
 	float stay = smoothstep(0.10, 0.50, n.b * 0.55 + m.g * 0.30 + 0.30 * f.g + 0.10 - 0.22 * (grain - 1.0) - 0.10 * tracks);
 	float centre = mix(band(x, 0.0, 0.07, wx) * dash, band(abs(x), 0.15, 0.06, wx), town);
 	float white = max(band(x, vr * 0.5, 0.065, wx) * long_dash * town, band(d, -0.42, 0.07, wx) * (1.0 - mouth));
-	for (int i = 0; i < 8; i++) {
-		float q = s - crossings[i];
+	{
+		float q = s - next.x;
 		if (abs(q) < 8.0) {
 			float on = 1.0 - smoothstep(-ws, ws, abs(q) - 1.9); float stop = max(band(q, -4.6, 0.22, ws) * step(0.0, x), band(q, 4.6, 0.22, ws) * step(x, 0.0)) * step(-vl + 0.7, x) * step(x, vr - 0.7);
 			white = max(white * step(4.4, abs(q)), max(band(mod(x + 40.0, 1.0), 0.5, 0.26, wx) * on * step(d, -0.55), stop)); centre *= step(4.4, abs(q));

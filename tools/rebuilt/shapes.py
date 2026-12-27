@@ -51,31 +51,6 @@ class Shapes:
             m.add(v, f, np.array(col), True)
         return m
 
-    def pine_umbrella(self, seed=0, far=False):
-        m = Mesh(); c = self.c
-        pts = [(0, 0, 0), (0.25, 2.6, 0.1), (0.1, 5.2, 0.35), (0.35, 7.4, 0.2)]
-        m.tube(pts, [0.42, 0.3, 0.25, 0.18], c("trunk"), 4 if far else 7, True, False)
-        rng = np.random.default_rng(seed + 5)
-        if far:
-            m.blob((0.3, 8.3, 0.2), (4.3, 1.5, 4.1), c("leaf_pine"), 1, 0.2, seed)
-            return m
-        for az in (0.4, 2.3, 4.2, 5.4):
-            e = (0.3 + 2.4 * math.sin(az), 7.6, 0.2 + 2.4 * math.cos(az))
-            m.tube([(0.12, 5.0, 0.33), e], [0.14, 0.07], c("trunk"), 4, True, False)
-        for i in range(8):
-            az = i * 2.4; r = 2.7 * math.sqrt((i + 0.4) / 8)
-            m.blob((0.3 + r * math.sin(az), 8.35 - 0.12 * r + rng.uniform(-0.15, 0.25), 0.2 + r * math.cos(az)),
-                   (1.75, rng.uniform(0.75, 1.0), 1.75), c("leaf_pine", rng.uniform(0.88, 1.18)), 1, 0.3, seed + i, under=0.4)
-        return m
-
-    def cypress(self, seed=0, far=False):
-        m = Mesh(); c = self.c
-        m.bar((0, 0, 0), (0, 1.2, 0), 0.16, c("trunk"))
-        prof = [(0.45, 0.6), (0.95, 2.0), (1.0, 4.2), (0.82, 6.6), (0.45, 8.6), (0.03, 9.9)]
-        m.revolve(prof, [c("leaf_deep", k) for k in (0.6, 0.85, 1.0, 1.12, 1.2)], 5 if far else 8, True)
-        if not far: m.displace(0.22, 1.1, seed)
-        return m
-
     def conifer(self, seed=0, far=False):
         """A tall fir: tiers of drooping skirts, bare trunk below."""
         m = Mesh(); c = self.c; rng = np.random.default_rng(seed)
@@ -92,36 +67,6 @@ class Shapes:
             base = c("leaf_deep" if seed % 2 else "leaf_pine", 0.8 + 0.35 * t + rng.uniform(-0.06, 0.06))
             col = np.array([shade(base, 0.95 + 0.25 * (j % 2)) for j in range(k)] + [shade(base, 1.1), shade(base, 0.32)])
             m.add(v, [(j, (j + 1) % k, k) for j in range(k)] + [((j + 1) % k, j, k + 1) for j in range(k)], col, not far)
-        return m
-
-    def broadleaf(self, seed=0, far=False, crown="leaf_fresh"):
-        m = Mesh(); c = self.c; rng = np.random.default_rng(seed + 3)
-        m.tube([(0, 0, 0), (0.1, 2.5, 0.1), (0, 5.2, 0)], [0.36, 0.26, 0.14], c("trunk", 0.85), 4 if far else 6, True, False)
-        if far:
-            m.blob((0, 7.4, 0), (3.3, 3.2, 3.3), c(crown, 0.95), 1, 0.25, seed)
-            return m
-        for i in range(15):
-            az = i * 2.4; q = (i + 0.5) / 15
-            y = 4.6 + 5.8 * q; r = 2.9 * math.sin(PI * (0.25 + 0.68 * q))
-            m.blob((r * math.sin(az), y, r * math.cos(az)), (rng.uniform(1.15, 1.7), rng.uniform(0.8, 1.15), rng.uniform(1.15, 1.7)), c(crown, rng.uniform(0.78, 1.18) * (0.72 + 0.4 * q)), 1, 0.45, seed + i, under=0.36)
-        return m
-
-    def olive(self, seed=0, far=False):
-        m = Mesh(); c = self.c; rng = np.random.default_rng(seed + 9)
-        m.tube([(0, 0, 0), (0.25, 1.0, 0.1), (-0.05, 2.1, 0.1)], [0.3, 0.2, 0.12], c("trunk", 0.95), 4 if far else 5, True, False)
-        if far:
-            m.blob((0, 3.1, 0), (2.0, 1.4, 1.9), c("leaf_olive", 0.95), 1, 0.25, seed); return m
-        for i in range(5):
-            az = i * 2.5; r = 1.15 * (i > 0)
-            m.blob((r * math.sin(az), 3.0 + rng.uniform(-0.25, 0.5), r * math.cos(az)), rng.uniform(0.95, 1.3), c("leaf_olive", rng.uniform(0.82, 1.12)), 1, 0.3, seed + i, under=0.45)
-        return m
-
-    def shrub(self, seed=0, far=False):
-        m = Mesh(); c = self.c; rng = np.random.default_rng(seed + 21)
-        for i in range(1 if far else 3):
-            az = i * 2.4 + seed; r = 0.55 * (i > 0)
-            m.blob((r * math.sin(az), 0.42 + 0.12 * i, r * math.cos(az)), (rng.uniform(0.75, 1.05), rng.uniform(0.6, 0.85), rng.uniform(0.75, 1.05)),
-                   c("scrub", rng.uniform(0.8, 1.25)), 0 if far else 1, 0.35, seed + i, under=0.4)
         return m
 
     def agave(self, seed=0):
@@ -181,14 +126,6 @@ class Shapes:
         return m
 
     # ------------------------------------------------------------------ street furniture
-    def lamp(self):
-        m = Mesh(); c = self.c("white", 0.95)
-        m.tube([(0, 0, 0), (0, 0.8, 0)], [0.16, 0.11], self.c("navy"), 6, False)
-        m.tube([(0, 0.8, 0), (0, 8.2, 0), (0, 8.9, 0.5), (0, 9.1, 1.6)], [0.09, 0.07, 0.06, 0.05], c, 5, True)
-        m.box(0, 9.0, 1.7, 0.34, 0.12, 0.9, c)
-        m.box(0, 5.2, -0.62, 0.05, 2.3, 0.9, self.c("coral")); m.bar((0, 7.4, 0), (0, 7.4, -1.05), 0.03, c); m.bar((0, 5.25, 0), (0, 5.25, -1.05), 0.03, c)
-        return m
-
     def pole(self):
         m = Mesh(); c = self.c("timber", 0.75)
         m.tube([(0, -1, 0), (0, 9.5, 0)], [0.17, 0.12], c, 6, True)
@@ -197,45 +134,9 @@ class Shapes:
             for z in (-1.0, -0.4, 0.4, 1.0): m.box(0, y, z, 0.09, 0.16, 0.09, self.c("steel"))
         return m
 
-    def bench(self):
-        m = Mesh(); w = self.c("timber"); s = self.c("dark")
-        m.box(0, 0.42, 0, 1.9, 0.07, 0.5, w); m.box(0, 0.62, -0.27, 1.9, 0.32, 0.06, w)
-        for x in (-0.75, 0.75): m.box(x, 0, 0, 0.07, 0.42, 0.45, s)
-        return m
-
     def post(self):
         m = Mesh()
         m.box(0, -0.2, 0, 0.13, 1.05, 0.09, self.c("white")); m.box(0, 0.62, 0, 0.135, 0.14, 0.095, self.c("signal")); m.box(0, 0.85, 0, 0.13, 0.05, 0.09, self.c("dark"))
-        return m
-
-    def bollard(self):
-        m = Mesh(); m.revolve([(0.11, 0), (0.1, 0.72), (0.13, 0.78), (0.05, 0.92), (0.0, 0.93)], self.c("navy"), 7, True); return m
-
-    def parasol(self, col):
-        m = Mesh(); a = self.c(col); w = self.c("white")
-        m.bar((0, -0.3, 0), (0, 2.3, 0), 0.03, w)
-        n = 8; an = np.arange(n) / n * 2 * PI
-        v = [(1.45 * math.sin(x), 1.95, 1.45 * math.cos(x)) for x in an] + [(0, 2.45, 0)]
-        for k in range(n): m.add([v[k], v[(k + 1) % n], v[n]], [(0, 1, 2)], a if k % 4 else w)
-        for x in (-0.8, 0.8):
-            m.box(x, 0.25, 0.5, 0.62, 0.08, 1.35, w); m.add([(x - .31, .33, -.17), (x + .31, .33, -.17), (x + .31, .78, -.65), (x - .31, .78, -.65)], [(0, 1, 2), (0, 2, 3)], w)
-        return m
-
-    def beach_hut(self, col):
-        m = Mesh(); a = self.c(col); w = self.c("white")
-        m.box(0, 0, 0, 2.2, 0.35, 2.6, self.c("timber")); m.box(0, 0.35, 0, 2.0, 2.0, 2.2, a)
-        self.gable(m, 0, 2.35, 0, 2.3, 0.95, 2.7, w, a)
-        m.box(0, 0.35, 1.11, 0.85, 1.75, 0.04, w)
-        return m
-
-    def guard_tower(self):
-        m = Mesh(); w = self.c("white"); s = self.c("signal"); t = self.c("timber")
-        for x in (-1.2, 1.2):
-            for z in (-1.1, 1.1): m.bar((x * 1.25, -0.4, z * 1.25), (x, 2.4, z), 0.09, t)
-        m.box(0, 2.4, 0.2, 3.2, 0.14, 3.6, t); m.box(0, 2.54, -0.3, 2.3, 1.9, 2.0, w); m.box(0, 3.35, 0.71, 1.8, 0.75, 0.05, self.c("glass", 1, 0.8))
-        m.box(0, 4.44, 0, 3.4, 0.16, 3.4, s); m.box(0, 2.9, 1.95, 3.1, 0.07, 0.07, w)
-        m.add([(-.6, 2.4, 2.0), (.6, 2.4, 2.0), (.6, -0.2, 5.2), (-.6, -0.2, 5.2)], [(0, 1, 2), (0, 2, 3)], t)
-        m.bar((1.4, 4.5, -1.3), (1.4, 7.0, -1.3), 0.04, w); m.add([(1.4, 6.9, -1.3), (1.4, 6.0, -1.3), (1.4, 6.45, -2.7)], [(0, 1, 2)], s)
         return m
 
     def boat(self, sail=True, col="white"):
@@ -310,136 +211,11 @@ class Shapes:
         else: f = [(1, 0, 4), (1, 4, 5), (3, 2, 5), (3, 5, 4), (0, 3, 4), (2, 1, 5)]
         return m.add(v, f, roof)
 
-    def windows(self, m, w, d, floors, fh=3.0, y0=0.0, bay=2.8, sides=True, col="glass"):
-        g = self.c(col, 1, 0.7)
-        for fl in range(floors):
-            y = y0 + fl * fh + 0.95
-            nx = max(int(w / bay), 1)
-            for i in range(nx):
-                x = (i + 0.5) / nx * w - w / 2
-                for s in (1, -1):
-                    v = [(x - 0.5, y, s * (d / 2 + 0.03)), (x + 0.5, y, s * (d / 2 + 0.03)), (x + 0.5, y + 1.45, s * (d / 2 + 0.03)), (x - 0.5, y + 1.45, s * (d / 2 + 0.03))]
-                    m.add(v, [(0, 1, 2), (0, 2, 3)], g)
-            if sides:
-                nz = max(int(d / bay), 1)
-                for i in range(nz):
-                    z = (i + 0.5) / nz * d - d / 2
-                    for s in (1, -1):
-                        v = [(s * (w / 2 + 0.03), y, z - 0.5), (s * (w / 2 + 0.03), y, z + 0.5), (s * (w / 2 + 0.03), y + 1.45, z + 0.5), (s * (w / 2 + 0.03), y + 1.45, z - 0.5)]
-                        m.add(v, [(0, 1, 2), (0, 2, 3)], g)
-
-    def side_windows(self, m, x, d, y, col, cx=0.0, cz=0.0):
-        """A row of windows on both end walls (at +-x) of a building of depth d."""
-        n = max(int(d / 3.4), 2)
-        for s in (-1, 1):
-            for k in range(n): m.box(cx + s * (x + 0.02), y, cz + ((k + 0.5) / n - 0.5) * d * 0.92, 0.05, 1.7, 1.5, col)
-
-    def house(self, kind):
-        """Town houses, white walls (the instance colour tints them)."""
-        m = Mesh(); w = self.c("white"); r = self.c("terracotta")
-        if kind == 0:                                                     # two floors, hip roof
-            m.box(0, -4, 0, 10, 10, 9, w); self.hip(m, 0, 6, 0, 10, 2.1, 9, r); self.windows(m, 10, 9, 2)
-        elif kind == 1:                                                   # three floors, narrow, gable to the street
-            m.box(0, -4, 0, 8, 13, 11, w); self.gable(m, 0, 9, 0, 8, 2.4, 11, r, w); self.windows(m, 8, 11, 3)
-        elif kind == 2:                                                   # flat roofed cube with a terrace storey
-            m.box(0, -4, 0, 12, 10, 10, w); m.box(0, 6, 0, 12.3, 0.35, 10.3, shade(w, 0.85)); m.box(-2, 6.35, -1, 7, 2.9, 7, w); self.windows(m, 12, 10, 2)
-            m.box(3.8, 6.35, 1.0, 3.6, 0.1, 7, self.c("timber")); m.box(-2, 7.1, 2.52, 5, 1.7, 0.05, self.c("glass", 1, 0.7))
-        else:                                                             # long, two wings
-            m.box(0, -4, 0, 15, 10, 8, w); self.hip(m, 0, 6, 0, 15, 1.9, 8, r); m.box(4.5, -4, 4.5, 6, 13, 7, w); self.hip(m, 4.5, 9, 4.5, 6, 1.7, 7, r); self.windows(m, 15, 8, 2)
-        return m
-
     def villa(self):
         m = Mesh(); w = self.c("white"); g = self.c("glass", 1, 0.8)
         m.box(0, -5, 0, 18, 8.4, 11, w); m.box(0, 0.3, 5.52, 15, 2.6, 0.05, g); m.box(0, 3.4, 0.6, 19.5, 0.4, 13.5, w)
         m.box(-3, 3.8, -1, 10.5, 3.1, 8, w); m.box(-3, 4.1, 3.02, 8.8, 2.3, 0.05, g); m.box(-3, 6.9, -0.6, 12, 0.35, 10.2, w)
         m.box(0, -5, 10.5, 16, 5.0, 8, self.c("paver")); m.box(1.5, 0.02, 11, 9, 0.05, 4.4, self.c("turquoise", 1.2, 0.8))
-        return m
-
-    # ------------------------------------------------------------------ hotels (one-off)
-    def hotel(self, kind, w, d, floors, col, acc, seed=0):
-        m = Mesh(); C, A, W = self.c(col), self.c(acc), self.c("white"); g = self.c("glass", 1, 0.8); g2 = self.c("glass", 1.5, 0.8)
-        fh = 3.3; H = 4.6 + floors * fh; rng = np.random.default_rng(seed)
-
-        def ground(w, d):
-            m.box(0, -3, 0, w, 7.2, d, C); m.box(0, 0.4, d / 2 + 0.03, w * 0.92, 3.0, 0.06, g)
-            n = max(int(w / 5), 2)
-            for i in range(n + 1): m.box((i / n - 0.5) * w * 0.94, 0, d / 2 + 2.3, 0.45, 3.7, 0.45, W)
-            m.box(0, 3.7, d / 2 + 1.3, w * 0.98, 0.5, 3.1, W)
-            for i in range(n):                                            # awnings
-                x = ((i + 0.5) / n - 0.5) * w * 0.94
-                m.add([(x - w / n * .42, 3.5, d / 2 + 2.8), (x + w / n * .42, 3.5, d / 2 + 2.8), (x + w / n * .42, 2.6, d / 2 + 4.4), (x - w / n * .42, 2.6, d / 2 + 4.4)],
-                      [(0, 2, 1), (0, 3, 2)], A if i % 2 else W)
-
-        def slab(x, y, z, ww, dd, balcony=1.5, both=True):
-            m.box(x, y, z, ww, fh, dd, C if seed % 2 else shade(C, 0.96))
-            m.box(x, y + 0.35, z + dd / 2 + 0.02, ww * 0.95, fh - 0.75, 0.05, g if int(y) % 2 else g2)
-            m.box(x, y, z + dd / 2 + balcony / 2, ww, 0.22, balcony, W, open_bottom=False); m.box(x, y + 0.22, z + dd / 2 + balcony - 0.05, ww, 0.85, 0.08, A)
-        if kind == "slab":
-            ground(w, d)
-            for i in range(floors): slab(0, 4.2 + i * fh, 0, w * 0.96, d * 0.8)
-            n = max(int(w / 7.5), 3)
-            for i in range(n + 1): m.box((i / n - 0.5) * w * 0.96, 4.2, d * 0.4 + 0.8, 0.28, floors * fh, 1.7, W)
-            m.box(w * 0.25, 4.2 + floors * fh, -1, w * 0.3, 3.4, d * 0.45, C); m.box(0, 4.2 + floors * fh, 0, w * 0.98, 0.7, d * 0.82, W)
-            for s in (-1, 1):
-                for i in range(floors): m.box(s * w * 0.481, 5.2 + i * fh, 0, 0.05, 1.5, d * 0.35, g)
-        elif kind == "steps":
-            ground(w, d)
-            for i in range(floors):
-                t = i / max(floors, 1); ww = w * (0.98 - 0.45 * t); dd = d * (0.95 - 0.42 * t); z = -(d - dd) / 2
-                slab((w - ww) / 2 * (1 if seed % 2 else -1) * 0.7, 4.2 + i * fh, z, ww, dd, 1.8)
-                self.side_windows(m, ww / 2, dd, 5.0 + i * fh, g, (w - ww) / 2 * (1 if seed % 2 else -1) * 0.7, z)
-            m.box(0, 4.2 + floors * fh, -d * 0.2, w * 0.4, 0.5, d * 0.5, W)
-        elif kind == "deco":
-            ground(w, d); R = d * 0.28; h = floors * fh
-            m.box(0, 4.2, 0, w * 0.94, h, d * 0.92, C)
-            for i in range(floors):
-                y = 4.2 + i * fh
-                m.box(0, y + 0.95, d * 0.46 + 0.03, w * 0.94, 1.45, 0.05, g); m.box(0, y + 2.75, d * 0.46 + 0.15, w * 0.96, 0.22, 0.35, W)
-                self.side_windows(m, w * 0.47, d * 0.92, y + 0.95, g)
-            an = np.linspace(-PI / 2, PI / 2, 8); cx = w * 0.47 * (1 if seed % 2 else -1)                    # rounded corner
-            pts = [(cx + R * math.sin(a) * 1.0, d * 0.46 - R + R * math.cos(a) * 1.35) for a in np.linspace(-PI, PI, 13)[:-1]]
-            m.prism(pts, 0, 4.2 + h + 1.6, C, W)
-            for i in range(floors + 1): m.prism([(cx + (q[0] - cx) * 1.05, d * 0.46 - R + (q[1] - d * 0.46 + R) * 1.05) for q in pts], 1.2 + i * fh, 2.5 + i * fh, g)
-            m.box(-cx * 0.15, 4.2 + h, d * 0.44, 1.0, 4.6, 1.5, A); m.box(-cx * 0.15 - 1.6, 4.2 + h, d * 0.44, 0.6, 3.0, 1.2, W); m.box(-cx * 0.15 + 1.6, 4.2 + h, d * 0.44, 0.6, 3.0, 1.2, W)
-            m.box(0, 4.2 + h, 0, w * 0.96, 0.6, d * 0.94, W)
-        elif kind == "grand":
-            ground(w, d); h = floors * fh
-            m.box(0, 4.2, 0, w * 0.96, h, d * 0.86, C); fz = d * 0.43
-            for i in range(floors):
-                n = 9
-                for k in range(n):
-                    x = ((k + 0.5) / n - 0.5) * w * 0.9; y = 4.2 + i * fh
-                    m.box(x, y + 0.5, fz + 0.03, 1.5, 2.1, 0.06, g); m.box(x, y + 0.3, fz + 0.4, 2.0, 0.2, 0.8, W, open_bottom=False)
-            for i in range(floors): self.side_windows(m, w * 0.48, d * 0.86, 4.7 + i * fh, g)
-            for y in (4.2 + 2 * fh, 4.2 + (floors - 1) * fh, 4.2 + h): m.box(0, y - 0.15, 0, w * 0.99, 0.4, d * 0.92, W)
-            m.box(0, 4.45 + h, 0, w * 0.93, 4.2, d * 0.8, A, top=0.82)
-            for k in range(7): m.box(((k + 0.5) / 7 - 0.5) * w * 0.8, 5.1 + h, d * 0.38, 1.6, 1.9, 1.2, W)
-            for s in (-1, 1):                                              # corner towers with domes
-                x = s * w * 0.46; T = 4.2 + h + 3.4; R = 4.2
-                m.revolve([(R, 0), (R, T), (R * 1.12, T + 0.3), (R * 0.98, T + 0.6), (R * 0.93, T + 2.6), (R * 0.68, T + 4.6), (R * 0.25, T + 5.8), (0.12, T + 6.6), (0.03, T + 10)],
-                          [C, W, W, A, A, A, A, W], 12, False, (x, 0, fz - 1.5))
-                for i in range(floors): m.revolve([(R * 1.012, 5.0 + i * fh), (R * 1.012, 6.7 + i * fh)], g, 12, False, (x, 0, fz - 1.5))
-        elif kind == "curve":
-            ground(w * 0.8, d * 0.8); n = 12; R = w * 0.95; a0 = 0.56
-            an = np.linspace(-a0, a0, n)
-            def arc(r): return [(r * math.sin(a), r * math.cos(a) - R * 0.86) for a in an]
-            for i in range(floors):
-                y = 4.2 + i * fh; k = 1 - 0.02 * i
-                o, q = arc(R * 1.0 * k), arc(R * k - d * 0.62)
-                m.prism(o + q[::-1], y, y + fh, C if i % 1 == 0 else W)
-                gl = arc(R * k + 0.04); m.prism(gl + arc(R * k - 0.3)[::-1], y + 0.5, y + fh - 0.35, g)
-                b = arc(R * k + 1.5); m.prism(b + arc(R * k - 0.2)[::-1], y - 0.05, y + 0.18, W, bottom=True)
-                m.prism(b + arc(R * k + 1.4)[::-1], y + 0.18, y + 1.0, A if i % 4 == 0 else W)
-            m.prism(arc(R + 0.6) + arc(R - d * 0.66)[::-1], 4.2 + floors * fh, 4.8 + floors * fh, W)
-        else:                                                              # "tower": a slim point block
-            m.box(0, -3, 0, w * 1.5, 8, d * 1.25, C); m.box(0, 0.4, d * 0.625 + 0.03, w * 1.35, 3.4, 0.06, g)
-            s = w * 0.38
-            for i in range(floors):
-                y = 5 + i * fh; o = [(-s, -s * .8), (-s * .8, -s), (s * .8, -s), (s, -s * .8), (s, s * .8), (s * .8, s), (-s * .8, s), (-s, s * .8)][::-1]
-                m.prism(o, y, y + fh, g if i % 5 else A); m.prism([(a * 1.16, b * 1.16) for a, b in o], y, y + 0.55, W, bottom=True)
-            y = 5 + floors * fh
-            m.box(0, y, 0, s * 2.2, 0.8, s * 2.2, W); m.box(0, y + 0.8, 0, s * 1.1, 4.5, s * 1.1, A); m.bar((0, y + 5, 0), (0, y + 17, 0), 0.16, W)
-        self.top = H
         return m
 
     # ------------------------------------------------------------------ landmarks (one-off)

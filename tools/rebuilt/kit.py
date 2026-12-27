@@ -295,7 +295,7 @@ def hip_roof(m, x, y, z, w, d, h, col, over=0.0):
     m.add(v[:4] - (0, 0.02, 0), [(0, 1, 2), (0, 2, 3)], (0.45, 0.42, 0.38, 0.6), mat="rb_stucco")
 
 
-def house(sh, kind):
+def house(sh, kind, far=False):
     """A town house of the hillside: plaster (white: the instance's tint gives the colour), tiled roof, shutters."""
     m = Mesh(); rng = np.random.default_rng(kind); w, d, n = ((10, 9, 3), (8, 8, 2), (12, 9, 3), (15, 10, 4))[kind]; fh = 3.0; wall = sh.c("white", 0.96); sht = [(0.13, 0.20, 0.17, 0), (0.20, 0.25, 0.29, 0), (0.24, 0.15, 0.09, 0), (0.14, 0.21, 0.16, 0)][kind]
     for k, (yaw, W, at) in enumerate(((0, w, (0, 0, d / 2)), (PI / 2, d, (w / 2, 0, 0)), (-PI / 2, d, (-w / 2, 0, 0)), (PI, w, (0, 0, -d / 2)))):
@@ -304,10 +304,11 @@ def house(sh, kind):
             for j in range(b):
                 x = -W / 2 + (j + 0.5) * q; y = i * fh; door = i == 0 and k == 0 and j == b // 2
                 if rng.uniform() < 0.10 and not door: continue
-                h0, h1 = (0.0, 2.2) if door else (0.95, 2.35); F.glass(x - 0.5, x + 0.5, y + h0, y + h1, 0.02, (x - q / 2, q, y, fh, j, i)); F.box(x - 0.6, x + 0.6, y + h0 - 0.1, y + h0, 0, 0.08, "rb_stucco", wall)
-                if not door:
+                h0, h1 = (0.0, 2.2) if door else (0.95, 2.35); F.glass(x - 0.5, x + 0.5, y + h0, y + h1, 0.02, (x - q / 2, q, y, fh, j, i))
+                if not far: F.box(x - 0.6, x + 0.6, y + h0 - 0.1, y + h0, 0, 0.08, "rb_stucco", wall)
+                if not door and not far:
                     for u in (x - 1.02, x + 0.52): F.flat(u, u + 0.5, y + h0, y + h1, 0.05, "rb_paint", sht)
-        if k == 0 and kind in (0, 3): F.balcony(-W * 0.3, W * 0.3, fh, 1.2, wall, "bars", (0.05, 0.05, 0.05, 0), 0.16)
+        if k == 0 and kind in (0, 3) and not far: F.balcony(-W * 0.3, W * 0.3, fh, 1.2, wall, "bars", (0.05, 0.05, 0.05, 0), 0.16)
     if kind == 1:
         for yaw, W, at in ((0, w, (0, n * fh, d / 2)), (PI / 2, d, (w / 2, n * fh, 0)), (-PI / 2, d, (-w / 2, n * fh, 0)), (PI, w, (0, n * fh, -d / 2))): Face(m, at, yaw).box(-W / 2, W / 2, 0, 0.8, -0.25, 0, "rb_stucco", wall, back=True)
         Face(m, (0, n * fh, 0), 0).quad([(-w / 2, 0.05, -d / 2), (w / 2, 0.05, -d / 2), (w / 2, 0.05, d / 2), (-w / 2, 0.05, d / 2)], "rb_concrete", (0.45, 0.40, 0.34, 0)); m.box(w * 0.2, n * fh, -1, 3, 2.3, 3, wall)

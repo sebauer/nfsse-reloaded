@@ -201,7 +201,7 @@ class Scenery:
 
     def streets(self):
         for st in self.t["streets"]:
-            n = st["node"]; a = np.concatenate([[0.0, 2.0], np.arange(5.0, st["len"] + 1, 6.0)])
+            n = st["node"]; a = np.concatenate([[0.12, 2.0], np.arange(5.0, st["len"] + 1, 6.0)])
             p, o = self.at(np.full(len(a), float(n)), -1, a)
             y = self.ground(p[:, [0, 2]]); y[:3] = p[0, 1] - 0.08
             d = np.array([-o[0][2], 0, o[0][0]]); m = self.m(self.chunk(n))
@@ -209,6 +209,8 @@ class Scenery:
             m.sweep(base, side, [(-3.9, 0.13), (3.9, 0.13)], (0.130, 0.127, 0.123, 0), mat="rb_asphalt"); m.sweep(base[2:], side[2:], [(-0.06, 0.145), (0.06, 0.145)], (0.6, 0.59, 0.55, 0), mat="rb_paint")
             for sg in (-1, 1):
                 m.sweep(base, side, [(sg * 3.9, 0.1), (sg * 3.9, 0.27), (sg * 4.2, 0.27)], K, mat="rb_kerb"); m.sweep(base, side, [(sg * 4.2, 0.27), (sg * 6.6, 0.27)], (0.40, 0.355, 0.285, 0.0), mat="rb_slabs"); m.sweep(base, side, [(sg * 6.6, 0.27), (sg * 6.6, -0.5)], K, mat="rb_concrete")
+            for s0, s1, col, mat, y1 in ((n - 0.66, n + 0.66, (0.130, 0.127, 0.123, 0), "rb_asphalt", 0.05), (n - 1.1, n - 0.66, (0.40, 0.355, 0.285, 0.0), "rb_slabs", 0.19), (n + 0.66, n + 1.1, (0.40, 0.355, 0.285, 0.0), "rb_slabs", 0.19)):
+                self.strip(s0, s1, -1, 0.0, 0.0, -0.05, y1 - 0.02, col, 0.22, mat); self.strip(s0, s1, -1, 0.0, 0.9, y1 - 0.02, y1, col, 0.22, mat)                 # closes the wedge between the bend of the road and the straight street
             rng = np.random.default_rng(n)
             for k in range(3, len(a) - 1, 2):                          # street trees climbing the hill
                 for sg in (-1, 1):
@@ -616,7 +618,7 @@ class Scenery:
         L["pine_tall"] = (self.tall_pine(), self.tall_pine(True))
         for name in ("agave", "tuft", "fern", "pole", "post", "villa"): L[name] = (getattr(s, name)(), None)
         L["rock_a"] = (s.rock(3), None); L["rock_red"] = (s.rock(5, "rock_red"), None)
-        for k in range(4): L[f"house_{k}"] = (kit.house(s, k), None)
+        for k in range(4): L[f"house_{k}"] = (kit.house(s, k), kit.house(s, k, True))
         for k in ("coral", "butter", "turquoise", "sky", "rose"): L["hut_" + k] = (fit.beach_hut(s.c(k, 0.75)), None)
         for k in range(3): L[f"turbine_{k}"] = (s.turbine(0.4 + 0.7 * k), None)
         L["boat_sail"] = (s.boat(True), None); L["boat_motor"] = (s.boat(False, "sky"), None); L["sail_out"] = (s.sail_out(), None)

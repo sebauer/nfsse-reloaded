@@ -17,12 +17,14 @@ const SHADERS := "res://src/rebuilt/shaders/"
 ## Texture sets of the shaders that are not a plain surface: shader -> name in the shader -> set.
 const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "dry_ground_rocks", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"grass": "lawn", "sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "dry": "ground037"}}
-const LOD_NEAR := 330.0          # m from which a plant with a "__far" version is drawn as that
+const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
+const LOD := {"broadleaf": 160.0, "olive": 140.0, "ficus": 160.0, "cypress": 160.0, "pine_umbrella": 180.0, "house_": 220.0, "shrub": 130.0, "conifer": 220.0}         # ... of some sooner
+const CELL := 110.0
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
-const REACH := {"tuft": 260.0, "fern": 200.0, "agave": 320.0, "bench": 500.0, "post": 420.0, "shrub": 900.0, "hut_": 1400.0, "parasol_": 1400.0, "rock_": 1800.0,
+const REACH := {"tuft": 260.0, "fern": 200.0, "agave": 320.0, "bench": 500.0, "post": 420.0, "shrub": 900.0, "hut_": 1400.0, "rock_": 1800.0,
 	"lamp": 1100.0, "pole": 1100.0, "guard_tower": 1600.0, "grass_edge": 90.0, "hedge_": 1100.0, "bed_": 600.0, "planter": 1100.0, "path_lamp": 700.0,
 	"bin": 300.0, "bollard": 300.0, "beach_set": 1500.0, "table": 500.0, "signal": 800.0, "crossing_sign": 600.0, "shelter": 1000.0, "volleyball": 900.0, "flag_": 1100.0}
-const NO_SHADOW := ["tuft", "grass_edge", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
+const NO_SHADOW := ["tuft", "grass_edge", "bed_0", "bed_1", "bed_2", "bed_3", "bed_4", "bed_5", "bin", "bollard", "crossing_sign", "volleyball", "fern", "agave", "sail_out", "conifer_far", "pine_umbrella_far"]
 const PLANTS := ["palm", "pine", "cypress", "conifer", "broadleaf", "olive", "shrub", "tuft", "fern", "agave"]                  # (and what else lets light through: the leaf material)
 
 var enabled := false             # --rebuilt / the panel's "Rebuilt track"
@@ -115,27 +117,33 @@ static func _glb(path: String) -> Node3D:
 	if doc.append_from_file(ProjectSettings.globalize_path(path), st, NO_COMPRESSION) != OK: return null
 	return doc.generate_scene(st) as Node3D
 
-## Plants, houses, lamps ... of one zone: a MultiMesh per piece and shape, plants with a second, simpler one far away.
+## Plants, houses, lamps ... of one zone: a MultiMesh per piece and shape; shapes that get simpler
+## early (LOD) in cells of CELL metres, so that the change comes where it should (Godot measures from a MultiMesh's middle).
 func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 	for k: String in zone.get("pieces", {}):
 		for shape: String in zone.pieces[k]:
 			if not lib.has(shape): continue
-			var rows: Array = zone.pieces[k][shape]
-			counts.instances += rows.size()
-			var centre := Vector3.ZERO
-			for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
-			var mm := _multimesh(lib[shape], rows, centre)
-			var near := _place(parent, mm, centre, "%s_%s_%s" % [parent.name, k, shape])
-			var reach := 0.0
+			var all: Array = zone.pieces[k][shape]; counts.instances += all.size()
+			var reach := 0.0; var lod := LOD_NEAR; var two := lib.has(shape + "__far")
 			for p: String in REACH:
 				if shape.begins_with(p) and not shape.ends_with("_far"): reach = REACH[p]
-			if NO_SHADOW.has(shape): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			if lib.has(shape + "__far"):
-				near.visibility_range_end = LOD_NEAR
-				var mf := _multimesh(lib[shape + "__far"], rows, centre)
-				var far := _place(parent, mf, centre, near.name + "_far"); far.visibility_range_begin = LOD_NEAR; far.visibility_range_end = reach
-				far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			else: near.visibility_range_end = reach
+			var by_cell := false
+			for p: String in LOD:
+				if shape.begins_with(p): lod = LOD[p]; by_cell = two
+			var cells := {}
+			for r: Array in all:
+				var c := Vector2i(floori(float(r[0]) / CELL), floori(float(r[2]) / CELL)) if by_cell else Vector2i.ZERO
+				if not cells.has(c): cells[c] = []
+				cells[c].append(r)
+			for rows: Array in cells.values():
+				var centre := Vector3.ZERO
+				for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
+				var near := _place(parent, _multimesh(lib[shape], rows, centre), centre, "%s_%s_%s" % [parent.name, k, shape])
+				if NO_SHADOW.has(shape): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				near.visibility_range_end = lod if two else reach
+				if two:
+					var far := _place(parent, _multimesh(lib[shape + "__far"], rows, centre), centre, near.name + "_far"); far.visibility_range_begin = lod; far.visibility_range_end = reach
+					far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _place(parent: Node3D, mm: MultiMesh, at: Vector3, n: String) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.name = n; mi.position = at; parent.add_child(mi); mi.add_to_group("rebuilt_inst")
