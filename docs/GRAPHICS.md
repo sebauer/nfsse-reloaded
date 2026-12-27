@@ -2432,9 +2432,10 @@ missing) is reported once and the game's model stays.
   that spins; every other mesh is body, with its own wheel arches. Along the car the model is moved so that the
   midpoint of its axles lies on the game model's.
 - The game's model is still built, only its meshes (body, well liners, 3D tyres) are hidden. Suspension, travel limits,
-  steering and rolling move the GLB's parts through the same nodes; physics and collision box do not know about it; the
-  headlight beams' and glare's place comes from `data/lights/cars.json`. From the GLB come the wheels' centre, radius
-  and width (rolling speed, skid marks, smoke) and the body's bounds.
+  steering and rolling move the GLB's parts through the same nodes; physics and collision box do not know about it. From
+  the GLB come the wheels' centre, radius and width (rolling speed, skid marks, smoke), the body's bounds and the place
+  of the headlight beams, glare and rear light (centre of the `head` / `tail` lamps, `CarMesh.lamp_pos`; without such a
+  lamp `data/lights/cars.json`).
 - Materials: `cls_<class>__<name>`, class = `paint`, `glass`, `trim`, `chrome`, `rubber` or `light`, get
   `BODY_LIT_SHADER` with that class as a constant, so "Car materials", the light reflections and the panel settings
   apply. Taken from the GLB: base colour × its texture (tiled), the normal map (needs tangents), double-sided, alpha

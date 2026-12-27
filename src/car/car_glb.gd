@@ -115,6 +115,7 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		var b: AABB = (q[1] as Transform3D) * (q[0] as Mesh).get_aabb()
 		box = b if box.size == Vector3.ZERO else box.merge(b)
 	m.body_box = AABB(box.position + root.position, box.size)
+	m.lamp_pos = _lamp_centres(parts[""], shift)
 	for k: String in WHEELS:
 		var w: Dictionary = m.wheels[k]
 		var c: Vector3 = hub[k] + shift
@@ -138,6 +139,31 @@ static func _to_root(n: Node3D, root: Node) -> Transform3D:
 		if p == root: break
 		p = p.get_parent()
 	return xf
+
+## The left lamp's centre (model frame, area-weighted) of the head and tail lamps: {"front", "tail"}, a kind without a
+## lamp left out. Per kind the surface furthest out along the car counts (not the reflectors of closed pop-up lamps).
+static func _lamp_centres(body: Array, shift: Vector3) -> Dictionary:
+	var out := {}
+	for q: Array in body:
+		var mesh: Mesh = q[0]; var xf: Transform3D = q[1]
+		for i in mesh.get_surface_count():
+			var l := _lamp_of(mesh.surface_get_material(i))
+			if l != Lamp.HEAD and l != Lamp.TAIL: continue
+			var arr := mesh.surface_get_arrays(i)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array(range(v.size()))
+			var sum := Vector3.ZERO; var area := 0.0
+			for t in range(0, idx.size() - 2, 3):
+				var a := xf * v[idx[t]]; var b := xf * v[idx[t + 1]]; var c := xf * v[idx[t + 2]]
+				var mid := (a + b + c) / 3.0
+				if mid.x <= 0.0: continue
+				var w := (b - a).cross(c - a).length()
+				sum += mid * w; area += w
+			if area <= 0.0: continue
+			var key := "front" if l == Lamp.HEAD else "tail"
+			var at := sum / area + shift
+			if not out.has(key) or absf(at.z) > absf((out[key] as Vector3).z): out[key] = at
+	return out
 
 ## The bounds of a wheel's rubber (the whole wheel if it has none) about its centre.
 static func _tyre_box(wheel: Array, hub: Vector3) -> AABB:

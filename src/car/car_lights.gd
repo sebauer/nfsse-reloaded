@@ -445,6 +445,7 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 	# defaults for a car without an entry: the box's front / rear corners
 	var fp := vec(front.get("pos"), Vector3(bb.size.x * 0.35, bb.position.y + bb.size.y * 0.35, bb.end.z - 0.1))
 	var tp := vec(tail.get("pos"), Vector3(bb.size.x * 0.35, bb.position.y + bb.size.y * 0.5, bb.position.z + 0.1))
+	fp = m.lamp_pos.get("front", fp); tp = m.lamp_pos.get("tail", tp)      # an own model's lamps (CarGlb)
 	m.set_lamps(fp, float(front.get("r", 0.12)), CarMesh.MAT_CLASSES.find(str(front.get("cls", "light"))))
 	if spots:
 		var hl := maxf(fp.y, 0.2)
