@@ -13,7 +13,7 @@ surface shows about the texture's own colour (sun 0.8 at 50° elevation + neutra
 linear tonemapper at exposure 1: no filmic or AgX desaturation, and the horizon picture passes through
 unchanged like the track (since 2026-12-16 the Look "Classic"; the default "Modern" puts an AgX film curve, a base
 grade and a vignette on top, calibrated so a lit level surface keeps its brightness: LIGHTING.md 1.11.7). Shadows keep the ambient part (40 %). The sun's shadow uses small biases (0.02 m,
-normal bias 0.5) with sharp near splits, so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
+normal bias 0.5, more at a low sun: LIGHTING.md 1.5.1), so the car's shadow meets the tyres (Godot's defaults 0.1 / 2.0 over
 100 m left a visible gap). Values at the top of `scene_light.gd`.
 
 Light scene per track (Reloaded only, `scene_light.gd` `LIGHT_SCENE`, `apply`): a factor on the ambient and one on
@@ -72,58 +72,65 @@ shadows are weak; e' stays >= 0 and a' <= L. c = 0 with brightness 1 is bit-exac
 Default scene at 50° (s = 0.766), c = 1: ambient 0.08, sun 1.218 (L 1.013 unchanged); TR4 at c = 1: 0.048 / 1.051;
 default scene at c = -1: 0.890 / 0.160; TR3 with brightness 0.6 and c = -0.5: 0.327 / 0.288 (L 0.548; TR3's sun factor 1.0 at 50°
 of before 2026-12-16, LIGHTING.md 1.1.2).
-A large sun angle (soft shadows) helps the misty look further.
 The values go to the environment, the mirror's tunnel environment and the coat's sun glint (`car_sun`, sun colour ×
 energy), so the car's lit shaders and the "Reflect scenery" probe follow. Side effects: faces turned away from the sun
 (car sides, walls in shade) get darker like the shadows, faces steeper towards the sun than level ground get brighter
 (up to e' + a' at normal incidence), and the coat's glint grows with e'. The elevation is read from the sun node in
-`SceneLight.apply` (fixed `SUN_ROTATION_DEG` today; the "Sun angle" slider is the sun disc's size for soft shadows,
-not the elevation). The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
+`SceneLight.apply`. The scene light is still not changed in tunnels. Check: `verify/shadow_contrast.gd`.
 
-Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 500 (the author's choice, 2026-12-05; was 110 from 2026-12-04, 350 before); `--shadowdist=<m>`): up to 80 m
-(the old range) a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). The four splits and the
-fade scale with the distance d so that 80 m gives the old values exactly: split i in m = (old split at 80 m) ×
-(d / 80) ^ (0.5, 0.6, 0.72), fade start = 1 - 16 m / d (the last 16 m fade out, Godot's 0.8 at 80 m). 80 m: 4.8 /
-14.4 / 36 m; 110 m: 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade from 334 m; 500 m (default, the author's choice): 12 / 43 / 135 m. The shadow atlas is 8192 (project.godot,
-`directional_shadow/size`; 16-bit depth, 128 MB instead of 32 MB): at 4096 the car's shadow edge was visibly jagged
-at 350 m, at 8192 it matches the old 80 m / 4096 look (and at 80 m it is a little finer than before). Biases
-unchanged: no acne in the far splits (CL1, CL3, AL1 segment 1405, softness 0 / 1 / 2 and hard), no peter-panning.
-Cost (M4 Pro, 1600×900): video memory +97 MB (240 -> 338 MB); at the 120 Hz cap no frame-time difference, uncapped
-(`--print-fps`, noisy) roughly 300 -> 260 ... 285 FPS in the chase view (about +0.3 ... 0.5 ms), cockpit 140 -> 135.
+Shadow distance (game panel slider "Shadow distance", 80 ... 500 m, default 500 (the author's choice, 2026-12-05; was 110 from 2026-12-04, 350 before); `--shadowdist=<m>`): with 80 m
+a rolling shadow edge ran ahead of the car along rock walls (CL1 1600, CL2). Godot draws the sun shadow in four ranges;
+their ends and the fade follow the distance d: end i in m = (50, 110, 240) × (d / 500) ^ (0.5, 0.6, 0.72), fade
+start = 1 - 16 m / d (the last 16 m fade out). 80 m: 20 / 37 / 64 m; 110 m: 23 / 44 / 81 m; 350 m: 42 / 89 / 186 m;
+500 m: 50 / 110 / 240 m. The shadow atlas is 16384 (project.godot, `directional_shadow/size`; 16-bit depth, 512 MB;
+each range gets 8192²).
 
-Soft shadows (game panel checkbox "Soft shadows" with a softness slider and the row "Sun angle", default on;
-`--hardshadows` / `--softness=<k>` / `--sunangle=<deg>`): Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time
-with `RenderingServer.directional_soft_shadow_filter_set_quality`), shadow blur 1.5 × softness 1.5 = 2.25 and a sun angle of 0.39° (0° since 2026-12-05, see below; defaults: the author's choice, 2026-12-04; were
-softness 1 and 0.02°),
-so the edges get softer with the distance from the caster (PCSS) while the car's shadow stays dark at the tyres.
-The softness slider scales only the blur (0 ... 2 ×, default 1.5); the sun angle is set directly with its own slider
-(0 ... 1°, step 0.01, default 0° since 2026-12-05 (was 0.39°: the PCSS blocker search made TR7's hall entrance drop from ~146 to 44 FPS at 1600x900); greyed out with soft shadows off). Godot's directional PCSS widens far more than a real sun would: at
-0.1° the car's shadow is already a faint smudge, at 0.3 ... 0.6° it disappears (that was mostly the bug below). Godot
-multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne): with the plain 0.02 m bias a small
-softness gave the road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias ×
-blur stays at the hard values' 0.01 m, and the blur stays at least 0.05 (softness 0 = sharpest without acne); from
-softness 1/3 up the bias is the plain 0.02 m. Checked at softness 0 / 0.5 / 1 / 2 and off: no acne on flat road or
-on AL1's steepest stretch (segment 1405, about 20°), chase and cockpit, and the car's shadow still meets the tyres. Off = the old values exactly
-(Godot's default filter Soft Low, blur 0.5, angle 0). Cost: about 0.4 ms per frame in one short run (AL1 chase view, 1600×900).
+Ranges, atlas and softness since 2026-12-27 (the author's choice; before: 12 / 43 / 135 m, 8192, softness 1.5): the
+shadow texel jumped about 3.6 times at the first end, and Godot's blur is a fixed number of texels, so thin shadows were
+pale beyond 12 m and turned dark right in front of the car. Darkest part of a speed-limit sign's shadow 14 m from the
+camera (CY1 node 74 seen from segment 73): 23 % before, 42 % with the lower softness alone, 34 % with the 50 m range and
+atlas 8192, 53 % with 50 m and 16384. A first range of 100 m washed out the car's own shadow. The texel at the car is now
+1.7 cm (0.8 cm before); with the lower softness its shadow edge is about as soft as before. Cost (RX 9070 XT, 1600×900,
+standing): GPU 2.0 -> 2.4 ms per frame, video memory +400 MB.
 
-Godot 4.5 bug in the directional PCSS (found on TR3, 2026-12-04: the car's shadow sharp at the start, ever softer
-up the hill with the same gap to the road): the shader's blocker search radius is (range_pos - range_begin) ×
-tan(angle) with range_pos in view space but range_begin (the cascade's near plane, `renderer_scene_cull.cpp`) in world
-space, so the radius is |C + z·cam| × tan(angle) instead of C × tan(angle) (C = distance from the cascade's near plane,
-about 30 m for the car in the chase view; z·cam = the camera's world position along the sun axis). The softness grew
-with the distance from the world origin along the sun (TR3 start ≈ 0 m, segment 300 ≈ 855 m: the shadow gone), not
-with height as such. Shown by moving the whole scene 800 m along the sun axis: without correction shadow/lit 0.78 ->
-0.93, with it the two images are the same. `SceneLight.sun_softness` (every frame) hands Godot an angle with tan(a') =
-tan(angle) × 100 m / |C + z·cam| (`SUN_SOFT_REF_M`; C computed as Godot does for the cascade that holds the car):
-the panel's angle now means the same everywhere, as Godot draws it 100 m from the near plane. Left over: shadows in
-the far cascades are a little sharper than near ones (their C is larger); a full fix needs Godot's shader.
+Soft shadows (game panel checkbox "Soft shadows" with a softness slider, default on; `--hardshadows` / `--softness=<k>`):
+Godot's High shadow filter (`soft_shadow_filter_quality` in project.godot, switched at run time with
+`RenderingServer.directional_soft_shadow_filter_set_quality`) and a shadow blur of 1.5 × softness (0 ... 2, default 0.65 =
+blur 0.975, the author's choice). Off = Godot's default filter Soft Low and blur 0.5. Cost: about 0.4 ms per frame in one
+short run (AL1 chase view, 1600×900). The edges are equally soft at every distance from the caster: the sun has no disc size
+(`light_angular_distance` 0), because Godot's distance-dependent softening (PCSS) dropped TR7's hall entrance from about 146
+to 44 FPS (1600×900).
+
+Biases: Godot multiplies the depth bias by the blur (at blur 0 even a bias of 1.0 left acne), so a small softness gave the
+road concentric moiré rings (it shadowed itself). Below blur 0.5 the bias is raised so that bias × blur stays at the hard
+values' 0.01 m, and the blur stays at least 0.05 (softness 0 = sharpest without acne); from softness 1/3 up the bias is the
+plain 0.02 m. The normal bias follows blur, filter, sun elevation and atlas size (LIGHTING.md 1.5.1).
 
 Roadside bitmaps (trees, signs, lamps; TRI type 4) are single flat planes, so a plane standing edge-on to the
 fixed sun cast only a thin line: which ones had a shadow depended on the road's direction (CL1: a fifth of them
-nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one now casts its shadow from a copy turned
-about its vertical centre line to face the sun (shadows only, hidden while the prop lies knocked over); the visible
-plane casts none, and its material receives none (the crossing copy would shade half of it; so the car's shadow
-does not fall on signs either). Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
+nearly edge-on, e.g. every palm and lamp along CL1 segment 450). Each one casts its shadow from a copy (shadows only,
+hidden while the prop lies knocked over); the visible plane casts none, and its material receives none (a crossing
+copy would shade half of it; so the car's shadow does not fall on signs either). Where the copy stands depends on
+the picture (`data/lights/prop_shadows.json`, made by hand, per track and glb material):
+
+- `turn`: plants and bodies with depth (trees, cacti, rocks, animals, balloons, barrels). The copy is turned about
+  the plane's vertical centre line to face the sun.
+- `fixed`: flat and built things (signs, gantries, railings, street lamps, banners, buildings). The copy stays in the
+  plane, so the shadow keeps the direction of the gantry or bridge and starts at the foot of the mast. A plane alone
+  would cast only a hairline when the sun shines along it (on CY1, 162 of the 295 fixed props stand within 15 degrees of
+  that), so the copy has a mesh of its own: the plane plus a body with the picture's outline, extruded to both sides
+  (`src/track/prop_shadow_body.gd`). The file gives its depth in m per material: 0.12 for small signs, 0.25 for lamps, 1 for
+  gantry trusses, the width of the post for lattice posts, more for houses and vehicles. Depth 0 (the plane alone) is
+  for light, sparks, water, single-colour pictures and animations whose outline changes (e.g. TR1's fan, TR2's flags,
+  TR4's Ferris wheels).
+
+The body is made at load from the opaque texels of the standard picture, as boxes that stay inside its outline (holes
+stay open); all props of one material and size share it. The triangles the fixed copies cast: 78,888 on CY1, at most
+95,426 (TR6). The T variant keeps the body of the standard picture; the outline differs visibly only on CY2 (chimneys,
+`foreground/11`). A lamp's shadow is clear near the car but still faint beyond about 43 m, where the shadow map's third
+range begins: its texel is 9 cm there (3 cm before it), and the soft filter spreads the 25 cm mast over several texels.
+
+A material missing from the file counts as fixed with depth 0; `verify/prop_shadows.gd` finds missing and unused entries. Two-sided bitmaps (type 6, two planes at right angles) and 3D models are unchanged.
 
 Tunnels (node modes 4, 7, 9, 12, 13): the scene light is not changed there. The sun's shadow of the tunnel roof
 darkens the road by itself, so a tunnel is darker than the game's unlit drawing (on purpose; the earlier tunnel light
@@ -214,8 +221,8 @@ its place in the first half (its sun at 126° is unchanged), the second half sho
 ### Tunnel lights
 
 Reloaded only (game panel "Track lights" (until 2026-12-06 "Tunnel lights"; it switches every pool light), yellow, default on, `--nolights`; "Light strength" 0 ... 2,
-`--lightstrength=<k>`; "Light distance" 0.5 ... 2 × the fade distances, `--lightdistance=<k or m>`; all in the panel's light group, right below the shadow rows "Soft shadows", "Shadow
-distance" and "Sun angle", above the car look controls). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
+`--lightstrength=<k>`; "Light distance" 0.5 ... 2 × the fade distances, `--lightdistance=<k or m>`; all in the panel's light group, right below the shadow rows "Soft shadows" and
+"Shadow distance", above the car look controls). The game has no lights at all: its tunnel lamps are painted into the ceiling and wall
 textures, with painted light pools on the road (toolkit/docs/EXE.md "Lights in the tracks"). Reloaded puts real
 Godot lights where those lamps are painted, so the darker tunnel (roof shadow, above) gets light pools on the road
 and lit walls. Tunnels without painted lamps get none and stay dark (the author's decision, no invented lamps).

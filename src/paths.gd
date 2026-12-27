@@ -8,6 +8,7 @@ const TRACKS := "res://gamedata/tracks"
 const ANALYSIS := "res://gamedata/analysis"           # output of the analysis tools
 # our own tables
 const LIGHTS := "res://data/lights"
+const PROP_SHADOWS := LIGHTS + "/prop_shadows.json"    # which roadside bitmaps cast their sun shadow turned to the sun
 const MATERIALS := "res://data/materials"
 const REIMAGINED := "res://data/reimagined"
 # models, textures, fonts and shaders
