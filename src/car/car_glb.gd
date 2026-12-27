@@ -17,6 +17,10 @@ const OPTION := "--carglb"
 const PREFIX := "cls_"
 const WHEELS := ["fl", "fr", "rl", "rr"]
 ## Lamps: cls_light__<name> by the start of <name>; every other lamp (marker, turn signals, ...) never glows.
+## The car fill light (CarMesh.CAR_FILL) on these models' bodies: it is strongest on down-facing faces because the original
+## cars' textures are painted darker there; a model without painted shade looked lit from below. x = its strength, y = what is
+## left of it on faces that point down, z ... w = the normal's world y over which it falls to that.
+const FILL := Vector4(0.8, 0.35, 0.15, -0.5)
 enum Lamp { NONE, TAIL, BRAKE, HEAD }
 const LAMP_NAMES := {"tail": Lamp.TAIL, "brake3": Lamp.BRAKE, "head": Lamp.HEAD}
 ## The glow follows the lamp's own picture so the lens structure stays readable while lit: × (the texel's brightest
@@ -215,6 +219,7 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
+	sm.set_shader_parameter("glb_fill", FILL)
 	if _lamp_of(src) != Lamp.NONE:
 		sm.set_shader_parameter("lamp_shade", Vector3(LAMP_FLOOR, LAMP_CONTRAST, _peak(src.albedo_texture)))
 	sm.set_shader_parameter("albedo_col", src.albedo_color)
@@ -257,6 +262,9 @@ static func _shader_code(double_sided: bool, normal_map: bool) -> String:
 		["cls_fetch(UV, mlod, ids, cw);", "ids = ivec4(glb_cls); cw = vec4(1.0, 0.0, 0.0, 0.0);"],
 		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);"],
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
+		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
+			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
+			+ "			if (!glb_wheel) fw *= glb_fill.x * mix(1.0, glb_fill.y, smoothstep(glb_fill.z, glb_fill.w, fn_w.y));"],
 		["fill_amb * fw;", "fill_amb * fw * (glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);"]]
 	if double_sided: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
 	for r: Array in swaps:
@@ -273,6 +281,7 @@ uniform int glb_cls = 0;                             // MAT_CLASSES index
 uniform bool glb_wheel = false;
 uniform bool glb_cut = false;                        // alpha cut-out
 uniform int glb_lamp = 0;                            // CarGlb.Lamp
+uniform vec4 glb_fill = vec4(1.0);                   // CarGlb.FILL
 uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST, the texture's peak (_peak)
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
 uniform vec3 rubber_tone = vec3(0.02, 0.035, 0.15);    // RUBBER_ALBEDO, RUBBER_FILL
