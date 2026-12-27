@@ -38,6 +38,7 @@ var _i := -1                     # state being measured (-1: warming up)
 var _f := 0                      # frame within the state
 var _acc := []
 var _undo: Array[Callable] = []
+var _t_last := 0                 # clock at the last frame, µs
 var _s := 0.0                    # m driven in this state
 var _flat: StandardMaterial3D
 
@@ -83,8 +84,10 @@ func place() -> bool:
 	return true
 
 ## After the frame was set up (end of main.gd _process).
-func step(dt: float) -> void:
+func step(_dt: float) -> void:
 	_f += 1
+	# the real time between two frames: Godot smooths the frame time it hands out to steps of the screen's refresh rate
+	var now := Time.get_ticks_usec(); var dt := (now - _t_last) * 1e-6; _t_last = now
 	if _i < 0:
 		if _f == 2:
 			var vs: Vector2i = main.get_viewport().size
