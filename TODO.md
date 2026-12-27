@@ -1014,8 +1014,9 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
   Step 2 started 2026-12-27: AL2 / AL22 and AL3 (16 pictures: rock, meadow, tree walls, AL3's left canyon wall), to be
   checked by the author in the game. To drive: AL2 324, 816-871 (cliff on the right), 1600, 1916-2079 and 2080-2311 (rock
-  below shaded snow), AL3 0-467 and 456 (snow and trees), 584-771 (canyon), also with T. Open there: AL2's rock foot on the
-  right (`6/A000`, seg 232-395 and 1184-1351) is painted nearly black and has no bright twin.
+  below shaded snow), AL3 0-467 and 456 (snow and trees), 584-771 (canyon), also with T. AL2's rock foot on the
+  right (`6/A000`, seg 232-395 and 1184-1351), painted nearly black without a bright twin, stays as it is (the author,
+  2026-12-27).
   Then the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (CL2, CL3, TR5 have the
   most; many are other ground, not light): look at each pair, then add it to the list or to its rejected ones.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
