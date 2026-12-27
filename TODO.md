@@ -1005,6 +1005,12 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   Same day, after the author's test (AL3 seg 612: bright road under dark painted walls did not fit): the long tunnels
   of AL1, AL3 and CL2 keep their painting (`"keep"` entries in the list, survive a rerun) and the ambient darkening is
   off (`TUNNEL_AMBIENT_MIN` 1.0); only the bridges and arches of CY1, CY2, TR1, TR5 are unpainted.
+- [ ] Painted sides: the game also paints sun and shade into the open road's walls and verges. Step 1 (CY1, CY2, CY3)
+  built 2026-12-27, to be checked by the author in the game: 14 dark pictures show their bright twin (hand-made list
+  `toolkit/nfsse/painted_sides.json`, standard, T and R; docs/LIGHTING.md 1.1.1). To drive: CY1 60, 492-512 (the
+  underpass) and 1060-1175, CY2 330 and 1140-1200 (panel walls), CY3 40, 1015 and 2000, also with T.
+  Step 2: the other tracks. `track_glb.py sides <game>/SIMDATA` prints the candidates (AL2, AL3, CL2, CL3, TR5 have the
+  most; many are other ground, not light): look at each pair, then add it to the list or to its rejected ones.
 - [ ] Unlimited draw distance shows things the game never shows (the author, 2026-12-07): Reloaded draws the whole
   track, the game only a window of blocks around the car, so scenery of far road parts can look odd. Example: on CL3
   after the lighthouse a big "wall" stands in view, the back of the higher terrain of the opposite road part. There

@@ -26,7 +26,8 @@ environment's ambient), the "Reflect scenery" probe (rendered with it), the mirr
 sun glint (sun factor). The sky shader does not use the ambient. In tunnels the sun is not changed; deep in long
 tunnels the ambient is lowered relative to the track's value (tunnel darkness, docs/LIGHTING.md 1.1.1), because the
 road textures no longer carry the game's painted roof shadows (the toolkit's glb gives those darker copies their
-open-road twin; under bridges and arches the real sun shadow alone darkens the road). Note: with less ambient
+open-road twin; under bridges and arches the real sun shadow alone darkens the road; the walls of CY1 ... CY3 lost
+their painted shade the same way, LIGHTING.md 1.1.1). Note: with less ambient
 the shadows get darker (they keep the ambient part only) and a level sunlit surface is darker than the texture's
 own colour (sun 0.61 + ambient). Two optional fields per track (none set yet; the owner tunes them with the sliders
 first): `"brightness"` (default 1.0) and `"contrast"` (default 0.0), see the next two paragraphs.
