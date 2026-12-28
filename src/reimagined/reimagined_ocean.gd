@@ -183,7 +183,7 @@ void fragment() {
 		hz = c;
 	}
 	ALBEDO = col * (1.0 - far);
-	SPECULAR = spec * (1.0 - far); ROUGHNESS = r; METALLIC = 0.0;
+	SPECULAR = spec * (1.0 - far); ROUGHNESS = r > 0.98 ? 1.0 : min(r, 0.95); METALLIC = 0.0;
 	EMISSION = hz * far + glit * (1.0 - far);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

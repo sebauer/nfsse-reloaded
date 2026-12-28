@@ -68,6 +68,9 @@ const AMBIENT_ENERGY := 0.4
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "road_gloss", "road_refl", "road_sky", "road_patches", "road_wet", "road_wet_tunnel" (Reloaded, track_material.gd ROAD_*,
+## optional): the road's sheen, its reflections, the sky in them, the smooth patches, a film of water on the whole track
+## or in its tunnels only (0 ... 1).
 ## "head_roof" (Reloaded, car_lights.gd, optional): replaces "Beams under a roof" (CarLights.head_roof) in this scene:
 ## × the beams while the car is under a roof (CarLights.roof_factor). No scene sets it yet.
 ## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the sun / ambient
@@ -114,7 +117,7 @@ const LIGHT_SCENE := {
 	# over the lake (AL22 = the same road and scenery)
 	"AL2": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
 	"AL22": {"haze": 0.0, "fog_zones": AL2_FOG_ZONES, "horizon_fog": AL2_HORIZON_FOG},
-	"CY1": {"haze": 0.0}, "TR2": {"haze": 0.0},
+	"CY1": {"haze": 0.0, "road_wet_tunnel": 0.6}, "TR2": {"haze": 0.0},
 	# CL1 zone fog (docs/LIGHTING.md 3.5 "CL1 zone fog"): sea mist over the promenade (fence / wall on the left, sea
 	# on the right, 237-562); T has its own, denser list
 	# colour grade (PostFx, docs/LIGHTING.md 1.11.4; first guess): warm coastal sun, a little more saturated, warm
@@ -163,7 +166,7 @@ const LIGHT_SCENE := {
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625, "road_refl": 0.1875, "road_sky": 0.0, "road_patches": 0.0},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
@@ -190,6 +193,7 @@ const LIGHT_SCENE := {
 			{"from": 1300, "to": 1450, "haze": 0.0126, "fade": 40},
 		],
 		"zone_light": {"from": 430, "to": 610, "fade_in": 40, "fade_out": 20, "light": 0.85},   # the evening is dark already
+		"road_wet": 0.6,
 		"lighthouse": {"energy": 0.85, "spot_energy": 40.0, "flash": 4.0}},   # clear in the evening (replaces CL3's)
 	"CY1/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-23, -153, 0), "sun": 1.400, "sun_color": Color(1.0, 0.99, 0.73)},
 	"CY2/T": {"preset": "evening", "dark": true, "head": 0.5, "sun_rot": Vector3(-28, -179, 0), "sun": 1.166, "haze_color": Color(0.42, 0.36, 0.34)},

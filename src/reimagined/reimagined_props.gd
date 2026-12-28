@@ -232,7 +232,7 @@ void fragment() {
 	float ck = ortho > 0.5 ? crown.y : mix(crown.x, crown.y, smoothstep(crown_dist.x, crown_dist.y, d));
 	if (ck > 0.0) NORMAL = normalize(mix(NORMAL, normalize(crown_n), ck));
 	NORMAL_MAP = texture(normal_tex, UV).rgb; NORMAL_MAP_DEPTH = normal_scale * (1.0 - ck);
-	ROUGHNESS = dot(texture(rough_tex, UV), rough_ch) * roughness;
+	ROUGHNESS = min(dot(texture(rough_tex, UV), rough_ch) * roughness, 0.95);   // (above: the road's tag, RoadReflections)
 	AO = dot(texture(ao_tex, UV), ao_ch); AO_LIGHT_AFFECT = ao_light;
 	SPECULAR = specular * (1.0 - ck); METALLIC = 0.0;     // (one normal for a crown: no sheen of the sun or sky on all of it)
 	BACKLIGHT = backlight;
@@ -371,7 +371,7 @@ void fragment() {
 	vec3 nm = normalize(nd.xyz + vec3(0.0, 1.0e-5, 0.0));
 	NORMAL = normalize((VIEW_MATRIX * vec4(m0 * nm.x + m1 * nm.y + m2 * nm.z, 0.0)).xyz);
 	float leaf = mt.x * inv;
-	ROUGHNESS = mt.y * inv; SPECULAR = mix(spec.x, spec.y, leaf); METALLIC = 0.0;
+	ROUGHNESS = min(mt.y * inv, 0.95); SPECULAR = mix(spec.x, spec.y, leaf); METALLIC = 0.0;
 	BACKLIGHT = backlight * leaf;
 	if (ortho < 0.5) {
 		float h = (nd.a * inv * 2.0 - 1.0) * radius;

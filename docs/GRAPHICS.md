@@ -719,7 +719,7 @@ without `--reimagined` this one.
   the horizon; in the sea mist zones the picture carries the horizon fog, so there it goes towards the mist). With
   the haze colour itself (the skyline's mean: CL3 beige #beab80) the open sea turned beige where the game shows its
   painted blue sea, and the far water did not meet the picture (Godot's fog does not touch the sky).
-- The road reflections' roughness tag (0.99) is kept off the shore's blend (the water writes at most 0.97, the land
+- The road reflections' roughness tag (0.96 ... 0.99) is kept off the shore's blend (the water writes at most 0.95, the land
   part 1.0).
 - Per track: CL3's painted sea is a brighter blue under a golden sky, so CL3 has bluer `deep` / `shallow` and
   `reflect` 0.35 (× the sky's mirror picture: at the flat angles from the cliff road the golden sky's reflection
@@ -1137,9 +1137,9 @@ post_fx.gd, LIGHTING.md 1.11.7): that one is the picture's tone and applies with
 With the post effects (merged 2026-12-16; LIGHTING.md 1.11): Reimagined is drawn through the same post chain
 as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare). What was fitted:
 
-- **Road gloss.** The reflections of cars, lamps and tunnel lights on the road are postfx's screen-space road
+- **Road gloss.** The reflections of the sky, cars, lamps and tunnel lights on the road are postfx's screen-space road
   reflections also on the Reimagined asphalt: the Reimagined material of a road strip (`TrackSurfaces.road_strips`, the
-  track material's meta "road") writes the same roughness tag (`RoadReflections.ROAD_TAG`) into the normal-roughness
+  track material's meta "road") writes the same roughness tag (LIGHTING.md 1.11.8; smooth patches and damp places too) into the normal-roughness
   buffer; the reflection there follows the asphalt's normal map (slightly broken up). The sheen of the sun and the
   pool lights is the Reimagined shader's own highlight (`SPEC_CODE`, per pixel from the set's roughness and normal map),
   not `TrackMaterial.ROAD_SPECULAR` (one roughness, the strip's flat normal): never both, so no double highlight. On
