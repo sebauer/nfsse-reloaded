@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dnv88u6ohdhx2"
-path.bptc="res://.godot/imported/far_nor.jpg-a304939ba85bd8c8745c351cf601d604.bptc.ctex"
+uid="uid://d1ddayvydgboi"
+path.bptc="res://.godot/imported/far_sun.webp-a97669cb07bd2a243f0c02330e975e6b.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/rebuilt/far/far_nor.jpg"
-dest_files=["res://.godot/imported/far_nor.jpg-a304939ba85bd8c8745c351cf601d604.bptc.ctex"]
+source_file="res://assets/rebuilt/far/far_sun.webp"
+dest_files=["res://.godot/imported/far_sun.webp-a97669cb07bd2a243f0c02330e975e6b.bptc.ctex"]
 
 [params]
 

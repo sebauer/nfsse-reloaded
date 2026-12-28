@@ -23,6 +23,7 @@ import output
 from course import Course, curve
 from landform import Land
 from lettering import make_text
+from meshlib import MATS
 from scenery import PIECE, Scenery
 
 FAR_TILE = 2048.0
@@ -216,7 +217,7 @@ class Builder:
             output.export(os.path.join(self.out, name + ".glb"), o)
             if z >= 0: output.save_json(os.path.join(self.out, name + ".json"), {"name": name, "nodes": zones[z]["nodes"], "pieces": rows.get(z, {})})
         output.export(os.path.join(self.out, "props.glb"), near)
-        output.save_json(os.path.join(self.out, "world.json"), {"track": self.track, "sea_level": self.land.sea, "zones": [q["name"] for q in zones], "far": "far", "hittables": self.sc.hits,
+        output.save_json(os.path.join(self.out, "world.json"), {"track": self.track, "sea_level": self.land.sea, "zones": [q["name"] for q in zones], "far": "far", "pictures": {**{k + "__far": k for k, (_, q) in self.sc.lib.items() if q is not None and q.k[0][0] == MATS.index("rb_far")}, **self.sc.PICTURE}, "hittables": self.sc.hits,
             "crossings": [round(self.along(n), 2) for n in self.t.get("crossings", [])],
             "mouths": [round(self.along(s["node"]), 2) for s in self.t.get("streets", [])]})
         size = sum(os.path.getsize(os.path.join(self.out, q)) for q in os.listdir(self.out) if q.endswith((".glb", ".json")))

@@ -175,13 +175,43 @@ def shapes():
 
 
 PALMS = (15.0, 18.5, 22.0, 25.5)
+SUN_ELEV = 40.0                  # degrees: the height of the sun the shadow pictures are drawn for (look.sun_elev)
+SUN_W = 128                      # px of a shadow picture
 _far = None
 
 
-def far(name):
-    """The card a shape's far pictures are shown on (src/rebuilt/shaders/far.gdshader turns it); measures from far.json. Its
-    normals carry the place on the card."""
+def sun_field(index, side):
+    """Row and column of a tree's shadow picture in far_sun.webp (2048 x 2048), by its place among shapes()."""
+    n = index * 8 + side; return n // 16 * SUN_W, n % 16 * SUN_W
+
+
+def measures(name):
     global _far
     if _far is None: _far = json.load(open(os.path.join(ASSETS, "far", "far.json"), encoding="utf-8"))
-    q = _far[name]; x, y, w, h = q["field"]; R, y0, y1 = q["half"], q["low"], q["high"]
-    return Mesh("rb_far").add([(-R, y0, 0), (R, y0, 0), (R, y1, 0), (-R, y1, 0)], [(0, 1, 2), (0, 2, 3)], (0.5, 0.5, 0.5, 0.0), True, uv=np.array([(x + 1, y + h - 1), (x + w - 1, y + h - 1), (x + w - 1, y + 1), (x + 1, y + 1)]) / 4096.0, nrm=np.array([(-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]) / math.sqrt(3))
+    return _far[name]
+
+
+def far(name):
+    """The card a shape's far pictures are shown on (src/rebuilt/shaders/far.gdshader turns it); measures from far.json."""
+    q = measures(name); x, y, w, h = q["field"]; R, y0, y1 = q["half"], q["low"], q["high"]
+    return Mesh("rb_far").add([(-R, y0, 0), (R, y0, 0), (R, y1, 0), (-R, y1, 0)], [(0, 1, 2), (0, 2, 3)], (0.5, 0.5, 0.5, 0.0), True, uv=np.array([(x + 1, y + h - 1), (x + w - 1, y + h - 1), (x + w - 1, y + 1), (x + 1, y + 1)]) / 4096.0, nrm=[(0, 0, 1)] * 4)
+
+
+def sun(name):
+    """The card that throws its shadow there (sunshade.gdshader stands it square to the light): x, y = its place on the card, z = the height of its middle."""
+    q = measures(name); r, c = sun_field(q["index"], 0); R, (mid, H) = q["half"], q["sun"]; e = 0.5
+    return Mesh("rb_sunshade").add([(-R, -H, mid), (R, -H, mid), (R, H, mid), (-R, H, mid)], [(0, 1, 2), (0, 2, 3)], (0.5, 0.5, 0.5, 0.0), True, uv=np.array([(c + e, r + SUN_W - e), (c + SUN_W - e, r + SUN_W - e), (c + SUN_W - e, r + e), (c + e, r + e)]) / 2048.0, nrm=[(0, 0, 1)] * 4)
+
+
+def mid(m):
+    """The same plant with every bent card of sprigs.Crown (8 triangles) as a flat one (2) at its mean depth: for the middle distance and for all
+    shadows. Anything else stays."""
+    from meshlib import MATS
+    v, f, c, s = m.arrays()
+    if "rb_sprig" not in MATS or not (m.k[0] == MATS.index("rb_sprig")).any(): return m
+    k = m.k[0] == MATS.index("rb_sprig"); i = np.flatnonzero(k); assert len(i) % 8 == 0; i = i.reshape(-1, 8); P = v[f]
+    pick = [(i[:, 0], 0), (i[:, 2], 1), (i[:, 6], 2), (i[:, 5], 2)]; corner = lambda A: np.stack([A[t, e] for t, e in pick], 1); n = len(i); tr = (np.arange(n)[:, None, None] * 4 + np.array([(0, 1, 2), (0, 2, 3)])[None]).reshape(-1, 3)
+    out = Mesh(); keep = ~k
+    if keep.any(): u, inv = np.unique(f[keep], return_inverse=True); out.v.append(v[u]); out.f.append(inv.reshape(-1, 3)); out.c.append(c[keep]); out.s.append(s[keep]); out.u.append(m.u[0][keep]); out.k.append(m.k[0][keep]); out.g.append(m.g[0][keep]); out.n = len(u)
+    q = corner(P); q = q + (P[i[:, 0], 2] - q.mean(1))[:, None] * 0.5                       # half way from the plane of the corners to the top of the bend
+    out.add(q.reshape(-1, 3), tr, corner(c).reshape(-1, 4), True, uv=corner(m.u[0]).reshape(-1, 2), mat="rb_sprig", nrm=corner(m.g[0]).reshape(-1, 3)); return out

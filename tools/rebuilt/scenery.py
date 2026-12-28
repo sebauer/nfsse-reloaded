@@ -663,6 +663,9 @@ class Scenery:
                 if y < self.land.sea + 4 or rng.uniform() < 0.25 or self.land.fields(p[[0, 2]][None])[1][0] < low - 0.2: continue
                 w = v; v = -o * side; self.put(f"cypress_{w}", p[0], y - 0.1, p[2], math.atan2(v[0], v[2]) + rng.normal(0, 0.25), k, k * rng.uniform(0.85, 1.05), node=s); self.keepout.append((p[0], p[2], 3))
 
+    # shapes that are nothing but the far picture of a tree
+    PICTURE = {"oak_far_0": "oak_0", "oak_far_1": "oak_1", "oak_far_2": "oak_2", "scrub_far": "scrub_1", "pine_far": "pine", "redwood_far_0": "redwood_0", "redwood_far_1": "redwood_1"}
+
     def footprint(self):
         """Per shape the largest radius below 8.8 m (that is 6.6 m for a tree scaled to 0.75: what must stay out of the corridor), at scale 1."""
         out = {}
@@ -676,7 +679,7 @@ class Scenery:
         """Shape: (radius, height) of the plants under which the ground is dark (build_world.under)."""
         out = {}
         for k in self.lib:
-            if k.startswith(("oak_", "scrub_")) and "_far" not in k: v = self.lib[k][0].arrays()[0]; out[k] = (float(np.percentile(np.hypot(v[:, 0], v[:, 2]), 90)), float(v[:, 1].max()))
+            if k.startswith(("oak_", "scrub_")) and "_far" not in k and "__" not in k: v = self.lib[k][0].arrays()[0]; out[k] = (float(np.percentile(np.hypot(v[:, 0], v[:, 2]), 90)), float(v[:, 1].max()))
         return out
 
     def scatter(self):
@@ -760,8 +763,10 @@ class Scenery:
     # --- the library ---
     def library(self):
         s = self.sh; L = self.lib; one = lambda m: (m, None)
-        for name, (_, make) in trees.shapes().items(): L[name] = (make(), trees.far(name))
-        for a, b in (("oak_far_0", "oak_0"), ("oak_far_1", "oak_1"), ("oak_far_2", "oak_2"), ("scrub_far", "scrub_1"), ("pine_far", "pine"), ("redwood_far_0", "redwood_0"), ("redwood_far_1", "redwood_1")): L[a] = one(trees.far(b))
+        for name, (_, make) in trees.shapes().items():
+            m = make(); q = trees.mid(m); L[name] = (m, trees.far(name)); L[name + "__sun"] = one(trees.sun(name))
+            if len(q.arrays()[1]) < 0.75 * len(m.arrays()[1]): L[name + "__mid"] = one(q)
+        for a, b in self.PICTURE.items(): L[a] = one(trees.far(b))
         for i in range(3): L[f"hedge_{i}"] = one(sprigs.hedge(i)); L[f"fern_{i}"] = one(trees.fern(20 + i))
         for i in range(3): L[f"cobbles_{i}"] = one(things.cobbles(300 + i, 7 + 3 * i))
         for k, scale, sink in (("boulder", 1.0, 0.12), ("stone", 1.0, 0.08), ("branch_0", 1.5, 0.02), ("branch_1", 1.6, 0.02)): L[k] = one(things.one(k, scale, (1.12, 1.0, 0.86) if k in ("boulder", "stone") else (0.85, 0.82, 0.80), sink))

@@ -12,7 +12,7 @@ uniform float cover = 0.13;            // how much generouser the edge gets per 
 uniform float melt = 1.0;
 uniform float through = 0.75;
 uniform float gust = 1.0;
-uniform float shine = 0.35;
+uniform float shine = 0.12;
 uniform vec3 gi_rest = vec3(0.0);       // SDFGI only (sdfgi.gd _apply_rest): crowns let light through, the grove below is not black
 varying float hue;
 void vertex() {

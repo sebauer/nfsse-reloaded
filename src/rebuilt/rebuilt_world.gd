@@ -18,10 +18,12 @@ const SHADERS := "res://src/rebuilt/shaders/"
 const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "gravel", "mat": "straw_mat", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "soil": "dry_ground_rocks", "mat": "straw_mat"}}
 const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
-const LOD := {"oak": 130.0, "scrub": 70.0, "street_": 110.0, "sycamore": 130.0, "pepper": 120.0, "pine": 150.0, "cypress": 150.0, "gum": 170.0, "redwood": 80.0, "palm_": 150.0,
+const LOD := {"oak": 250.0, "scrub": 140.0, "street_": 200.0, "sycamore": 220.0, "pepper": 190.0, "pine": 220.0, "cypress": 220.0, "gum": 240.0, "redwood": 170.0, "palm_": 250.0,
 	"bung_": 170.0, "ding_": 200.0, "flat_": 200.0, "shop_": 170.0, "span_": 200.0, "villa_": 260.0, "coast_": 220.0}         # ... of some sooner
-## Trees whose shadow is thrown by their far picture (4 triangles instead of a thousand leaf cards) where their near version ends.
-const CARD_SHADOW := ["oak", "street_", "sycamore", "pepper", "pine", "cypress", "gum", "redwood", "palm_"]
+## m from which one with a "__mid" version (the same cards, flat) is drawn as that, until LOD. That version throws the shadow at all distances up to LOD.
+const FINE := {"oak": 55.0, "scrub": 34.0, "street_": 55.0, "palm_": 65.0}
+## The plants with far pictures: beyond LOD a card square to the sun throws their shadow ("__sun", sunshade.gdshader), up to SHADE.
+const PLANTS := ["oak_", "scrub_", "street_", "sycamore", "pepper", "pine", "cypress_", "gum_", "redwood_", "palm_"]
 ## What the car's paint does not need to reflect (ReimaginedMaterial.DETAIL_LAYER: its probe leaves that layer out).
 const NOT_MIRRORED := ["turf_", "cobbles_", "branch_", "stone", "scrub", "meadow_", "bed_", "hedge_", "straw_", "ice_", "fern", "dune_grass", "grass_edge", "agave", "oak_far", "pine_far", "scrub_far"]
 const SHADE := 520.0             # m up to which trees throw shadows (the sun's shadow map ends at 500)
@@ -42,6 +44,9 @@ var far_zone := ""               # the name of the zone that holds the land in t
 var hdri_sun := 0.0              # where the sun stands in the sky's picture (turns from its middle)
 var _mats := {}                 # name -> material, "name*shape" -> its variant for a shape of the library
 var _faded := {}                # name -> shader of these variants
+var _far := {}                  # measures of the far pictures
+var _fit := {}                  # ... and how they are lit
+var pictures := {}              # shape -> the tree whose far picture it shows
 var _noise: ImageTexture
 var _surfaces := {}             # data/rebuilt/surfaces.json
 var _means := {}                # mean colours of the texture sets
@@ -79,6 +84,7 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 	var t0 := Time.get_ticks_msec()
 	var dir := GamePaths.rebuilt_dir(track); var world := _json(dir + "/world.json")
 	root = Node3D.new(); root.name = "rebuilt"; track_root.add_child(root)
+	if not RenderingServer.frame_pre_draw.is_connected(_eye): RenderingServer.frame_pre_draw.connect(_eye)
 	for k: String in ["crossings", "mouths"]:
 		var at := PackedFloat32Array(); var l: Array = world.get(k, [])
 		for i in 8: at.append(float(l[i]) if i < l.size() else -1e6)
@@ -86,12 +92,7 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 	counts = {"pieces": 0, "instances": 0, "triangles": 0}
 	model.visible = false
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
-	var lib := {}
-	var props := _glb(dir + "/props.glb")
-	if props != null:
-		for mi in props.find_children("*", "MeshInstance3D", true, false):
-			var m := (mi as MeshInstance3D).mesh; _set_materials(m, str(mi.name)); lib[str(mi.name)] = m
-		props.free()
+	var lib := library(track)
 	far_zone = str(world.get("far", ""))
 	for z: String in (world.get("zones", []) as Array) + [far_zone]:
 		var g := _glb("%s/%s.glb" % [dir, z]) if z != "" else null
@@ -110,6 +111,21 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 		root.add_child(mi); mi.global_transform = Transform3D(Basis(Vector3.UP, float(h.yaw)), road.prop_pos[i])
 		prop_meshes[i] = [mi]; prop_rest[mi] = mi.global_transform
 	print("Rebuilt: %s, %d meshes, %d triangles, %d instances, %d ms" % [track, counts.pieces, counts.triangles, counts.instances, Time.get_ticks_msec() - t0])
+
+## Where the camera is, for the shadows' dissolves (shaders/fade.gdshaderinc).
+func _eye() -> void:
+	var c := root.get_viewport().get_camera_3d() if active and is_instance_valid(root) and root.is_inside_tree() else null
+	if c != null: RenderingServer.global_shader_parameter_set("rb_eye", c.global_position)
+
+## The shapes of the library with their materials: name -> Mesh.
+func library(track: String) -> Dictionary:
+	pictures = _json(GamePaths.rebuilt_dir(track) + "/world.json").get("pictures", {}); var lib := {}; var props := _glb(GamePaths.rebuilt_dir(track) + "/props.glb")
+	if props != null:
+		for mi in props.find_children("*", "MeshInstance3D", true, false):
+			var m := (mi as MeshInstance3D).mesh; _set_materials(m, str(mi.name)); lib[str(mi.name)] = m
+		props.free()
+	return lib
+
 
 static func _tris(m: Mesh) -> int:
 	var n := 0
@@ -132,44 +148,79 @@ func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 		for shape: String in zone.pieces[k]:
 			if not lib.has(shape): continue
 			var all: Array = zone.pieces[k][shape]; counts.instances += all.size()
-			var reach := 0.0; var lod := LOD_NEAR; var two := lib.has(shape + "__far")
+			var reach := 0.0; var two := lib.has(shape + "__far"); var c := change(shape); var plant := two and _starts(shape, PLANTS)
 			for p: String in REACH:
 				if shape.begins_with(p) and not shape.contains("_far"): reach = REACH[p]
-			var by_cell := false
-			for p: String in LOD:
-				if shape.begins_with(p): lod = LOD[p]; by_cell = two
-			if reach > 0.0 and reach < 420.0: by_cell = true
-			var cell := clampf((lod if two else reach) * 0.75, 50.0, 180.0); var small := (reach > 0.0 and reach < 420.0) or _starts(shape, NOT_MIRRORED); var card := two and _starts(shape, CARD_SHADOW)
-			var cells := {}
-			for r: Array in all:
-				var c := Vector2i(floori(float(r[0]) / cell), floori(float(r[2]) / cell)) if by_cell else Vector2i.ZERO
-				if not cells.has(c): cells[c] = []
-				cells[c].append(r)
+			var by_cell := (two and c.y < LOD_NEAR) or (reach > 0.0 and reach < 420.0)
+			var small := (reach > 0.0 and reach < 420.0) or _starts(shape, NOT_MIRRORED); var name := "%s_%s_%s" % [parent.name, k, shape]
 			# in between, near and far dissolve into each other by every plant's own distance; the nodes' ranges only keep what
 			# cannot be seen from being drawn: from the middle of the cell's box, wide enough never to cut into a dissolve
-			var last := Vector2(1.0e8, 2.0e8) if reach <= 0.0 else Vector2(reach * 0.80, reach); var change := Vector2(lod * 0.78, lod * 1.06)
-			for rows: Array in cells.values():
-				var centre := Vector3.ZERO
-				for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
-				var near := _place(parent, _multimesh(lib[shape], rows, centre), centre, "%s_%s_%s" % [parent.name, k, shape]); near.set_meta("shape", shape)
-				if _starts(shape, NO_SHADOW): near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				_range(near, lib[shape], Vector2(-2.0, -1.0), change if two else last)
-				if small: near.layers = ReimaginedMaterial.DETAIL_LAYER
-				if two:
-					var far := _place(parent, _multimesh(lib[shape + "__far"], rows, centre), centre, near.name + "_far"); _range(far, lib[shape + "__far"], change, last)
-					far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					if small: far.layers = ReimaginedMaterial.DETAIL_LAYER
-					if card:
-						var shade := _place(parent, far.multimesh, centre, near.name + "_shade"); shade.visibility_range_begin = near.visibility_range_end; shade.visibility_range_end = SHADE; shade.custom_aabb = far.custom_aabb; shade.layers = ReimaginedMaterial.DETAIL_LAYER
-						shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			var last := Vector2(1.0e8, 2.0e8) if reach <= 0.0 else Vector2(reach * 0.80, reach); var out := _span(c.y) if two else last; var begin := Vector2(-2.0, -1.0); var fine := lib.has(shape + "__mid")
+			var cell := func(d: float) -> float: return clampf(d * 0.75, 50.0, 180.0) if by_cell else 0.0
+			var add := func(mesh: String, tag: String, size: float, from: Vector2, to: Vector2, shadow: int) -> void:
+				for q: Array in _cells(all, size):
+					var n := _place(parent, _multimesh(lib[mesh], q[1], q[0]), q[0], name + tag); n.set_meta("version", tag); n.cast_shadow = shadow; _range(n, lib[mesh], from, to)
+					if tag == "": n.set_meta("shape", shape)
+					if small or shadow == SHADOW_ONLY: n.layers = ReimaginedMaterial.DETAIL_LAYER
+			var own := SHADOW_OFF if fine or _starts(shape, NO_SHADOW) else SHADOW_ON
+			add.call(shape, "", cell.call(c.x if fine else (c.y if two else reach)), begin, _span(c.x) if fine else out, own)
+			if fine:
+				add.call(shape + "__mid", "_mid", cell.call(c.y), _span(c.x), out, SHADOW_OFF)
+				add.call(shape + "__mid", "_shade", cell.call(c.y), begin, out, SHADOW_ONLY)
+			if two: add.call(shape + "__far", "_far", cell.call(c.y), out, last, SHADOW_OFF)
+			if plant: add.call(shape + "__sun", "_sun", cell.call(c.y), out, Vector2(SHADE - 20.0, SHADE), SHADOW_ONLY)
+			if shape.begins_with("redwood_") and two:                    # what SDFGI sees of the grove (never drawn): whole, whatever the distance
+				for q: Array in _cells(all, 180.0):
+					var g := _place(parent, _multimesh(_gi_mesh(lib, shape), q[1], q[0]), q[0], name + "_gi"); g.set_meta("version", "_gi"); g.cast_shadow = SHADOW_OFF; g.visibility_range_begin = 1.0e6
+
+const SHADOW_ON := GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+const SHADOW_OFF := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+const SHADOW_ONLY := GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+## A shape's distances: where it changes to "__mid" and where to "__far".
+func change(shape: String) -> Vector2:
+	var d := Vector2(0.0, LOD_NEAR)
+	for p: String in LOD: if shape.begins_with(p): d.y = LOD[p]
+	for p: String in FINE: if shape.begins_with(p): d.x = FINE[p]
+	return d
+
+static func _span(d: float) -> Vector2: return Vector2(d * 0.78, d * 1.06)
+
+## The rows by cells of `size` m (0: all in one): [[their middle, rows], ...].
+static func _cells(all: Array, size: float) -> Array:
+	var cells := {}
+	for r: Array in all:
+		var c := Vector2i(floori(float(r[0]) / size), floori(float(r[2]) / size)) if size > 0.0 else Vector2i.ZERO
+		if not cells.has(c): cells[c] = []
+		cells[c].append(r)
+	return cells.values().map(func(rows: Array) -> Array:
+		var centre := Vector3.ZERO
+		for r: Array in rows: centre += Vector3(r[0], r[1], r[2]) / rows.size()
+		return [centre, rows])
+
+func _gi_mesh(lib: Dictionary, shape: String) -> Mesh:
+	if not lib.has(shape + "__gi"):
+		var m: ArrayMesh = (lib[shape] as Mesh).duplicate()
+		for s in m.get_surface_count(): m.surface_set_material(s, material((m.surface_get_material(s) as ShaderMaterial).resource_name))
+		lib[shape + "__gi"] = m
+	return lib[shape + "__gi"]
+
+## What is drawn of a shape in one of its versions ("near", "mid", "far"): [[mesh, how it throws shadows], ...] (verify/rebuilt_parity.gd).
+func parts(lib: Dictionary, shape: String, v: String) -> Array:
+	if v == "far": return [[lib[shape + "__far"], SHADOW_OFF], [lib[shape + "__sun"], SHADOW_ONLY]]
+	if not lib.has(shape + "__mid"): return [[lib[shape], SHADOW_ON]]
+	return [[lib[shape if v == "near" else shape + "__mid"], SHADOW_OFF], [lib[shape + "__mid"], SHADOW_ONLY]]
 
 ## The dissolves of a node (comes in between from.x and from.y m, goes between to.x and to.y) and the range it is drawn in.
 func _range(n: MultiMeshInstance3D, m: Mesh, from: Vector2, to: Vector2) -> void:
-	for s in m.get_surface_count(): (m.surface_get_material(s) as ShaderMaterial).set_shader_parameter("fade", Vector4(from.x, from.y, to.x, to.y))
+	for s in m.get_surface_count(): (m.surface_get_material(s) as ShaderMaterial).set_shader_parameter("shade" if n.cast_shadow == SHADOW_ONLY else "fade", Vector4(from.x, from.y, to.x, to.y))
+	if n.cast_shadow == SHADOW_ON:
+		for s in m.get_surface_count(): (m.surface_get_material(s) as ShaderMaterial).set_shader_parameter("shade", Vector4(from.x, from.y, to.x, to.y))
 	var mm := n.multimesh; var box := AABB(); var b := m.get_aabb()
+	if str(n.name).contains("_sun"): b = AABB(Vector3(-b.size.x, 0.0, -b.size.x) * 0.5 - Vector3.ONE, Vector3(b.size.x, b.size.y * 1.4, b.size.x) + Vector3.ONE * 2.0)        # (its mesh lies in the card's frame)
 	for i in mm.instance_count: var a := mm.get_instance_transform(i) * b; box = a if i == 0 else box.merge(a)
 	# (cards turn towards the eye: they leave the box of their mesh)
-	var turns := str(n.name).contains("_far"); n.custom_aabb = box.grow(b.get_longest_axis_size() * 1.3 if turns else 0.5)
+	var turns := str(n.name).contains("_far") or str(n.name).contains("_sun"); n.custom_aabb = box.grow(b.get_longest_axis_size() * 1.3 if turns else 0.5)
 	var r := 0.0
 	for i in mm.instance_count: r = maxf(r, mm.get_instance_transform(i).origin.distance_to(box.get_center()))
 	r += 2.0
@@ -178,11 +229,12 @@ func _range(n: MultiMeshInstance3D, m: Mesh, from: Vector2, to: Vector2) -> void
 
 ## Everything in its full version at any distance (verify/film.gd --filmfull: the picture the distance versions are held against).
 func no_distance() -> void:
-	for k: String in _mats: if k.contains("*"): (_mats[k] as ShaderMaterial).set_shader_parameter("fade", Vector4(-2.0, -1.0, 1.0e8, 2.0e8))
+	for k: String in _mats: if k.contains("*"):
+		for p in ["fade", "shade"]: (_mats[k] as ShaderMaterial).set_shader_parameter(p, Vector4(-2.0, -1.0, 1.0e8, 2.0e8))
 	for n: Node in root.get_tree().get_nodes_in_group("rebuilt_inst"):
-		var g := n as GeometryInstance3D
-		if str(g.name).ends_with("_far"): g.visible = false
-		elif g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: g.visibility_range_end = 0.0
+		var g := n as MultiMeshInstance3D; var v: String = g.get_meta("version", "")
+		if v in ["_far", "_sun", "_mid"]: g.visible = false
+		elif v != "_gi": g.visibility_range_end = 0.0
 
 func _place(parent: Node3D, mm: MultiMesh, at: Vector3, n: String) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new(); mi.multimesh = mm; mi.name = n; mi.position = at; parent.add_child(mi); mi.add_to_group("rebuilt_inst")
@@ -198,14 +250,14 @@ static func _multimesh(m: Mesh, rows: Array, centre: Vector3) -> MultiMesh:
 
 ## What bounces light and keeps the sky out (Sdfgi._tag): land, road and one-off buildings but not the water and the far land,
 ## and the instanced houses and trunks in their near version.
-const SOLID_INST := ["bung_", "ding_", "flat_", "shop_", "span_", "villa_", "coast_", "redwood_"]
+const SOLID_INST := ["bung_", "ding_", "flat_", "shop_", "span_", "villa_", "coast_"]
 func solid_nodes() -> Array[Node]:
 	var out: Array[Node] = []
 	if root == null: return out
 	for n in root.find_children("*", "GeometryInstance3D", true, false):
 		if n.is_in_group("rebuilt"):
 			if not str(n.name).contains("water") and str(n.get_parent().name) != far_zone: out.append(n)
-		elif n.is_in_group("rebuilt_inst") and _starts(str(n.get_meta("shape", "")), SOLID_INST) and not n.name.ends_with("_far") and not n.name.ends_with("_shade"): out.append(n)
+		elif n.is_in_group("rebuilt_inst") and (n.get_meta("version", "") == "_gi" or _starts(str(n.get_meta("shape", "")), SOLID_INST)): out.append(n)
 	return out
 
 ## Their materials that give a weak light back in the voxels (gi_rest, Sdfgi._apply_rest): the shade of a grove or a lane is
@@ -231,7 +283,7 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if not _mats.has(key):
 			var f: ShaderMaterial = material(n).duplicate(); f.resource_name = n; _mats[key] = f
 			if not _faded.has(n): var sh := Shader.new(); sh.code = material(n).shader.code.replace("shader_type spatial;", "shader_type spatial;\n#define FADED"); _faded[n] = sh
-			f.shader = _faded[n]
+			f.shader = _faded[n]; if n in ["rb_far", "rb_sunshade"]: _measure(f, shape)
 		return _mats[key]
 	if not _mats.has(n):
 		if _surfaces.is_empty(): _surfaces = _json(GamePaths.REBUILT + "/surfaces.json"); _means = _json(GamePaths.REBUILT_ASSETS + "/sets.json")
@@ -244,7 +296,8 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if key == "print": m.set_shader_parameter("diff", _texture("prints", "diff"))
 		if key == "cloth": m.set_shader_parameter("diff", _texture("banners", "diff"))
 		if key == "sprig": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("sprigs", k))
-		if key == "far": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("far", k))
+		if key == "far": for k in ["diff", "geo"]: m.set_shader_parameter(k, _texture("far", k))
+		if key == "sunshade": m.set_shader_parameter("diff", _texture("far", "sun"))
 		if not q.is_empty():
 			_set_textures(m, "", str(q.set)); m.set_shader_parameter("grime_diff", _texture("grime", "diff"))
 			for k in ["spots", "size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
@@ -252,6 +305,18 @@ func material(n: String, shape := "") -> ShaderMaterial:
 			if q.has("joints"): m.set_shader_parameter("joints", Vector2(q.joints[0], q.joints[1]))
 		for k: String in SHADER_SETS.get(key, {}): _set_textures(m, k + "_", SHADER_SETS[key][k])
 	return _mats[n]
+
+## A far picture's measures and how it is lit (assets/rebuilt/far: far.json, far_fit.json), into its material.
+func _measure(m: ShaderMaterial, shape: String) -> void:
+	if _far.is_empty(): _far = _json(GamePaths.REBUILT_ASSETS + "/far/far.json"); if _fit.is_empty(): _fit = _json(GamePaths.REBUILT_ASSETS + "/far/far_fit.json")
+	var k: String = pictures.get(shape, shape.get_slice("__", 0)); var q: Dictionary = _far.get(k, {}); if q.is_empty(): return
+	var e := deg_to_rad(float((table.get("look", {}) as Dictionary).get("sun_elev", 40.0))); var off := maxf(float(q.half) * cos(e) - float(q.sun[0]) * sin(e), 0.0) + 0.4       # so far towards the sun no part of the shadow's card sinks into the ground
+	m.set_shader_parameter("off", off); m.set_shader_parameter("size", Vector4(q.half, maxf(q.low, 0.0), q.high, off)); var f: Array = _fit.get(k, [0.8, 0.8, 0.1, 0.6]); m.set_shader_parameter("fit", Vector4(f[0], f[1], f[2], f[3])); m.set_shader_parameter("cut", float(f[4]) if f.size() > 4 else 1.0)
+	if f.size() > 6: m.set_shader_parameter("hue", Vector3(f[5], 1.0, f[6]))
+
+## Towards the sun: the far pictures work out their light with it.
+func set_sun_dir(d: Vector3) -> void:
+	for k: String in _mats: if k.begins_with("rb_far"): (_mats[k] as ShaderMaterial).set_shader_parameter("sun_dir", d)
 
 ## The maps and the mean colour of a texture set as <prefix>diff / nor / arm / mean.
 func _set_textures(m: ShaderMaterial, prefix: String, set_name: String) -> void:
@@ -262,7 +327,7 @@ static func _texture(set_name: String, kind: String) -> Texture2D:
 	var own := "%s/%s/%s_%s" % [GamePaths.REBUILT_ASSETS, set_name, set_name, kind]
 	var dir := GamePaths.REIMAGINED_ASSETS + "/" + set_name + "/"
 	var there: Dictionary = {"diff": ["_diff_1k"], "nor": ["_nor_gl_1k"], "arm": ["_arm_1k", "_rough_1k"]}
-	for p: String in [own + ".jpg", own + ".webp"] + (there[kind] as Array).map(func(t: String) -> String: return dir + set_name + t + ".jpg"):
+	for p: String in [own + ".jpg", own + ".webp"] + (there.get(kind, []) as Array).map(func(t: String) -> String: return dir + set_name + t + ".jpg"):
 		if ResourceLoader.exists(p): return load(p)
 	return null
 
@@ -304,6 +369,7 @@ func update_sun(sl: SceneLight) -> void:
 	if not active or sl == null or sl.sun == null: return
 	var d := sl.sun.global_transform.basis.z.normalized()
 	for n in ["rb_sky", "rb_water"]: material(n).set_shader_parameter("sun_dir", d)
+	set_sun_dir(d)
 	material("rb_sky").set_shader_parameter("yaw", hdri_sun - atan2(d.x, -d.z) / TAU)
 
 func far_plane(other: float) -> float:

@@ -300,7 +300,7 @@ that use the pack's twigs. The original file is not in the repository.
 |---|---|---|
 | `trees/trees.npz`, `trees/trees_diff.webp` | leaf cards, limbs, twig pictures | 1.5 MB |
 | `bark/` (diff, nor; `arm` derived from them) | its cedar bark (Poly Haven, CC0) | 0.3 MB |
-| `far/far_diff.webp`, `far_nor.jpg`, `far.json` | far pictures of the finished trees from eight sides, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly from the sprigs (CC0, above) | 3.5 MB |
+| `far/` (`far_diff.webp`, `far_geo.webp`, `far_sun.webp`, `far.json`, `far_fit.json`) | far pictures of the finished trees from eight sides with their depth and normals, and as the sun sees them, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly from the sprigs (CC0, above) | 7.0 MB |
 
 ### Third-party code
 
