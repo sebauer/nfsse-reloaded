@@ -58,6 +58,13 @@ extends SceneTree
 #    stereo width) is shown for comparison (before the fix: 12 dB, the side of the curve); the deliberately panned
 #    voices still pan: the cockpit front squeal on its side (FRONT_SIDE_M), the roadside loop beside the car. In the
 #    chase view (mode 2) the wind keeps the stereo width.
+# 7. Cockpit squeal side (2026-12-28, car_sound.gd FRONT_SIDE_TIME_S): flat ground, mode 0 at about 125 mph, the steering
+#    flipped between +WEAVE_STEER and -WEAVE_STEER every WEAVE_HALF ticks for WEAVE_TICKS ticks (a hard weave: the
+#    front squeal plays nearly throughout, and at every reversal the lateral acceleration passes 10.7 m/s^2, where the
+#    game's pan law puts the squeal hard to the outside for a tick before it returns to the centre at the 21.5 m/s^2
+#    cap): the squeal plays, its side (the voice's x) eases (per tick at most (FRONT_SIDE_M + |x|) x (1 - exp(-1 /
+#    (FRONT_SIDE_TIME_S x 30))), from the centre after silence) and stays within 2 x FRONT_SIDE_M x that factor of the
+#    centre. Before the fix: steps of 0.80 m per tick, the side out to 0.79 m, alternating at every reversal.
 #   Godot --headless --path . -s res://verify/sound_mixer.gd -- --vol-ambient=50
 var main: Node
 var f := 0
@@ -448,6 +455,7 @@ var _crun := -1
 var _crun_f := 0
 var _cres := []
 func _centred() -> bool:
+	if _wv_ticks >= 0: return _weave()
 	var car: CarModel = main.get("car")
 	var snd: CarSound = main.get("snd")
 	if _crun < 0:
@@ -493,9 +501,52 @@ func _centred() -> bool:
 		info.append("mode %d steer %+.1f (%.0f mph, lean %+.2f): centred worst R-L %.2f dB (wind unpinned %+.1f), front squeal left %+.1f, roadside right %+.1f, wind panning %.2f" % [
 				c[0], c[1], c[7], c[8], c[2], c[3], c[4], c[5], c[6]])
 	_check("centred from the seat", good, "; ".join(info))
+	return _weave()
+
+## 7. The cockpit squeal's side during a hard weave (per physics tick, after CarSound's tick).
+const WEAVE_STEER := 20.0
+const WEAVE_HALF := 10
+const WEAVE_TICKS := 120
+var _wv_ticks := -1
+var _wv := {"on": 0, "bursts": 0, "max_step": 0.0, "excess": -1.0, "max_x": 0.0, "prev": 0.0, "playing": false, "sides": []}
+func _weave() -> bool:
+	var car: CarModel = main.get("car")
+	var snd: CarSound = main.get("snd")
+	if _wv_ticks < 0:
+		main.set("cam_mode", 0); main.get("crash_cam").choose(car, main.get("road"), 0)
+		car.steer_input = false
+		car.set_speed(56.0)
+		_wv_ticks = 0
+		car.ticked.connect(_weave_tick.bind(car, snd))
+	if _wv_ticks < WEAVE_TICKS: return false
+	car.ticked.disconnect(_weave_tick)
+	car.steer_input = true
+	var bound := CarSound.FRONT_SIDE_M * (1.0 - exp(-1.0 / (maxf(CarSound.FRONT_SIDE_TIME_S, 1e-6) * CarModel.TICK)))
+	_check("cockpit squeal side", _wv.on > 0 and _wv.excess <= 1e-4 and _wv.max_x <= 2.0 * bound,
+			"%d ticks of %d with the front squeal in %d bursts (sides %s), largest step of its side %.3f m per tick (%.3f m from the centre), furthest %.2f m (<= %.2f m: the one-tick side spikes at each reversal stay near the centre)" % [
+			_wv.on, WEAVE_TICKS, _wv.bursts, "".join(_wv.sides), _wv.max_step, bound, _wv.max_x, 2.0 * bound])
 	print("sound_mixer: PASS" if ok else "sound_mixer: FAIL")
 	quit(0 if ok else 1)
 	return true
+
+func _weave_tick(car: CarModel, snd: CarSound) -> void:
+	_wv_ticks += 1
+	car.steer = WEAVE_STEER * (1.0 if (_wv_ticks / WEAVE_HALF) % 2 == 0 else -1.0)
+	if snd.front.slot < 0:
+		_wv.playing = false
+		return
+	var x := snd.front.player.position.x
+	var prev: float = _wv.prev if _wv.playing else 0.0       # a new squeal starts from the centre
+	if not _wv.playing:
+		_wv.bursts += 1
+	# eased: at most (FRONT_SIDE_M + |prev|) x k per tick (the target is at most FRONT_SIDE_M from the centre)
+	var k := 1.0 - exp(-1.0 / (maxf(CarSound.FRONT_SIDE_TIME_S, 1e-6) * CarModel.TICK))
+	_wv.max_step = maxf(_wv.max_step, absf(x - prev))
+	_wv.excess = maxf(_wv.excess, absf(x - prev) - (CarSound.FRONT_SIDE_M + absf(prev)) * k)
+	_wv.max_x = maxf(_wv.max_x, absf(x))
+	var side := "L" if x > 0.05 else ("R" if x < -0.05 else "c")
+	if _wv.sides.is_empty() or _wv.sides[-1] != side: _wv.sides.append(side)
+	_wv.on += 1; _wv.prev = x; _wv.playing = true
 
 ## The real pole (Hz) of a first-order low-pass made by SoundBuses.set_first_order_lowpass, recovered from Godot's
 ## cutoff (w0) and resonance (Q): the lower root of Omega^2 - (w0 / Q) Omega + w0^2, un-warped.

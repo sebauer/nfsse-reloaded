@@ -108,6 +108,15 @@ const WIND_POS := Vector3(0.0, 1.6, 0.0)
 const FRONT_POS := Vector3(0.0, 0.3, 1.3)
 const REAR_POS := Vector3(0.0, 0.3, -1.3)
 const FRONT_SIDE_M := 0.8              # cockpit: the front squeal moves this far towards the side the game pans it to
+## The cockpit front squeal's side (Reloaded's output stage, 2026-12-28; docs/SOUND.md "Cockpit squeal side"): the logic's
+## pan (SoundLogic front_pan, EXE-faithful: -lateral acceleration x 6 through the game's angle-to-pan law) is the target
+## of the voice's x, which eases towards it with this time constant and starts every squeal from the centre. The game
+## jumps the squeal to its side at once and flips it at every steering reversal (with the lateral acceleration's sign;
+## the law also swings it back to the centre above 10.7 m/s^2): in a weave at speed the squeal jumped up to 0.8 m
+## (hard right to hard left in two ticks), which the owner heard as something panning wildly. Short squeals (a few ticks
+## at a reversal) now stay near the centre, a held one settles on its side (95 % after 3 x this time). 0 = the game's
+## jump.
+const FRONT_SIDE_TIME_S := 0.25
 const HORN_POS := Vector3(0.0, 0.5, 2.0)
 const SHIFT_POS := Vector3(-0.3, 0.6, 0.2)   # a little to the right of the driver (the game: angle 0xf0)
 const WALL_SIDE_M := 1.2                     # a wall crash comes from the wall's side
@@ -235,6 +244,7 @@ var tunnel_shot: Voice
 var bridge: Voice
 var pool: Array[Voice] = []
 var _shots := 0
+var _front_x := 0.0          # the cockpit front squeal's eased side (FRONT_SIDE_TIME_S), 0 while it is silent
 
 func _init(player := true) -> void:
 	SoundBuses.ensure()
@@ -298,6 +308,7 @@ func load_car(car_name: String) -> String:
 ## Back to the start (Opponent.restart): the logic's state cleared, tyres, horn and one-shots quiet; the loops go on.
 func reset() -> void:
 	logic.reset()
+	_front_x = 0.0
 	for v: Voice in [front, rear, horn_voice, tunnel_shot, bridge]: _stop(v)
 	for v: Voice in pool: _stop(v)
 	last_shots.clear()
@@ -555,9 +566,14 @@ func tick() -> void:
 	if is_player or OPPONENT_WIND: _loop(wind, SoundLogic.SLOT_WIND, t.wind[0], t.wind[1])
 	var sq := 0.0 if is_player else OPPONENT_SQUEAL_DB
 	var f: Array = t.front
-	if f.is_empty(): _stop(front)
+	if f.is_empty():
+		_stop(front)
+		_front_x = 0.0                                   # the next squeal starts from the centre
 	else:
-		front.player.position.x = _side(int(t.get("front_pan", 64)), FRONT_SIDE_M)
+		var want := _side(int(t.get("front_pan", 64)), FRONT_SIDE_M)
+		_front_x = want if FRONT_SIDE_TIME_S <= 0.0 \
+				else lerpf(_front_x, want, 1.0 - exp(-1.0 / (FRONT_SIDE_TIME_S * CarModel.TICK)))
+		front.player.position.x = _front_x
 		_loop(front, f[0], f[1], f[2], sq)
 	var r: Array = t.rear
 	if r.is_empty(): _stop(rear)

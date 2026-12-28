@@ -15,8 +15,12 @@
 ## forwards start / level / stop). A delay tap that changes while signal passes jumps (a click: measured 2026-12-16), so
 ## a line's delay is only ever changed while its input has been silent for longer than the old and the new delay; a
 ## new distance is reached by setting the idle line and crossfading the two lines' inputs (ECHO_XFADE_S, ramped by
-## Godot per mix buffer). The level follows its target smoothly (ECHO_GAIN_TIME_S). The lines sum into the Reflections
-## bus (sound_buses.gd), which gets the closed cabin's outside low-pass like the world outside.
+## Godot per mix buffer). The same holds for a line's low-pass (2026-12-28): Godot's filter takes a new cutoff at the
+## start of the next mix buffer without interpolating its coefficients, and the jump of the filter's group delay is a
+## step in the signal (the click test's worst case, about 2 ... 10 x its bound at the wall's jump); so the cutoff is set
+## together with the delay on a silent line, and a new cutoff alone (ECHO_HZ_STEP_OCT) also goes through the crossfade.
+## The level follows its target smoothly (ECHO_GAIN_TIME_S). The lines sum into the Reflections bus (sound_buses.gd),
+## which gets the closed cabin's outside low-pass like the world outside.
 class_name EngineEchoes
 extends Node
 
@@ -55,10 +59,13 @@ const ECHO_LP_NEAR_M := 5.0
 const ECHO_LP_FAR_M := 60.0
 const ECHO_BITMAP_LP := 0.5
 ## Smoothing: the level eases towards its target with this time constant (s), the two delay lines crossfade over
-## ECHO_XFADE_S; a new delay is taken when it differs from the line's by more than ECHO_DELAY_STEP_MS.
+## ECHO_XFADE_S; a new delay is taken when it differs from the line's by more than ECHO_DELAY_STEP_MS, or a new low-pass
+## cutoff (with the delay: a line's two only change together, on a silent line) when it differs by more than
+## ECHO_HZ_STEP_OCT octaves.
 const ECHO_GAIN_TIME_S := 0.08
 const ECHO_XFADE_S := 0.06
 const ECHO_DELAY_STEP_MS := 1.0
+const ECHO_HZ_STEP_OCT := 0.1
 const ECHO_SILENT_MARGIN_MS := 80.0     # a line's input silent this much longer than its delays before a new delay (20 ms clicked, 60 ms did not: verify/sound_reflect.gd)
 const ECHO_SILENT_GAIN := 1e-4          # below this (-80 dB) a line's input counts as silent
 const ECHO_ACTIVE_DB := -60.0           # state() / checks: an echo above this counts as active
@@ -78,6 +85,7 @@ class Line:
 	var lp: AudioEffectLowPassFilter
 	var players: Array[AudioStreamPlayer3D] = []
 	var delay_ms := 0.0
+	var hz := ECHO_LP_NEAR_HZ    # the low-pass cutoff, set with the delay (see the class notes)
 	var weight := 0.0
 	var silent_s := 1e9
 
@@ -89,8 +97,9 @@ class Echo:
 	var gain := 0.0             # smoothed linear amplitude (before the line weights, level and the group slider)
 	var target := 0.0
 	var target_ms := 0.0
+	var target_hz := ECHO_LP_NEAR_HZ
 	var path := 0.0
-	var hz := ECHO_LP_NEAR_HZ
+	var hz := ECHO_LP_NEAR_HZ    # the active line's cutoff (state())
 	var image := Vector3.ZERO   # world, the camera's frame (before listen_shift)
 	var kind := 0
 
@@ -114,6 +123,7 @@ func _init() -> void:
 			ln.delay = AudioServer.get_bus_effect(bi, 0) as AudioEffectDelay
 			ln.lp = AudioServer.get_bus_effect(bi, 1) as AudioEffectLowPassFilter
 			ln.delay_ms = ln.delay.tap1_delay_ms
+			ln.lp.cutoff_hz = ln.hz
 			ln.weight = 1.0 if l == 0 else 0.0
 			for k in SOURCES:
 				var p := AudioStreamPlayer3D.new()
@@ -214,7 +224,7 @@ func update(dt: float, t: Array, listen_shift := Vector3.ZERO) -> void:
 		e.target = db_to_linear(tt.db) if on and tt.get("db", -80.0) > -80.0 else 0.0
 		if e.target > 0.0:
 			e.target_ms = tt.ms; e.path = tt.path; e.image = tt.image; e.kind = tt.kind
-			e.hz = exp(lerpf(log(e.hz), log(float(tt.hz)), a))
+			e.target_hz = float(tt.hz)
 		e.gain = lerpf(e.gain, e.target, a)
 		if e.target == 0.0 and e.gain < ECHO_SILENT_GAIN * 0.1: e.gain = 0.0
 		for ln: Line in e.lines:
@@ -222,8 +232,8 @@ func update(dt: float, t: Array, listen_shift := Vector3.ZERO) -> void:
 		_retarget(e, dt)
 		any = any or e.gain > 0.0
 		var ps := 0.0 if e.side == "up" else ps_side      # the ceiling's image is straight above: centred
+		e.hz = (e.lines[e.active] as Line).hz
 		for ln: Line in e.lines:
-			ln.lp.cutoff_hz = e.hz
 			for i in SOURCES:
 				var amp := e.gain * ln.weight * level * groups[i]
 				var p: AudioStreamPlayer3D = ln.players[i]
@@ -254,15 +264,18 @@ func _retarget(e: Echo, dt: float) -> void:
 		e.xfade = minf(1.0, e.xfade + dt / ECHO_XFADE_S)
 		act.weight = e.xfade; idle.weight = 1.0 - e.xfade
 		return
-	if e.target <= 0.0 or absf(e.target_ms - act.delay_ms) <= ECHO_DELAY_STEP_MS: return
+	if e.target <= 0.0 or (absf(e.target_ms - act.delay_ms) <= ECHO_DELAY_STEP_MS \
+			and absf(log(e.target_hz / act.hz)) <= ECHO_HZ_STEP_OCT * log(2.0)): return
 	if act.silent_s * 1000.0 > maxf(act.delay_ms, e.target_ms) + ECHO_SILENT_MARGIN_MS:
-		_set_delay(act, e.target_ms)         # nothing audible on it: set at once, the level fades in
+		_set_line(act, e.target_ms, e.target_hz)     # nothing audible on it: set at once, the level fades in
 	elif idle.silent_s * 1000.0 > maxf(idle.delay_ms, e.target_ms) + ECHO_SILENT_MARGIN_MS:
-		_set_delay(idle, e.target_ms)
+		_set_line(idle, e.target_ms, e.target_hz)
 		e.active = 1 - e.active; e.xfade = 0.0
 
-func _set_delay(ln: Line, ms: float) -> void:
+## A line's delay and low-pass cutoff, only while its input is silent (see the class notes).
+func _set_line(ln: Line, ms: float, hz: float) -> void:
 	ln.delay_ms = ms; ln.delay.tap1_delay_ms = ms
+	ln.hz = hz; ln.lp.cutoff_hz = hz
 
 ## Turned back on (or the first update): the copies start where the dry voices are.
 func _restart() -> void:

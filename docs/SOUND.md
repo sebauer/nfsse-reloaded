@@ -506,6 +506,37 @@ swap stays as in the picture). The EXE's lean rounding stays (physics, EXE-faith
 ceiling echo is centred for the same reason (section 4, "Reflections: engine echoes"). `verify/sound_mixer.gd`
 "centred from the seat" checks it.
 
+### Cockpit squeal side (2026-12-28, Reloaded's output stage)
+
+The owner, after the fix above: in the cockpit at higher speed, when steering left / right, something still panned
+wildly back and forth. Diagnosis (headless, cockpit view, about 120 mph, weaving with the keys and with direct steering
+on the flat ground and along AL1, every playing voice and echo copy in the listener's frame with Godot's law,
+`CarSound.pan_db`):
+- The only own voice whose side follows the steering is the **cockpit front squeal**. The centred voices stay pinned;
+  the side echoes keep their wall's side (they do not flip with the steering) and sit 22 ... 40 dB below the dry mix
+  (their share of the mix's balance under 0.1 dB); the shift sound, wall hits and the roadside loop did not occur.
+- The squeal plays at full level (any slide amount above 1/512 is full volume, EXE-faithful), 2.5 ... 5 dB below the
+  whole dry mix, so it is heard as clearly as the engine. Its side is the game's: `SoundLogic.angle_pan` of
+  -lateral acceleration x 6 (1/256 circle, `0x7fd1b`). That law is not monotonic: 0 m/s² is the centre, 10.7 m/s²
+  (angle 0x40) the hard side (on the outside of the curve), 21.3 m/s² (0x80, "behind") the centre again, and the
+  physics caps the lateral acceleration at 21.5 m/s² (the game's `lat_max`). Checked against EXE.md: the port is
+  faithful (sign `SKID_PAN_SIGN`, the 24-bit mask, `accel_lat` in m/s² as +0x411 in 16.16); not a port error.
+- In a weave the lateral acceleration crosses 10.7 m/s² at every reversal on its way to the cap: the squeal starts, is
+  put hard to the outside for one or two ticks (pan 117 / 2, the voice 0.8 m to the side: 4.3 dB between the channels)
+  and returns to the centre two ticks later; the next reversal does the same on the other side. `CarSound` moved the
+  voice to the logic's side at once: steps of 0.8 m per tick, a flick to alternating sides at every steering
+  reversal. In the game the flick was the same with its hard panner (one side 0 dB, the other silent); the wider
+  stereo (0.75 since 2026-12-15) made it obvious here.
+
+Fix (output stage only; the logic's `front_pan` stays the game's, `verify/sound_logic.gd` unchanged): the voice's x
+eases towards the logic's side with `FRONT_SIDE_TIME_S` (0.25 s) and starts every squeal from the centre. The one-tick
+flicks at the reversals now stay within 0.1 m of the centre (about 0.6 dB between the channels); a squeal held for a
+second settles on its side as before (95 % after 0.75 s). `verify/sound_mixer.gd` "cockpit squeal side" checks it in a
+hard weave (before: steps of 0.80 m per tick, out to 0.79 m; after: at most 0.10 m per tick, out to 0.10 m).
+Alternatives, not applied: pin the front squeal centred in the views from the seat like the rear one (no side at all,
+the simplest and the quietest; departs from the game, which panned it), or a monotonic side (the hard side from
+10.7 m/s² up, the outside tyre where it belongs; that pans more, not less).
+
 ### Rear shading (2026-12-15, Reloaded only)
 
 With panning alone a source straight behind sounds exactly like one straight ahead. Real heads shade sound from behind:
@@ -681,7 +712,14 @@ tone: about 1000 x the tone's own second difference, a hard click). So:
   idle line and crossfading the two lines' inputs linearly over `ECHO_XFADE_S` (60 ms); when the echo is silent the
   active line is set at once and the level fades in. While the distance keeps changing (a car drifting towards a wall
   at 7 m/s) the delay follows in steps of about 10 ms every 0.2 s;
-- the level eases to its target with `ECHO_GAIN_TIME_S` (80 ms), the low-pass cutoff likewise (logarithmically).
+- the level eases to its target with `ECHO_GAIN_TIME_S` (80 ms);
+- the low-pass cutoff is a line's own, like its delay (2026-12-28): it is only set together with the delay on a silent
+  line, and a cutoff alone more than `ECHO_HZ_STEP_OCT` (0.1 octave) from the active line's also goes through the
+  crossfade. Until then the cutoff of both lines eased (logarithmically, `ECHO_GAIN_TIME_S`) under signal: Godot's filter
+  takes a new cutoff at the next mix buffer without interpolating its coefficients, and the step of the filter's group
+  delay is a step in the signal (estimated for 5.9 -> 4.6 kHz: about 12 µs, a step of the signal's slope x 12 µs). That was
+  the click test's recurring worst case near 8 s: the wall jumping from 2 to 30 m makes the cutoff fall from 5.9 to
+  4.6 kHz in one frame (2 ... 10 x the bound over runs; with the cutoff frozen it vanished).
 Rejected: one line per echo with a "duck, move, fade in" (gaps whenever the distance changes), a bank of fixed delays
 (dozens of buses), `AudioEffectChorus` (interpolates, but at most 50 + 20 ms: a wall up to 6 m), a bus send (Godot has
 one send per bus; the Area3D reverb send is one bus per area).
@@ -769,10 +807,17 @@ slider, the ceiling's centred; then a click test through Godot's dummy driver (a
 and as the road noise through the right echo, `AudioEffectCapture` after Reflections, the wall sweeping 2 -> 30 -> 2 m
 and jumping 30 -> 6 m -> none -> 12 m): the largest second difference stays below 10 x the tone's own (measured 2.4 ...
 5.8 x; 2.2 ... 9.4 x over repeated runs on 2026-12-16, engine alone or with the road feed alike, the worst near 8 s
-where the sweep ends at 2 m; with the delays moved under signal
-about 80 x, with a 20 ms silence margin about 40 x); and the update's cost.
+where the sweep ends at 2 m and the wall jumps to 30 m: the low-pass cutoff moved under signal, see "Delay lines";
+since the cutoff only changes on a silent line (2026-12-28) 1.14 / 1.09 / 1.09 / 2.44 / 1.55 x over five runs, the
+worst at the start of a crossfade; with the delays moved under signal about 80 x, with a 20 ms silence margin about
+40 x); and the update's cost. The test's dummy audio driver mixes in blocks of 4096 frames (93 ms), so several frames'
+changes reach the mix at once (a crossfade can collapse into one 512-frame ramp); when the machine is busy the mix also
+falls behind the frames (seen: 1.8 s), the silence before a delay change is then counted in frame time while less
+has been mixed, and single runs reached about 5 x in the diagnosis. A real driver mixes in small buffers every frame.
 `verify/sound_mixer.gd` also checks the Reflections bus and its six lines (layout), the cabin low-pass on Reflections,
-the "Reflections" checkbox and "Reflections level" slider (not reset by "Reset mixer").
+the "Reflections" checkbox and "Reflections level" slider (not reset by "Reset mixer"), and (2026-12-28) "cockpit squeal
+side": a hard weave in the cockpit at 125 mph, the front squeal's side eased (per tick at most (`FRONT_SIDE_M` + |x|) x
+(1 - exp(-1 / (`FRONT_SIDE_TIME_S` x 30))), from the centre) and within 0.2 m of the centre there.
 `verify/sound_mixer.gd` also checks the mix trim (effects volume 127 = `MIX_TRIM_DB`), the Opponents slider
 (`--vol-opponents=`, the bus created once, its panel slider and Reset), and since 2026-12-13 the cabin fade (on at once
 at the first tick, the target at once on a switch, half way at the logarithmic middle, off at the end, back in at the
@@ -836,6 +881,7 @@ their result is what the reference above froze.
 | `car_sound.gd` | `ONE_SHOT_VOICES` | 6 | one-shot pool per car (the oldest is cut) |
 | `car_sound.gd` | `ENGINE_Z` / `ENGINE_Z_DEFAULT`, `ENGINE_Y` | 1.3 m (front), Diablo / 512 TR -1.0, NSX -0.9, 911 -1.7; 0.5 m | engine voice position |
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
+| `car_sound.gd` | `FRONT_SIDE_TIME_S` | 0.25 s (0 = the game's jump) | the cockpit front squeal's side eases towards the logic's with this time constant, from the centre at every start (section 3, "Cockpit squeal side") |
 | `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
 | panel / `--reflections=` | Reflections, Reflections level | on, 100 % | `EngineEchoes.enabled` / `level` (0 ... 200 % of amplitude): the own engine's echoes |
 | `engine_echoes.gd` | `ECHO_LEVEL_DB`, `ECHO_MAX_DB` | -6 dB, -6 dB | an echo's level against the engine's logic level on top of the player's distance law on its path; the cap per echo |
@@ -846,6 +892,7 @@ their result is what the reference above froze.
 | `engine_echoes.gd` | `ECHO_MIN_CEILING_M` | 3 m | lower "ceilings" (sprite banners) ignored |
 | `engine_echoes.gd` | `ECHO_LP_NEAR_HZ`, `ECHO_LP_FAR_HZ`, `ECHO_LP_NEAR_M`, `ECHO_LP_FAR_M` | 6000 Hz, 1500 Hz, 5 m, 60 m | the echo's low-pass by its path (logarithmic) |
 | `engine_echoes.gd` | `ECHO_GAIN_TIME_S`, `ECHO_XFADE_S`, `ECHO_DELAY_STEP_MS`, `ECHO_SILENT_MARGIN_MS` | 0.08 s, 0.06 s, 1 ms, 80 ms | smoothing: level time constant, the two delay lines' crossfade, the smallest delay change, the silence before a line's delay moves (no clicks) |
+| `engine_echoes.gd` | `ECHO_HZ_STEP_OCT` | 0.1 octave | the smallest low-pass change that moves a line (with its delay, on a silent line, through the crossfade; 2026-12-28) |
 | `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
 
 Known side effects to listen for: the TR6 bridge rattle restarts a voice every tick as the game did (unconfirmed by

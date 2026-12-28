@@ -25,7 +25,8 @@ extends SceneTree
 #    then jumps (30 -> 6 m, wall gone, 12 m). A step in the signal (a delay tap moved under signal) shows as a second
 #    difference far above the sine's own (A (2 pi f / fs)^2); PASS when the largest one is below 10 x that bound of the
 #    peak amplitude, i.e. no step above 1 % of the echo's peak (a delay tap moved under signal measured about 1000 x on
-#    2026-12-16; the level ramps and crossfades leave about 5 x). The tone is not looped: a WAV's loop point clicks.
+#    2026-12-16; a low-pass cutoff moved under signal 2 ... 10 x, until 2026-12-28; the level ramps and crossfades leave
+#    about 1 ... 2.5 x, more when the dummy driver's blocks bunch several frames). The tone is not looped: a WAV's loop point clicks.
 # 3. Cost: microseconds per EngineEchoes.update() (18 echo voices: 3 sources x 2 lines x 3 sides; 6 delay buses).
 #   Godot --headless --path . -s res://verify/sound_reflect.gd
 var ok := true
