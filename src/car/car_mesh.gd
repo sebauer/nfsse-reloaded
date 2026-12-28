@@ -491,8 +491,9 @@ const PAINT_FLOOR := 0.01
 ## (b - r) / b: clouds and a hazy horizon stay) is replaced, METAL_SKY.x of it, by the same sky at METAL_SKY.w of its
 ## saturation and × METAL_SKY_GAIN (the film curve shows a grey sky brighter than a blue one of the same luminance).
 ## The car's own probe renders the sky that way (sky_dome, METAL_SKY_LAYER), so all classes mirror it at their own
-## roughness, behind the real scenery. Cars without their own probe (opponents, "Reflect scenery" off): sky_swap for paint,
-## glass and lenses, sky_swap_metal for rims and chrome.
+## roughness, behind the real scenery. Opponents mirror the player's probe within its box (in_dome), sky
+## and all. Without a probe (opponents farther away, "Reflect scenery" off): sky_swap for paint, glass and lenses,
+## sky_swap_metal for rims and chrome.
 ## All × boost_w (boost_weight(): off in "dark" scenes, faded in tunnels), the lamps' diffuse and reflections (LIGHT_GLSL)
 ## as without it.
 const METAL_BASE_DEFAULT := 1.0
@@ -870,7 +871,14 @@ vec3 env_est_soft(vec3 r, float rough) {
 """
 ## The less blue sky (METAL_SKY) where no probe of the car's own shows it (after METAL_SKY_GLSL and COAT_SKY_GLSL).
 const SKY_SWAP_GLSL := """
-// METAL_SKY without the probe's own less blue sky (metal_dome): for a mirror direction r into the sky the blue part of
+// inside the player's probe (dome_box: its centre, w = 1 while it shows the less blue sky): there every car mirrors that
+// probe, whose sky is less blue already and stands behind the real trees and hills. p = the position in the view
+uniform vec4 dome_box = vec4(0.0);
+uniform vec3 dome_half = vec3(40.0, 20.0, 40.0);     // half of PROBE_SIZE
+bool in_dome(vec3 p, mat4 inv_view) {
+	return dome_box.w > 0.0 && all(lessThan(abs((inv_view * vec4(p, 1.0)).xyz - dome_box.xyz), dome_half));
+}
+// METAL_SKY without the probe's own less blue sky (metal_dome, in_dome): for a mirror direction r into the sky the blue part of
 // what Godot's path would mirror there (F0 f1, at this roughness) is taken away by a smaller F0 (returned) and drawn from the sky
 // itself (add); scenery above the horizon is weaker there
 float sky_swap(vec3 r, float f1, float nv, float k, float rough, out vec3 add) {
@@ -883,13 +891,10 @@ float sky_swap(vec3 r, float f1, float nv, float k, float rough, out vec3 add) {
 // the same for a rough metal (rims, chrome). What it mirrors is a wide, pale mean of the sky (with SDFGI its reflection, not
 // the sky picture), so the sky here is a mean over the whole turn, and only as much as needed is taken off the F0: the
 // channel that has too much sets it, the others are given back as light. ALBEDO and METALLIC that give the smaller F0 and
-// keep the diffuse share (A (1 - m) as it was, mix(d0, A, m) = the smaller F0). Not inside the player's probe (dome_box:
-// its centre, w = 1 while it shows the less blue sky), which these cars mirror there. p = the position in the view.
-uniform vec4 dome_box = vec4(0.0);
-uniform vec3 dome_half = vec3(40.0, 20.0, 40.0);     // half of PROBE_SIZE
+// keep the diffuse share (A (1 - m) as it was, mix(d0, A, m) = the smaller F0). Not inside the player's probe (in_dome).
 void sky_swap_metal(vec3 p, vec3 n, vec3 v, mat4 inv_view, float spec, float k, inout vec3 alb, inout float met, inout vec3 emi) {
 	const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
-	if (dome_box.w > 0.0 && all(lessThan(abs((inv_view * vec4(p, 1.0)).xyz - dome_box.xyz), dome_half))) return;
+	if (in_dome(p, inv_view)) return;
 	vec3 r = reflect(-normalize((inv_view * vec4(v, 0.0)).xyz), normalize((inv_view * vec4(n, 0.0)).xyz));
 	float d0 = 0.16 * spec * spec;
 	vec3 f0 = mix(vec3(d0), alb, met);
@@ -1081,7 +1086,7 @@ void fragment() {
 			ALBEDO *= 1.0 - fr;      // what the coat reflects does not reach the base coat
 			if (mk > 0.0) {
 				mc *= 1.0 - fr;
-				if (metal_dome < 1.0) {
+				if (metal_dome < 1.0 && !in_dome(VERTEX, INV_VIEW_MATRIX)) {
 					vec3 add;
 					SPECULAR = clamp(sqrt(sky_swap(cw_r, f0c * ks, nv, mk * (1.0 - metal_dome), ROUGHNESS, add) / 0.16), 0.0, 1.0);
 					EMISSION += add;
@@ -1131,13 +1136,13 @@ void fragment() {
 			}
 		}
 		float wgl = dot(cw, vec4(equal(ids, ivec4(1)))) + dot(cw, vec4(equal(ids, ivec4(5))));   // glass and lenses
-		if (a.w <= 0.0 && wgl > 0.0 && metal_base * boost_w > 0.0 && metal_dome < 1.0) {
+		if (a.w <= 0.0 && wgl > 0.0 && metal_base * boost_w > 0.0 && metal_dome < 1.0 && !in_dome(VERTEX, INV_VIEW_MATRIX)) {
 			// glass and lamp lenses without a probe of the car's own: the less blue sky (METAL_SKY)
 			vec3 gw_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 			vec3 gw_v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 			vec3 add;
 			SPECULAR = clamp(sqrt(sky_swap(reflect(-gw_v, gw_n), 0.16 * SPECULAR * SPECULAR, clamp(dot(gw_n, gw_v), 0.0, 1.0),
-					metal_base * boost_w * (1.0 - metal_dome), 0.0, add) / 0.16), 0.0, 1.0);
+					metal_base * boost_w * (1.0 - metal_dome), ROUGHNESS, add) / 0.16), 0.0, 1.0);
 			EMISSION += add;
 		}
 		if (boost_w > 0.0) {

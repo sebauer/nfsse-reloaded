@@ -2225,8 +2225,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     (`env_est_soft`, `ENV_SOFT` 1.5 rad per roughness: 12 directions, in the picture's mip levels). Read sharp, the picture's
     hills and clouds stood in the paint although its reflection was soft (ZR1, CY1 seg 60). At roughness 0 as before.
   - Cars without a probe of their own (opponents) mirror the player's within its box (`PROBE_SIZE`), outside it the sky alone.
-    Where the sky is blue, `sky_swap` ("Metallic base coat" below) draws most of what their paint mirrors above the horizon from the
-    sky picture, in the box too. Both at the same gain and through trees and hills.
+    In the box they show the real trees and hills as the player's car does; outside it, where the sky is blue, `sky_swap`
+    ("Metallic base coat" below) draws most of what they mirror above the horizon from the sky picture, through trees and hills.
   - Glass and lamp lenses follow the same day (the owner's decision): their painted sky (`MAT_LOOK` "sky") was removed, and
     glass mirrors the probe at F0 0.10 (specular 0.79; before 0.058). A pane's two surfaces give about 0.08, the paint has 0.12.
     The painted sky drew the white streaks along the window edges and lit the glass in deep shade. ZR1, mean / p99 brightness of the
@@ -2349,11 +2349,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     turns its code into a mesh shader, `_update_sky_dome` copies its uniforms 30 times a second). Every class mirrors it at
     its own roughness, and trees, buildings and bridges stay in front of it at full strength (the first version drew the
     sky over them in the paint). With the recolouring off it matches the real sky to 0.2 / 255 (glass and rims, CL1 Reimagined).
-  - The setting is the same for every car, so one probe serves the player's car and the opponents within it. Cars without a probe
-    of their own (opponents, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
+  - The setting is the same for every car, so one probe serves the player's car and the opponents within it. Cars that no
+    probe reaches (opponents outside its box, `in_dome`, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
     there scenery above the horizon is weaker. Rims and chrome (both wheel shaders) have `sky_swap_metal`: rough metal
     mirrors a wide, pale mean of the sky (with SDFGI its reflection), so it works with the sky's mean over the whole turn and takes off
-    only what is too blue; inside the player's probe (`dome_box`) it does nothing, that probe's sky is less blue already.
+    only what is too blue. Inside the player's probe neither does anything: that probe's sky is less blue already.
     The effect is small (AL1, the rim's upper edge, without -> with it: saturation 0.30 -> 0.30 with SDFGI, 0.41 -> 0.40
     without it; visible mainly on the edges that mirror the open sky, without SDFGI): most of the blue on an opponent's rim is the scene's blue
     ambient light on its diffuse share.
