@@ -424,7 +424,8 @@ const COAT_SUN_GLINT_KNEE := Vector2(11.0, 30.0)
 ## flakes (0.5 ... 1 mm across). A grid narrower than FLAKE_PIXELS pixels would alias, so the next coarser one (× 2) fades
 ## in for it (after Zirr & Kaplanyan 2016): one of its dots stands for 4 × as many real flakes, whose sparkle averages
 ## out, so it is half as strong: fine glitter up close, faint grain further off, only the sheen (the lobe below, METAL_*) far
-## away. Two grids lie over each other (FLAKE_GLSL). A material's flake_on = 0 takes the flakes off (solid paints).
+## away. Two grids lie over each other (FLAKE_GLSL). A material's flake_on = 0 takes the flakes off (solid paints:
+## is_solid, CarGlb.SOLID).
 const FLAKES_DEFAULT := 0.3
 const FLAKE_CELL := 0.0011
 const FLAKE_PIXELS := 2.5
@@ -1378,6 +1379,7 @@ var wheel_drop := 0.0                   # as drawn: the wheels below their rest 
 var land_speed := 0.0                   # the descent speed of the last landing (m/s; verify/suspension.gd)
 var mat_map := {}                       # texture key -> entry of data/materials/<CAR>.json ({} = no map: all paint)
 var mat_source := ""                    # the map's 'source' ("" = no map)
+var mat_solid := false                  # the map's "paint": "solid": no metallic flakes (is_solid)
 var mat_fine := {}                      # material-map key -> the scale of its class texture (1 = the picture's, FINE_DIR)
 var mat_keys := {}                      # material-map key -> its body ShaderMaterials (tools/material_editor.gd: live update)
 var look := []                          # [ShaderMaterial, lit shader, unlit shader] of every body and tyre material
@@ -1435,7 +1437,7 @@ func _build(js: Dictionary, dir: String) -> void:
 	var fxp: Dictionary = mdl.get("fx_points", {})
 	if fxp.has("smok"): smok = _mv(fxp.smok.pos); has_smok = true
 	var mm := load_material_map(car_name)
-	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", ""))
+	mat_map = mm.get("textures", {}); mat_source = str(mm.get("source", "")); mat_solid = is_solid(mm, car_name)
 	_fine_map = load_fine_map(car_name).get("textures", {})
 	high = Node3D.new(); high.name = "high"; add_child(high)
 	_build_model(mdl, dir, off, on, high)
@@ -1609,6 +1611,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			var ct := class_texture(mat_map.get(key, {}), size, _fine_map.get(key, {}))
 			mat_fine[key] = ct.get_width() / maxi(size.x, 1)
 			bm.set_shader_parameter("mat_tex", ct)
+			bm.set_shader_parameter("flake_on", 0.0 if mat_solid else 1.0)
 			if texs.has(t) and texs[t].mask != null: bm.set_shader_parameter("tail_tex", texs[t].mask)
 			if texs.has(t) and texs[t].on != null: tail.append([bm, texs[t].tex, texs[t].on])
 			mats[t] = bm
@@ -1800,6 +1803,14 @@ static func load_material_map(car: String) -> Dictionary:
 	if not err.is_empty():
 		push_warning("%s: %s (drawn as paint)" % [path, "; ".join(err)]); return {}
 	return js
+
+## Whether the material map `m` of `car` says "paint": "solid": a paint without metallic flakes (FLAKES_DEFAULT); the
+## metallic base coat stays. Without the field a paint is metallic; any other value too, with a warning.
+static func is_solid(m: Dictionary, car: String) -> bool:
+	if not m.has("paint"): return false
+	if m.paint is String and m.paint == "solid": return true
+	push_warning("%s/%s.json: unknown \"paint\" %s (drawn as metallic)" % [MAT_DIR, car, JSON.stringify(m.paint)])
+	return false
 
 ## The problems of a material map (empty = valid): format, class names, grid letters and row lengths, regions.
 static func check_material_map(js: Variant) -> PackedStringArray:
