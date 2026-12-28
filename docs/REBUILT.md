@@ -172,6 +172,8 @@ The three versions of the plants (2026-12-28) against the state before, measured
 
 The grove pays for full redwoods up to 170 m instead of 80 (`LOD`); they have no middle version yet.
 
+With main merged (new car model, haze, shadows) and the road's sheen, against 47326c7, one pair per place: start hill 10.0 / 10.2 GPU ms (90 / 90 FPS), town 8.0 / 8.3 (108 / 106), grove 11.3 / 11.6 (80 / 80).
+
 ## Replacing a zone
 
 Zones are separate files with fixed borders (`zones` in the table). A zone finished by hand: give it `"hand": true` in the table;
