@@ -27,7 +27,7 @@ shape follows the game's course data. The same inputs give the same files. `--zo
 |---|---|
 | `<zone>.glb`, `<zone>.json` | one zone: road, land, sea and one-off buildings in pieces of about 290 m; the instanced things (`shape: [[x, y, z, yaw, width, height, r, g, b], ...]` per piece) |
 | `far.glb` | the land and sea more than 450 m from the road, in tiles of 2 km |
-| `props.glb` | the shape library; `<shape>__far` = the simpler version for the distance (`LOD`, `LOD_NEAR` in rebuilt_world.gd) |
+| `props.glb` | the shape library; `<shape>__mid`, `__far` = the simpler versions for the distance, `__sun` = what throws a far tree's shadow (`FINE`, `LOD`, `LOD_NEAR` in rebuilt_world.gd) |
 | `world.json` | zones, sea level, replacements of the hittable signs, zebra crossings and mouths of the side streets (m along the course) |
 | `CL1.blend` | everything, to look at: a collection per zone, one for its instances, one for the library |
 
@@ -74,7 +74,7 @@ joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the 
 | `corridor` | the road from wall to wall: asphalt with wear, repairs, sealed cracks, drains, lids, worn lines, gutter, flush kerb, paving, zebra crossings, the mouths of side streets |
 | `terrain` | dry grass from above over stony soil, litter and shade below shrubs, scrub from afar, sand (dry, trodden, wet), rock |
 | `water`, `sky` | waves, foam lines, depth colours; a photographed sky turned and stretched so that its sun stands where the light comes from |
-| `far` | the far pictures of the trees, with their normals |
+| `far`, `sunshade` | the far pictures of the trees, lit by what the pictures know of the crown; the cards that throw their shadows |
 | `solid` | plain vertex colours: glass of the landmarks, turbines, sails |
 
 The textures in `assets/rebuilt/` are made once and committed; to make them again, put the downloads named in ASSETS.md into a folder
@@ -82,7 +82,7 @@ each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/r
 `python -I tools/rebuilt/pack_trees.py <gravel_rally_tree_pack.glb>`,
 `blender --background --python tools/rebuilt/bake_sprigs.py -- <downloads> <folder for raw pictures>` (2 min) and `python -I tools/rebuilt/pack_sprigs.py <that folder>`,
 `blender --background --python tools/rebuilt/pack_things.py -- <downloads>`, `python tools/rebuilt/make_prints.py`, then `python tools/rebuilt/bake_far.py` (also after a
-change to the shape of a tree: it draws the far pictures).
+change to the shape of a tree: it draws the far pictures), a build, and `python tools/rebuilt/fit_far.py` (2 min; its header has the command line).
 
 ### Things and distance
 
@@ -94,10 +94,27 @@ them wide enough never to cut into a dissolve. (Before, the two versions were sw
 the middle of a node's box; the boxes of the two versions differ, so there were spots where neither was drawn: a group of
 trees or shrubs was gone for a frame, and the bright ground or sky behind it flashed up.)
 
-The simple version of a tree is one upright card that turns towards the eye (`far.gdshader`) and shows the picture of the tree from that
-side, one of eight (`bake_far.py`). Up close a tree throws the shadow of its own leaves; beyond, the same card faces the sun in
-its shadow map and throws it (`CARD_SHADOW`, up to `SHADE`). Small things and shrubs are left out of the car's
-reflection (`NOT_MIRRORED`).
+**Plants have three versions.** Full; `__mid`: the same cards, each flat (2 instead of 8 triangles), from `FINE` on, for the plants made of sprigs; `__far`: from `LOD` on one upright card
+that turns towards the eye (`far.gdshader`) with the picture of the tree from that side, one of eight (`bake_far.py`). The middle version differs by at most 3 % in brightness;
+it carries the plant so far out that the change to the picture happens at a few dozen pixels.
+
+**The far picture is lit like the tree.** A flat picture under a shadow map cannot be: its own shadow card crossed it and turned half the crown, or all of it, black. Now:
+
+- Beside the colour the picture holds each point's normal, its depth towards the eye and how shut in it is (`far_geo.webp`). The shader walks from every point towards the sun through a crown that
+  is as thick behind the card as the depth says in front of it (`light_through`): one side light, the other dark, dark hollows, the same with any sun.
+- From the shadow map it only takes what *other* things throw on it: it asks a little towards the sun, just out of the crown and past its own shadow card (`LIGHT_VERTEX`). What stands within about a crown's
+  radius is missed: in the redwood grove a far trunk that a close neighbour should darken can be lit, or lit down to a straight edge.
+- The numbers that make it match (`far_fit.json`: sky light, sunlight, light from behind, density, cover, red, blue per tree) are found by trying: `tools/rebuilt/fit_far.py` runs the check below again and again.
+- Half-covered points become a fine dither instead of closing: gaps between the leaves stay gaps.
+
+**Shadows on the ground** up to `LOD` come from the middle version (a quarter of the full one's triangles, with the same outline), beyond it from a card square to the sun with the picture of the tree as
+the sun sees it (`sunshade.gdshader`, `far_sun.webp`, drawn for a sun `trees.SUN_ELEV` high), up to `SHADE`. The two dissolve into each other by the plant's distance as the plants do (`shade` in fade.gdshaderinc; the shadow
+map has no eye of its own, so rebuilt_world.gd hands it over as the global `rb_eye`). Small things and shrubs are left out of the car's reflection (`NOT_MIRRORED`).
+
+`verify/rebuilt_parity.gd` draws every plant in its versions at its change distance, with the sun from four sides, and compares brightness, colour, cover, contrast and the shadow on the ground. Run it after any change to
+a plant, its shaders or the light, then `fit_far.py` if it fails. Far version against the full one, all 25 plants (mean over the directions): brightness within 3 % (`palm_fan_0` 4.6 %), colour within 3.5 %, cover within 3 %,
+shadow on the ground within 20 % (the oaks 3 %); from a single side of the sun up to 8 % in brightness and colour (the check allows 8 % there for brightness, 5 % for the means). The far fan palms are flatter
+(contrast 0.31 to 0.43 instead of 0.45 to 0.53); contrast and shadow are printed, not judged.
 
 `verify/film.gd` films a drive that is the same every time, `verify/flashes.py` finds what appears, vanishes or flashes in it; with
 `--truth` it compares with the same drive filmed with `--filmfull` (everything in its full version). Both headers have the command lines.
@@ -141,6 +158,16 @@ redwood grove is black. The sky shader has `gi_tint` and `gi_low` like the other
 | sun shadows | 2.4 | 1.8 |
 | SDFGI | 0.7 | 1.0 |
 | SSAO | 0.2 | 0.2 |
+
+The three versions of the plants (2026-12-28) against the state before, measured in pairs (one pair per place, so differences below about 0.3 ms mean nothing):
+
+| from node | GPU ms before / after | FPS | sun shadows | triangles |
+|---|---|---|---|---|
+| 12, start hill | 9.5 / 9.8 | 94 / 94 | 2.5 / 2.6 | 10.2 / 8.5 million |
+| 335, town | 7.8 / 7.9 | 108 / 108 | 1.9 / 1.6 | 5.1 / 5.8 million |
+| 1745, redwood grove | 10.4 / 11.3 | 90 / 80 | 3.9 / 4.4 | 1.3 / 2.9 million |
+
+The grove pays for full redwoods up to 170 m instead of 80 (`LOD`); they have no middle version yet.
 
 ## Replacing a zone
 
