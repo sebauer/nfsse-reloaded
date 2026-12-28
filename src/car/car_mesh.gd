@@ -1412,7 +1412,7 @@ static func create(car: String) -> CarMesh:
 	var m := CarMesh.new()
 	m.name = "car_mesh"
 	m._build(js, "%s/%s" % [MODEL_DIR, car])
-	CarGlb.apply(m)          # --carglb: its meshes replaced by an own model's
+	CarGlb.apply(m)          # its meshes replaced by an own model's, if one is installed
 	return m
 
 ## The game's model box of `car` in metres (x width, y height, z length; EXE 0x65160 -> +0x64e, +0x652,

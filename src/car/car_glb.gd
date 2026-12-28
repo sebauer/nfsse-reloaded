@@ -1,6 +1,8 @@
-## Cars drawn from own glTF models instead of the game's (experimental, docs/GRAPHICS.md "Own car models (GLB)"):
-## `--carglb=<absolute directory>` draws every car whose <directory>/<CAR>.glb exists (CAR = the model folder's name:
-## CZR1, DVIPER, ...; the player and the opponents) with that file. Without the option nothing here runs.
+## Cars drawn from own glTF models instead of the game's (docs/GRAPHICS.md "Own car models (GLB)"): every car (the player
+## and the opponents) with a <CAR>.glb or <CAR>/<CAR>.glb (CAR = the model folder's name: CZR1, DVIPER, ...) in
+## GamePaths.CAR_GLBS; the others, and all without that folder, are the game's models. `--carglb=<absolute directory>` =
+## that directory instead, `--carglb=off` or the panel's "New car models" off = the game's models. Godot running a script
+## (-s: the checks in verify/) leaves the folder alone, so they measure the game's models whatever is installed.
 ## CarMesh builds the game's model as always and stays in charge of everything that moves or glows; apply() only hides
 ## its meshes (body, well liners, 3D tyres) and hangs the GLB's into the same nodes: the body under `sprung` (pitch,
 ## roll, heave), the wheels under the wheels' spin nodes (steering, rolling, droop). The travel limits, the model box
@@ -100,26 +102,52 @@ const DISC := {
 }
 const DISC_PICTURES := {"brake_disc": ["plain", 1.0], "brake_disc_drilled": ["drilled", 12.0]}     # the picture, its repeats around
 
-static var _dir: Variant = null         # the option's value ("" = off), read once
+## "New car models"; read by the next load (begin_load), so all cars of a race are of one kind.
+static var enabled := _option() != "off"
+static var _dir: Variant = null         # where the cars of this load come from ("" = the game's models), null = not decided yet
 static var _states := {}                # car -> its parsed GLTFState (every instance is generated from it), null = unusable
 
-## The option's directory, "" without it. A directory that does not exist is reported once.
+static func _option() -> String:
+	var v := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with(OPTION + "="): v = a.substr(OPTION.length() + 1)
+	return v
+
+## A track loads: decides anew where the cars come from. True if the cars already built have to be built again.
+static func begin_load() -> bool:
+	var old: Variant = _dir
+	_dir = _choose()
+	return old != null and _dir != old
+
+## The directory of this load's models, "" = the game's models.
 static func directory() -> String:
-	if _dir == null:
-		_dir = ""
-		for a in OS.get_cmdline_user_args():
-			if a.begins_with(OPTION + "="): _dir = a.substr(OPTION.length() + 1)
-		if _dir != "" and not DirAccess.dir_exists_absolute(_dir):
-			push_error("%s: no directory %s" % [OPTION, _dir]); _dir = ""
+	if _dir == null: _dir = _choose()
 	return _dir
+
+## No folder is the normal case and silent; a missing directory of the option is reported (once: by the first decision).
+static func _choose() -> String:
+	if not enabled: return ""
+	var o := _option()
+	if o == "" or o == "off":            # (off: the panel's switch was turned on since)
+		var args := OS.get_cmdline_args()
+		if "-s" in args or "--script" in args: return ""
+		return GamePaths.CAR_GLBS if DirAccess.dir_exists_absolute(GamePaths.CAR_GLBS) else ""
+	if DirAccess.dir_exists_absolute(o): return o
+	if _dir == null: push_error("%s: no directory %s" % [OPTION, o])
+	return ""
+
+## The model file of `car` in directory(), "" if there is none.
+static func _file(car: String) -> String:
+	for f: String in [car + ".glb", car + "/" + car + ".glb"]:
+		if FileAccess.file_exists(directory().path_join(f)): return directory().path_join(f)
+	return ""
 
 ## Draws `m` with its GLB if there is one. On any failure the error is reported once per car and `m` stays as it is.
 static func apply(m: CarMesh) -> void:
 	if directory() == "": return
-	var path := directory().path_join(m.car_name + ".glb")
-	if not _states.has(m.car_name):
-		if not FileAccess.file_exists(path): return
-		_states[m.car_name] = _load(path)
+	var path := _file(m.car_name)
+	if path == "": return
+	if not _states.has(m.car_name): _states[m.car_name] = _load(path)
 	if _states[m.car_name] == null: return
 	var scene := GLTFDocument.new().generate_scene(_states[m.car_name])
 	var err := "no scene in it" if scene == null else _fit(m, scene)

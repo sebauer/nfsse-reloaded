@@ -2,7 +2,8 @@
 
 Headless checks of NFSSE Reloaded (Godot `SceneTree` scripts in this folder) and comparisons against the
 original game code (`emu/`: the EXE's routines run in Unicorn on a car struct). Nothing here contains game
-data; everything reads the local exports (`gamedata/`) and the game folder.
+data; everything reads the local exports (`gamedata/`) and the game folder. The scripts always measure the game's own car
+models: when Godot runs a script (`-s`), new ones in `gamedata/cars/reloaded/` are ignored unless `--carglb=<directory>` is given.
 
 ## Requirements
 

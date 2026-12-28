@@ -90,7 +90,7 @@ startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `v
 - **Post FX**: "Look & exposure" (look Classic / Modern, vignette, eye adaptation, bloom, colour grade), "Sun glare"
   (strength, size, lens ghosts), "Advanced: grading tuning" (the Modern look's film curve white / contrast, look
   exposure, base contrast / saturation).
-- **Car**: "Car look" (car materials, reflect scenery, reflections), "Advanced: paint & reflections" (coat, paint
+- **Car**: "Car look" (new car models, car materials, reflect scenery, reflections), "Advanced: paint & reflections" (coat, paint
   roughness, coat reflection, coat limit, sun glint, metallic flakes, car fill light, lamp
   reflections).
 - **Reimagined**: "Reimagined track" (the switch, `--reimagined`; upscaled textures, original ↔ photo, look variant),
@@ -157,7 +157,7 @@ debug text shows its gap, strength, grip, speed and power factors), `--racesetup
 `--loadsteps` (loads in steps also headless, as in a window; see "Loading" below), `--shotload=<n>` (with `--shot=<png>`:
 save the loading overlay at step n of the startup load, 1 = the first, then quit when the load is done),
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--shadowdist=<m>`
-(sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
+(sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--carglb=off` (the game's car models even if new ones are installed; panel "New car models"), `--carglb=<absolute directory>` (car models from there instead of `gamedata/cars/reloaded/`; docs/GRAPHICS.md "Own car models (GLB)"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.03), `--coatsky=<k>` (scenery and sky
 in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 3, 1 = physical; the same in every scene),

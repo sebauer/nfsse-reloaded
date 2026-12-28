@@ -2573,12 +2573,20 @@ leaving shadow has faded out, so never more than the set number render. Omni (cu
 128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.
 
-### Own car models (GLB, experimental)
+### Own car models (GLB)
 
-`--carglb=<absolute directory>` draws every car whose `<directory>/<CAR>.glb` exists (`CZR1.glb`, `DVIPER.glb`, ...; the
-player and the opponents) with that model; the other cars, and every car without the option, are unchanged. Code:
-`src/car/car_glb.gd`, called at the end of `CarMesh.create`. A file that cannot be used (not readable, a wheel node
-missing) is reported once and the game's model stays.
+Every car (the player's and the opponents') with a model in `gamedata/cars/reloaded/` is drawn with it, the others with the
+game's. A model is `<CAR>.glb` or `<CAR>/<CAR>.glb` (`CZR1`, `DVIPER`, ...). The folder is optional and ignored by git.
+`build_assets.py` creates it with an empty file `.gdignore`, which keeps the Godot editor from importing the models (the game
+reads them itself); add that file when you make the folder by hand.
+
+- Panel: Car → "New car models" (default on). It reloads the track with all cars.
+- `--carglb=off`: the game's models (the switch starts off). `--carglb=<absolute directory>`: the models of that directory
+  instead of the folder's; one that does not exist is reported and the game's models are drawn.
+- When Godot runs a script (`-s`, the checks in `verify/`) the folder is not used, only a directory given with `--carglb`.
+
+Code: `src/car/car_glb.gd`, called at the end of `CarMesh.create`. A file that cannot be used (not readable, a wheel node
+missing) is reported once and the game's model stays. What a model has to look like and how it is drawn:
 
 - Frame: glTF +y up, +z = the nose, +x = the car's left, metres, transforms applied (scale 1), tyres on y = 0, centre
   line x = 0. Four nodes `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, origin = the wheel's centre, hold everything
