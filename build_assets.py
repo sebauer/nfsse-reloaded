@@ -44,7 +44,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 GAMEDATA = os.path.join(ROOT, 'gamedata')      # default output root (ignored by git)
-DATA = os.path.join(ROOT, 'data')              # our own tables: materials/, lights/, reimagined/
+DATA = os.path.join(ROOT, 'data')              # our own tables: materials/, lights/, remastered/
 TOOLKIT = os.path.join(ROOT, 'toolkit')
 TOOLS = os.path.join(TOOLKIT, 'nfsse')
 MANIFEST = 'build_manifest.json'
@@ -284,7 +284,7 @@ def run_glb(c, t, tri_p, fam, st):
     tool(c, 'track_glb.py', 'overlaps', tri_p, fam, os.path.join(d, t + '_overlaps.json'))
 
 
-# ---------------------------------------------------------------- upscale (optional, for Reimagined)
+# ---------------------------------------------------------------- upscale (optional, for Remastered)
 
 UPSCALE = 4                 # the factor of the models used
 UPSCALE_PAD = 16            # texels of context added on every side before upscaling, cut off again afterwards
@@ -321,10 +321,10 @@ def glb_textures(path):
 
 
 def upscale_names(t):
-    """the glb materials of track t the step upscales: those data/reimagined/<T>.json maps, without the emissive painted
-    lights of data/lights/emissive_<T>.json (they keep the game's texture in Reimagined anyway)"""
+    """the glb materials of track t the step upscales: those data/remastered/<T>.json maps, without the emissive painted
+    lights of data/lights/emissive_<T>.json (they keep the game's texture in Remastered anyway)"""
     try:
-        with open(os.path.join(DATA, 'reimagined', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(DATA, 'remastered', t + '.json'), encoding='utf-8') as f:
             want = list(json.load(f).get('materials', {}))
     except (OSError, ValueError):
         return []
@@ -400,7 +400,7 @@ def upscale_textures(exe, model, textures, d, work):
 
 def sign_board_box(a):
     """uv box [u0, v0, u1, v1] of a sign sprite's board (RGBA array): everything above its post, the post being the
-    rows whose opaque run is narrow, above an optional wider foot (as reimagined_props.gd sign_parts); None without such a post"""
+    rows whose opaque run is narrow, above an optional wider foot (as remastered_props.gd sign_parts); None without such a post"""
     import numpy as np
     op = a[:, :, 3] > 127
     h, w = op.shape
@@ -423,9 +423,9 @@ def sign_board_box(a):
 
 def upscale_art_names(t):
     """{glb material: uv box or None (a sign: found in the picture)} of the prop sprites of track t whose artwork the
-    Reimagined puts on 3D objects (data/reimagined/<T>.json "props": signs, the street lamps' banners)"""
+    Remastered puts on 3D objects (data/remastered/<T>.json "props": signs, the street lamps' banners)"""
     try:
-        with open(os.path.join(DATA, 'reimagined', t + '.json'), encoding='utf-8') as f:
+        with open(os.path.join(DATA, 'remastered', t + '.json'), encoding='utf-8') as f:
             props = json.load(f).get('props', {})
     except (OSError, ValueError):
         return {}
@@ -507,7 +507,7 @@ def units_upscale(c):
         glb = os.path.join(c.out, 'tracks', t, t + '.glb')
         want = upscale_names(t)
         if not want:
-            continue            # no data/reimagined/<T>.json: nothing uses upscaled textures of this track
+            continue            # no data/remastered/<T>.json: nothing uses upscaled textures of this track
         ok = exe and os.path.exists(glb)
 
         def go(st, t=t, glb=glb, want=want):
@@ -578,8 +578,8 @@ STEPS = [
     ('anomalies', False, 'analysis', units_anomalies, 'track_anomalies.py', 'tracks/<T>/<T>_road.json',
      'analysis/<T>_anomalies.txt', 'reading (phantom collision, TODO.md)'),
     ('upscale', False, 'optional', units_upscale, 'realesrgan-ncnn-vulkan (not part of the repo)',
-     'tracks/<T>/<T>.glb (the textures data/reimagined/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
-     'reimagined_material.gd (Reimagined, --reimagined)'),
+     'tracks/<T>/<T>.glb (the textures data/remastered/<T>.json maps)', 'tracks/<T>/upscale/: map.json + textures x4',
+     'remastered_material.gd (Remastered, --remastered)'),
 ]
 STEP = {s[0]: s for s in STEPS}
 

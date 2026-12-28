@@ -78,10 +78,10 @@ void fragment() {
 }
 %s
 """
-## The light() of the track surfaces (see TRACK_SHADER; appended to it and to ReimaginedMaterial.SHADER, so both light
+## The light() of the track surfaces (see TRACK_SHADER; appended to it and to RemasteredMaterial.SHADER, so both light
 ## their surfaces the same way). Placeholder: code put behind the diffuse term of the sun and the pool lights
 ## (h, cndl, cndv, cldh, fdv, fdl and schlick5 are in scope): "" on most surfaces and on the skid marks,
-## ROAD_SPECULAR (the road's gloss) on the road strips, ReimaginedMaterial's own specular highlight there. The diffuse
+## ROAD_SPECULAR (the road's gloss) on the road strips, RemasteredMaterial's own specular highlight there. The diffuse
 ## term takes roughness 1, not ROUGHNESS: on a road strip that is only the tag for RoadReflections.
 const TRACK_LIGHT := """
 float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * m; }
@@ -133,7 +133,7 @@ void light() {
 ## level ground and burnt out white. In light() the sun's diffuse factor (Burley × N·L / π) is held at about
 ## SUN_FACE_CAP × sin(elevation) / π (what a level face gets, × the cap), a soft knee from SUN_FACE_KNEE of that
 ## (identical below it). The Burley factor is at most 1.74, so every sun above asin(1.74 / (CAP × KNEE)) ≈ 20° is
-## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and Reimagined, the distant landscape) and skid marks only.
+## bit-identical; 10 = the face / ground ratio of a 6° sun (CL3 T before 2026-12-16). Track surfaces (classic and Remastered, the distant landscape) and skid marks only.
 const SUN_FACE_CAP := 10.0
 const SUN_FACE_KNEE := 0.5
 static func sun_light_consts() -> String:
@@ -212,13 +212,13 @@ const ROAD_STONE_M := 0.022           # m, the grain's stones (its coarser parts
 const ROAD_STONE_MEAN := 0.341        # the mean of road_stones (measured over random cells)
 const ROAD_GRAIN := 0.27              # the grain in the texture's brightness: × 1 + this × road_grain_at (mean 0, spread about 0.3): stones lighter, gaps darker, in every light
 const ROAD_GRAIN_GLOSS := Vector2(0.75, 1.25)   # ... and × the gloss between the stones, on a shiny one (mean 1): weak, or the red light behind the car alone looks pimply
-const ROAD_GRAIN_OWN := Vector2(0.2, 1.8)   # × the gloss on Reimagined's asphalt, by its own roughness map (no stones, its texture has its own structure)
+const ROAD_GRAIN_OWN := Vector2(0.2, 1.8)   # × the gloss on Remastered's asphalt, by its own roughness map (no stones, its texture has its own structure)
 const ROAD_LAMP := 0.15               # the pool lights' share of it (the sun 1)
 const ROAD_SPEC_WHITE := 0.05         # soft knee: what one light's highlight adds is at most about this ...
 const ROAD_SPEC_REL := 0.5            # ... and at most about this share of what the light's diffuse gives the texture
 ## The reflections' strength × the panel's "Road gloss" (1 = physical): LIGHT_SCENE "road_refl" (inherited by the variants), else this.
 const ROAD_REFL := 1.0
-## Shared with ReimaginedMaterial's road strips.
+## Shared with RemasteredMaterial's road strips.
 const ROAD_FUNCS := """
 uniform float road_sheen = 0.0;                       // LIGHT_SCENE "road_sheen"
 uniform float road_grain = 0.0;                       // "Road grain"
@@ -274,7 +274,7 @@ vec3 road_glow(vec3 light, float rs, float kd, float own, bool sun, float ly) {
 """
 static func road_funcs() -> String:
 	return "\nconst float TAG_STEPS = %.1f;\nconst float TAG_MAX = %.1f;\nconst uint ROAD_MAIN_LAYER = %du;\n" % [
-		RoadReflections.TAG_STEPS, RoadReflections.ROAD_TAG_8, ReimaginedMaterial.DETAIL_LAYER] + \
+		RoadReflections.TAG_STEPS, RoadReflections.ROAD_TAG_8, RemasteredMaterial.DETAIL_LAYER] + \
 		"const float LAMP_ROUGH = %.4f;\nconst float STONE_M = %.4f;\nconst float STONE_MEAN = %.4f;\nconst float GRAIN = %.4f;\nconst vec2 GRAIN_GLOSS = vec2(%.4f, %.4f);\nconst vec2 GRAIN_OWN = vec2(%.4f, %.4f);\nconst float WET_DARK = %.4f;\nconst float WET_WHITE = %.4f;\nconst vec2 SHEEN_SPEC = vec2(%.4f, %.4f);\nconst float SHEEN_CAP = %.4f;\nconst vec2 SUN_LOW = vec2(%.4f, %.4f);\n" % [
 		ROAD_LAMP_ROUGHNESS, ROAD_STONE_M, ROAD_STONE_MEAN, ROAD_GRAIN, ROAD_GRAIN_GLOSS.x, ROAD_GRAIN_GLOSS.y, ROAD_GRAIN_OWN.x, ROAD_GRAIN_OWN.y, ROAD_WET_DARK, ROAD_WET_WHITE, ROAD_SHEEN_SPEC.x, ROAD_SHEEN_SPEC.y, ROAD_SHEEN_CAP,
 		RoadReflections.SUN_LOW.x, RoadReflections.SUN_LOW.y] + ROAD_FUNCS
@@ -312,6 +312,44 @@ const ROAD_SPECULAR := """
 		if (road_s > 0.0) se = mix(se, road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz)), road_s);
 		SPECULAR_LIGHT += se;
 """
+## A road that brings its own grain: its texture's roughness and normal map (Remastered's road strips, Reimagined's corridor).
+## ROAD_OWN, in fragment(): from `rough` (the roughness here, about ROAD_OWN_MEAN on average: road_own) and `world_p` the gloss, the tag
+## and `m_rough` (a varying) for ROAD_GLOW, in TRACK_LIGHT's slot: road_glow on that roughness and normal.
+const ROAD_OWN := """	road_s = 0.0; road_film = 0.0; road_g = 1.0;
+	float rg = 0.5;
+	if (ROAD_MAIN) {
+		road_s = road_sheen; road_film = road_damp;
+		rg = clamp(clamp(0.5 + road_grain_at(world_p.xz, 0.0), 0.0, 1.0) - 3.0 * road_grain * (rough - ROAD_OWN_MEAN), 0.0, 1.0);
+		road_g = mix(GRAIN_OWN.x, GRAIN_OWN.y, rg);
+		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
+		ALBEDO *= 1.0 - WET_DARK * road_film;
+	}
+	ROUGHNESS = road_tag(rg, FRAGCOORD.xy);"""
+static func road_own(mean: float) -> String: return ROAD_OWN.replace("ROAD_OWN_MEAN", str(mean))
+const ROAD_GLOW := """		if (road_s > 0.0 && cndl > 0.0) {        // the broad glow of the game's road, on this surface's roughness and normal
+			float ra = LIGHT_IS_DIRECTIONAL ? m_rough : min(m_rough, LAMP_ROUGH + (m_rough - 0.6)); ra *= ra; float ra2 = ra * ra;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
+			float rd = ndh * ndh * (ra2 - 1.0) + 1.0; float rk = 0.5 * ra;
+			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
+			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
+		}"""
+## A road shader kept as a file (Reimagined's corridor.gdshader; any other whose road is only a part of its surface) with the shared road in it: the define
+## ROAD_LIT, road_funcs(), "ROAD_OWN" and "ROAD_MAIN" in it filled in (inside #ifdef ROAD_LIT: the file alone compiles without), and TRACK_LIGHT's
+## light() behind it: the headlights as on every track surface, the sun and the lamps with Lambert's diffuse (Godot's default, as what lies
+## beside such a road has it) and ROAD_GLOW. Beside the road (road_s 0; the shader scales it) and in the car's probe they get Godot's own highlight for
+## `plain` = SPECULAR, ROUGHNESS. Its materials belong into road_extra. `mean`: the mean of its `rough` on the road.
+static func with_road(code: String, mean: float) -> String:
+	var lit := TRACK_LIGHT.replace("(1.0 / PI) * fdv * fdl * cndl", "(1.0 / PI) * cndl")
+	return code.replace("ROAD_OWN", road_own(mean)).replace("ROAD_MAIN", ROAD_MAIN) \
+		.replace("shader_type spatial;", "shader_type spatial;\n#define ROAD_LIT" + road_funcs() + "varying float m_rough;\nvarying vec2 plain;\n") + "\n" + CarLights.track_light_consts() + sun_light_consts() + lit % (PLAIN_SPECULAR + ROAD_GLOW + "\n")
+const PLAIN_SPECULAR := """
+		if (road_s < 1.0 && cndl > 0.0) {        // Godot's own GGX highlight (scene_forward_lights_inc.glsl)
+			float pa = plain.y * plain.y; float pa2 = pa * pa; float pf = 0.16 * plain.x * plain.x;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0); float pd = ndh * ndh * (pa2 - 1.0) + 1.0;
+			float pv = 0.5 / mix(2.0 * cndl * cndv, cndl + cndv, pa);
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * ((1.0 - road_s) * SPECULAR_AMOUNT * cndl * pv * pa2 / (PI * pd * pd) * mix(pf, clamp(pf * 16.5, 0.0, 1.0), schlick5(cldh)));
+		}
+"""
 static func road_uniforms() -> String:
 	return "uniform float road_rough = %.3f;\nconst float ROAD_ROUGH_OLD = %.4f;\nuniform float road_spec = 0.0;\nconst float ROAD_F0 = %.4f;\nconst float ROAD_LAMP = %.4f;\nconst float ROAD_SPEC_WHITE = %.4f;\nconst float ROAD_SPEC_REL = %.4f;\n" % [
 		ROAD_ROUGHNESS.x, ROAD_ROUGHNESS.x, ROAD_F0, ROAD_LAMP, ROAD_SPEC_WHITE, ROAD_SPEC_REL] + road_funcs()
@@ -331,7 +369,7 @@ var glow_view := false                 # --glowview: the emissive mask in magent
 var emissive_mats: Array[ShaderMaterial] = []   # the current track's emissive materials (apply_to)
 var sprite_emit_mats: Array = []      # [BaseMaterial3D, strength] of the glowing sprites (main.gd _collect_prop_anim, static_sprite_emission)
 var road_mats: Array[ShaderMaterial] = []   # the current track's road materials (apply_to)
-var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (ReimaginedMaterial): get "road_gloss" = road_k()
+var road_extra: Array[ShaderMaterial] = []  # other shaders' materials on road strips (RemasteredMaterial): get "road_gloss" = road_k()
 var road_gloss := ROAD_GLOSS_DEFAULT  # game panel "Road gloss" (--roadgloss=<k>, 0 ... ROAD_GLOSS_MAX; 0 = matte, the old look)
 var road_sky := 1.0                   # game panel "Road sky reflection" (--roadsky=<k>, 0 ... ROAD_SKY_MAX)
 var road_grain := 1.0                 # game panel "Road grain" (--roadgrain=<k>, 0 ... 1)
@@ -658,7 +696,7 @@ func set_far_glow(k: float) -> void:
 	for t in far_glow_texs: compose_far_glow(t)
 
 ## The road's effective gloss: the panel's "Road gloss" × the track's base (road_base), as on the game's road
-## (road_spec, the reflections); ReimaginedMaterial's road strips get it as their "road_gloss".
+## (road_spec, the reflections); RemasteredMaterial's road strips get it as their "road_gloss".
 func road_k() -> float:
 	return road_gloss * road_base
 
@@ -670,7 +708,7 @@ func set_road_gloss(k_panel: float) -> void:
 	var wet := wetness if k_panel > 0.0 else 0.0
 	var sheen := maxf(float(road_scene.get("road_sheen", 1.0)), 1.0 if wet > 0.0 else 0.0)
 	var rough := lerpf(lerpf(ROAD_ROUGHNESS.x, ROAD_ROUGHNESS.y, sheen), ROAD_WET_ROUGHNESS, wet)
-	# the tag's five steps cover the widest grain on the track: Reimagined's where it is on
+	# the tag's five steps cover the widest grain on the track: Remastered's where it is on
 	var span := ROAD_GRAIN_GLOSS if road_extra.is_empty() else ROAD_GRAIN_OWN
 	for m in road_mats + road_extra:
 		m.set_shader_parameter("road_tag_range", span)
