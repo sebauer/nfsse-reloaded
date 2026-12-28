@@ -1,8 +1,8 @@
 extends SceneTree
 # "Light in the shade" (src/car/car_shade.gd, CarMesh.shade_gain; docs/GRAPHICS.md "Car materials").
 # Always: the table's mean (a flat table, a shadow's edge, both sides of the road), the gain's ends (sun, "Light in the
-# shade" 1 and "Metallic base" 0 give exactly 1), no double darkening on the way into a tunnel; the same for the factor on
-# the mirrored ground (CarMesh.ground_gain).
+# shade" 1, "Metallic base" 0 and a scene without a sun give exactly 1), both the same in a tunnel; the same for the factor
+# on the mirrored ground (CarMesh.ground_gain). The fill light: none in a scene without a sun.
 # With a renderer (windowed through the workspace's bg_godot.ps1; --headless skips it): the table measured from the
 # drawn sun shadows on AL1: every window arrives, node 925 lies in the shade, node 960, where the car stands, in the sun.
 #   Godot --headless --path <abs> -s res://verify/car_shade.gd -- --track=AL1 --nopanel
@@ -48,13 +48,7 @@ func _maths() -> void:
 	CarMesh.metal_base = 1.0; CarMesh.car_shade = 0.4; m.daylight = 1.0
 	m.sun_share = 1.0; _check(m.shade_gain() == 1.0, "sun: gain exactly 1")
 	m.sun_share = 0.0; _check(is_equal_approx(m.shade_gain(), 0.4), "shade: gain = the row's value")
-	var ok := true; var prev := m.shade_gain() * m.boost_weight()
-	for i in 101:
-		m.daylight = 1.0 - i / 100.0
-		var x := m.shade_gain() * m.boost_weight()
-		if absf(x - minf(0.4, m.boost_weight())) > 1e-5 or x > prev + 1e-6: ok = false
-		prev = x
-	_check(ok, "into a tunnel: the smaller of shade and tunnel fade, never both")
+	m.daylight = 0.0; _check(is_equal_approx(m.shade_gain(), 0.4), "shade, tunnel: the same value")
 	m.daylight = 1.0; CarMesh.metal_base = 0.0; _check(m.shade_gain() == 1.0, "metallic base 0: gain exactly 1")
 	CarMesh.metal_base = 1.0; CarMesh.car_shade = 1.0; _check(m.shade_gain() == 1.0, "light in the shade 1: gain exactly 1")
 	_ground(m)
@@ -69,15 +63,11 @@ func _ground(m: CarMesh) -> void:
 	m.sun_share = 0.0; m.set_shade()
 	var on: float = (m.look[0][0] as ShaderMaterial).get_shader_parameter("ground_shade")
 	_check(k > 0.0 and k < 1.0 and is_equal_approx(m.ground_gain(), k) and is_equal_approx(on, k), "mirrored ground, shade: k, also on the materials")
-	m.daylight = 0.0; _check(m.ground_gain() == 1.0, "mirrored ground, tunnel: exactly 1")
-	var ok := true; var full := CarMesh.coat_gain_at(1.0)
-	for i in 101:
-		m.daylight = 1.0 - i / 100.0
-		var fade := m.coat_gain() / full
-		if absf(m.ground_gain() * fade - minf(k, fade)) > 1e-5: ok = false
-	_check(ok, "mirrored ground, into a tunnel: the smaller of shade and the coat's fade, never both")
-	m.daylight = 1.0; CarMesh.sky.dark = true; _check(m.ground_gain() == 1.0, "mirrored ground, dark scene: exactly 1")
-	CarMesh.sky.dark = false; CarMesh.car_shade = 1.0; _check(m.ground_gain() == 1.0, "mirrored ground, light in the shade 1: exactly 1")
+	m.daylight = 0.0; _check(is_equal_approx(m.ground_gain(), k), "mirrored ground, tunnel: k as outside")
+	m.daylight = 1.0; CarMesh.sky.sunny = false; m.apply_sky()
+	_check(m.ground_gain() == 1.0 and m.shade_gain() == 1.0 and (m.look[0][0] as ShaderMaterial).get_shader_parameter("fill_amb") == Vector3.ZERO,
+			"scene without a sun: shade and mirrored ground exactly 1, no fill light")
+	CarMesh.sky.sunny = true; m.apply_sky(); CarMesh.car_shade = 1.0; _check(m.ground_gain() == 1.0, "mirrored ground, light in the shade 1: exactly 1")
 	m.sun_share = 1.0; m.set_shade()
 
 func _end() -> bool:
