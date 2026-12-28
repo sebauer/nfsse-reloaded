@@ -46,6 +46,17 @@ const SURFACES := {
 	"mirror": Vector3(0.03, 0.5, 1.0),
 }
 const SURFACE_CLASSES := ["trim", "chrome", "rubber"]
+## The tyres of all models: the wheels' rubber without a named surface (_is_tyre). Its own colour and texture are not used;
+## the shader (TYRE_FRAG_GLSL) lays the pictures of assets/tyre/ (tools/tyre_texture.py) on it by the place on the wheel, so
+## a tyre needs no UVs. Albedo: linear, neutral, × the picture's brightness. bump: × the pictures' slopes (1 = as drawn, in
+## metres). fill: × the car fill light, in place of RUBBER_FILL (0.15: a tyre in the shade was a black hole).
+## The lamp reflections and the tunnel look keep the rubber's values (wheel_values).
+const TYRE := {
+	"side_albedo": 0.025, "side_roughness": 0.6, "side_specular": 0.3,
+	"tread_albedo": 0.02, "tread_roughness": 0.85, "tread_specular": 0.2,
+	"bump": 1.0, "fill": 0.8,
+}
+const TYRE_PICTURES := ["side", "side_blur", "tread", "tread_blur"]
 
 static var _dir: Variant = null         # the option's value ("" = off), read once
 static var _states := {}                # car -> its parsed GLTFState (every instance is generated from it), null = unusable
@@ -145,9 +156,16 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		w.centre = Vector3(tyre.end.x if sx > 0.0 else tyre.position.x, 0, 0) + c      # the tyre's outer face
 		(w.pivot as Node3D).position = w.centre - Vector3(sx * (CarMesh.STEER_PIVOT * float(w.width) if w.front else 0.0), 0, 0)
 		var off: Vector3 = c - (w.pivot as Node3D).position
+		var dim := _tyre_dim(parts[k], hub[k], sx)
+		w.glb_tyres = []                 # update() sets their tyre_blur
 		for q: Array in parts[k]:
 			var xf: Transform3D = q[1]
-			(w.spin as Node3D).add_child(_instance(m, q, Transform3D(xf.basis, xf.origin - hub[k] + off), true, mats))
+			var mi := _instance(m, q, Transform3D(xf.basis, xf.origin - hub[k] + off), true, mats)
+			(w.spin as Node3D).add_child(mi)
+			if not range(mi.mesh.get_surface_count()).any(func(i: int) -> bool: return _is_tyre(mi.mesh.surface_get_material(i))): continue
+			mi.set_instance_shader_parameter("tyre_hub", xf.affine_inverse() * (hub[k] as Vector3))
+			mi.set_instance_shader_parameter("tyre_dim", dim)
+			w.glb_tyres.append(mi)
 	m.apply_look()                   # the settings and lights as they are now on the new materials
 	return ""
 
@@ -199,6 +217,34 @@ static func _tyre_box(wheel: Array, hub: Vector3) -> AABB:
 		if lo.x < INF: return AABB(lo, hi - lo)
 	return AABB()
 
+## Whether a wheel's material is the tyre (TYRE): rubber without a surface of its own.
+static func _is_tyre(src: Material) -> bool:
+	return _class_of(src) == "rubber" and not SURFACES.has(src.resource_name.get_slice("__", 2))
+
+## A tyre's measures about the wheel's centre for the shader: the radius of the rim's edge (the innermost sidewall vertex on
+## the outer side `sx`; the ring's lip behind it faces the axle), the tyre's radius, the tread's middle along the axle and
+## its width (the outer half's vertices that do not face fully sideways: where TYRE_FRAG_GLSL draws the tread at all).
+static func _tyre_dim(wheel: Array, hub: Vector3, sx: float) -> Vector4:
+	var pts: Array[Vector3] = []         # x along the axle, radius, the normal's x
+	for q: Array in wheel:
+		var mesh: Mesh = q[0]; var xf: Transform3D = q[1]
+		for i in mesh.get_surface_count():
+			if not _is_tyre(mesh.surface_get_material(i)): continue
+			var arr := mesh.surface_get_arrays(i)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]; var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			for j in v.size():
+				var p := xf * v[j] - hub
+				pts.append(Vector3(p.x, Vector2(p.y, p.z).length(), (xf.basis * n[j]).normalized().x))
+	var r1 := 0.0; var r0 := INF
+	for p in pts:
+		r1 = maxf(r1, p.y)
+		if p.z * sx > 0.5: r0 = minf(r0, p.y)
+	if r0 >= r1: r0 = r1 * 0.7
+	var lo := INF; var hi := -INF
+	for p in pts:
+		if absf(p.z) < 0.65 and p.y > (r0 + r1) * 0.5: lo = minf(lo, p.x); hi = maxf(hi, p.x)
+	return Vector4(r0, r1, (lo + hi) * 0.5, hi - lo) if hi > lo else Vector4(r0, maxf(r1, 0.01), 0.0, 0.2)
+
 static func _instance(m: CarMesh, part: Array, xf: Transform3D, wheel: bool, mats: Dictionary) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = part[2]; mi.mesh = part[0]; mi.transform = xf; mi.layers = CarMesh.CAR_LAYER
@@ -239,9 +285,10 @@ static func _surface_of(src: Material) -> Vector4:
 
 ## The car material of one GLB material on one car (each car has its own daylight, lights and glow values).
 static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMesh) -> ShaderMaterial:
-	var bumpy := src.normal_enabled and src.normal_texture != null and tangents
+	var tyre := wheel and _is_tyre(src)
+	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre
 	var sm := ShaderMaterial.new()
-	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy))
+	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy, tyre))
 	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find(_class_of(src)))
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
@@ -256,6 +303,11 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	if bumpy:
 		sm.set_shader_parameter("normal_tex", src.normal_texture)
 		sm.set_shader_parameter("normal_k", src.normal_scale)
+	if tyre:
+		for p: String in TYRE_PICTURES: sm.set_shader_parameter("tyre_" + p, load("%s/%s.png" % [GamePaths.TYRE, p]))
+		sm.set_shader_parameter("tyre_side_look", Vector3(TYRE.side_albedo, TYRE.side_roughness, TYRE.side_specular))
+		sm.set_shader_parameter("tyre_tread_look", Vector3(TYRE.tread_albedo, TYRE.tread_roughness, TYRE.tread_specular))
+		sm.set_shader_parameter("tyre_k", Vector2(TYRE.bump, TYRE.fill))
 	m.look.append([sm, sm.shader, sm.shader])         # "Car materials" off: there is no unlit version
 	return sm
 
@@ -276,24 +328,27 @@ static func _peak(t: Texture2D) -> float:
 ## BODY_LIT_SHADER for a GLB material. Changed: the class is a constant (no class map); albedo = the GLB's colour ×
 ## texture, repeated, drawn opaque unless the material is cut out by alpha; its normal map; on the wheels the values of
 ## TYRE_LIT_SHADER (near-black rubber, neutral metal rims); the named surface's values (SURFACES); the glow by the
-## lamp's name instead of the tail mask and the lamp radius. No wheel wells are cut out (`wells` stays 0).
-static func _shader_code(double_sided: bool, normal_map: bool) -> String:
+## lamp's name instead of the tail mask and the lamp radius. No wheel wells are cut out (`wells` stays 0). `tyre`: the
+## variant for the tyres (TYRE), the only one with its pictures and instance uniforms.
+static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool) -> String:
 	var s := CarMesh.BODY_LIT_SHADER
 	var swaps := [
-		["uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;", GLB_GLSL],
+		["uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;", GLB_GLSL + (TYRE_GLSL if tyre else "")],
 		["void fragment() {\n", GLB_FUNC_GLSL + "void fragment() {\n"],
 		["	vec2 msz = vec2(textureSize(mat_tex, 0));\n", ""],
 		["	float mlod = log2(max(max(length(dFdx(UV * msz)), length(dFdy(UV * msz))), 1e-6));\n", ""],
 		["vec4 c = texture(albedo_tex, UV);", "vec2 guv = UV * uv_xf.xy + uv_xf.zw;\n"
 			+ "	vec4 c = texture(albedo_tex, guv) * albedo_col;\n	if (!glb_cut) c.a = 1.0;"
-			+ (NORMAL_GLSL if normal_map else "")],
+			+ (NORMAL_GLSL if normal_map else "") + (TYRE_FRAG_GLSL if tyre else "")],
 		["cls_fetch(UV, mlod, ids, cw);", "ids = ivec4(glb_cls); cw = vec4(1.0, 0.0, 0.0, 0.0);"],
-		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);\n	if (glb_surf.w > 0.0) surface_values(a, e);"],
+		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);\n" + ("	c.rgb = t_col; e = t_look;\n" if tyre else "")
+			+ "	if (glb_surf.w > 0.0) surface_values(a, e);"],
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
 		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
 			+ "			if (!glb_wheel) fw *= glb_fill.x * mix(1.0, glb_fill.y, smoothstep(glb_fill.z, glb_fill.w, fn_w.y));"],
-		["fill_amb * fw;", "fill_amb * fw * (glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);"]]
+		["fill_amb * fw;", "fill_amb * fw * " + ("tyre_k.y;" if tyre else "(glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);")]]
+	if tyre: swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	tyre_n = NORMAL;\n"])
 	if double_sided: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
 	for r: Array in swaps:
 		if s.count(r[0]) != 1: push_error("%s: BODY_LIT_SHADER changed, not found once: %s" % [OPTION, r[0]])
@@ -347,3 +402,58 @@ const NORMAL_GLSL := """
 	vec3 nt = vec3((texture(normal_tex, guv).rg * 2.0 - 1.0) * normal_k, 0.0);
 	nt.z = sqrt(max(1.0 - dot(nt.xy, nt.xy), 0.0));
 	NORMAL = normalize(TANGENT * nt.x + BINORMAL * nt.y + NORMAL * nt.z);"""
+## The tyre variant's uniforms. mpos and tyre_n are in the mesh's own space, whose x is the wheel's axle.
+const TYRE_GLSL := """
+uniform sampler2D tyre_side : filter_linear_mipmap_anisotropic, repeat_enable;     // assets/tyre/, linear values
+uniform sampler2D tyre_side_blur : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tyre_tread : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tyre_tread_blur : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 tyre_side_look = vec3(0.025, 0.6, 0.3);     // CarGlb.TYRE: albedo, roughness, specular
+uniform vec3 tyre_tread_look = vec3(0.02, 0.85, 0.2);
+uniform vec2 tyre_k = vec2(1.0, 0.8);                    // bump, fill
+instance uniform vec3 tyre_hub = vec3(0.0);              // the wheel's centre
+instance uniform vec4 tyre_dim = vec4(0.25, 0.35, 0.0, 0.25);   // CarGlb._tyre_dim: rim radius, tyre radius, tread middle, width
+instance uniform float tyre_blur = 0.0;                  // 1: a fast wheel, the pictures averaged around the tyre
+varying vec3 tyre_n;"""
+## The tyre's colour, values (t_col, t_look) and bent normal from the place on the wheel. The angle runs clockwise from the
+## top as seen from outside the wheel, on both sides, so the lettering is never mirrored. The pictures are read with
+## gradients worked out from the position: atan's own would jump at the seam. As NORMAL_GLSL the bump goes into NORMAL itself.
+const TYRE_FRAG_GLSL := """
+	vec3 t_p = mpos - tyre_hub;
+	vec3 t_dx = dFdx(mpos);
+	vec3 t_dy = dFdy(mpos);
+	vec3 t_n = normalize(tyre_n);
+	float t_r = max(length(t_p.yz), 1e-4);
+	vec3 t_er = vec3(0.0, t_p.yz / t_r);
+	// the sidewall's share: by the normal, but not within the tread (walls of modelled grooves face sideways too), and all of
+	// it on the tyre's inner half (the ring's lip, seen between the rim and the tyre, faces the axle like a tread)
+	float t_across = (t_p.x - tyre_dim.z) / tyre_dim.w;
+	float t_w = smoothstep(0.35, 0.65, abs(t_n.x)) * smoothstep(0.25, 0.35, abs(t_across));
+	t_w = max(t_w, 1.0 - smoothstep(0.3, 0.5, (t_r - tyre_dim.x) / (tyre_dim.y - tyre_dim.x)));
+	vec3 t_grad = vec3(0.0);     // the height's slope, in the mesh's space
+	float t_side = 0.0;          // the pictures' brightness
+	float t_tread = 0.0;
+	if (t_w > 0.0) {
+		float s = t_n.x < 0.0 ? -1.0 : 1.0;
+		float h = tyre_dim.y - tyre_dim.x;
+		vec3 et = vec3(0.0, s * t_p.z, -s * t_p.y) / t_r;     // d position / d angle, per metre
+		vec2 uv = vec2(atan(-s * t_p.z, t_p.y) / TAU, clamp(1.0 - (t_r - tyre_dim.x) / h, 0.002, 0.998));
+		vec2 gx = vec2(dot(et, t_dx) / (t_r * TAU), -dot(t_er, t_dx) / h);
+		vec2 gy = vec2(dot(et, t_dy) / (t_r * TAU), -dot(t_er, t_dy) / h);
+		vec3 t = mix(textureGrad(tyre_side, uv, gx, gy).rgb, textureGrad(tyre_side_blur, uv, gx, gy).rgb, tyre_blur);
+		t_grad += t_w * ((t.r * 2.0 - 1.0) * et + (t.g * 2.0 - 1.0) * t_er);
+		t_side = t.b;
+	}
+	if (t_w < 1.0) {
+		const float N_U = 36.0;                               // TILES in tools/tyre_texture.py
+		vec3 et = vec3(0.0, t_p.z, -t_p.y) / t_r;
+		vec2 uv = vec2(atan(-t_p.z, t_p.y) / TAU * N_U, clamp(t_across + 0.5, 0.001, 0.999));
+		vec2 gx = vec2(dot(et, t_dx) / (t_r * TAU) * N_U, t_dx.x / tyre_dim.w);
+		vec2 gy = vec2(dot(et, t_dy) / (t_r * TAU) * N_U, t_dy.x / tyre_dim.w);
+		vec3 t = mix(textureGrad(tyre_tread, uv, gx, gy).rgb, textureGrad(tyre_tread_blur, uv, gx, gy).rgb, tyre_blur);
+		t_grad += (1.0 - t_w) * ((t.r * 2.0 - 1.0) * et + (t.g * 2.0 - 1.0) * vec3(1.0, 0.0, 0.0));
+		t_tread = t.b;
+	}
+	vec3 t_col = vec3(mix(tyre_tread_look.x * t_tread, tyre_side_look.x * t_side, t_w));
+	vec3 t_look = vec3(mix(tyre_tread_look.yz, tyre_side_look.yz, t_w), 1.0);
+	NORMAL = normalize(NORMAL - tyre_k.x * (VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * t_grad, 0.0)).xyz);"""

@@ -2584,6 +2584,15 @@ missing) is reported once and the game's model stays.
   `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
   the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
   values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
+- Tyres: `rubber` in the wheel nodes without a surface name is the tyre, and all models get the same one: its own colour,
+  texture and UVs are not used. The shader lays the pictures of `assets/tyre/` (drawn by `tools/tyre_texture.py`: slopes
+  and brightness of the sidewall with its lettering, and of the tread) on it by the place on the wheel: the sidewall
+  where the surface faces sideways, once around and from the rim's edge to the shoulder, the tread elsewhere, 36
+  repeats around. The slopes bend the normal for sun, reflections and fill light. The rim's edge, the tyre's radius and the tread's
+  width are measured per wheel (`CarGlb._tyre_dim`), so the wheel's axle must be the mesh's x axis, without a rotation.
+  Fast wheels blend to the pictures averaged around the tyre, with the same value as the original's wheels. Tuning:
+  `CarGlb.TYRE` (albedo, roughness and specular of sidewall and tread, `bump`, `fill` = share of the car fill light).
+  Rubber on a wheel that is not the tyre (a valve) needs a surface name.
 - Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
   brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
   (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
@@ -2592,7 +2601,7 @@ missing) is reported once and the game's model stays.
 - Car fill light: on the body × `CarGlb.FILL` (0.8, and only 0.35 of that on faces that point down). The fill is
   strongest from below because the original cars' textures are painted darker there; these models have no painted shade
   and looked lit from below. The original cars keep theirs.
-- Missing: levels of detail, a blurred picture for fast wheels (spokes can seem to turn backwards).
+- Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
 
 ### Car lights
 
