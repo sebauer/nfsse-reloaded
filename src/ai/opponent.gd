@@ -47,13 +47,17 @@ signal restarted                   ## after restart(): back on the grid (main.gd
 ## Loads the car (PBS JSON). Returns "" or a note for the status line.
 func load_car(pbs: Dictionary) -> String:
 	car.load_pbs(pbs)
+	return load_body()
+
+## The car's 3D model and its lights, also anew for the car as it is (main.gd _load_track: "New car models" switched).
+func load_body() -> String:
 	if skids != null: skids.end(skid_key)
 	for c in get_children():
 		if c != sound: remove_child(c); c.queue_free()
 	mesh = CarMesh.create(car.car_name)
 	lights = CarLights.new(); lights.name = "lights"
 	if mesh != null:
-		mesh._set_probe(false)           # no second "Reflect scenery" probe (the sky reflection stays)
+		mesh.drop_probe()                # no second "Reflect scenery" probe (the sky reflection stays)
 		add_child(mesh)
 		add_child(lights); lights.setup(mesh, true, false)   # beams, no lamp-facing prop copies (the player's only)
 		return ""

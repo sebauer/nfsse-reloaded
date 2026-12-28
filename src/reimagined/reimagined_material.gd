@@ -38,8 +38,8 @@ const MACRO_M := 420.0            # m one repeat of the macro colour noise cover
 const SKY_PARAMS := ["pano", "yaw", "exposure", "knee", "grade", "gamma"]   # the sky shader's picture, for the sea and the landscape
 
 ## The surface shader. Placeholders: 1 = #defines (TRI_A: layer A triplanar, else projected from above; LAYER_B: a
-## second layer blended in by a mask from the game texture; TRI_B; ROAD: painted lines; ROAD_TAG <r>: a road strip
-## of TrackMaterial, see below), 2 = the headlight constants and TrackMaterial.TRACK_LIGHT (light_code: the same
+## second layer blended in by a mask from the game texture; TRI_B; ROAD: painted lines; ROAD_STRIP: a road strip
+## of TrackMaterial, see below), 2 = its road functions (TrackMaterial.road_funcs), 3 = the headlight constants and TrackMaterial.TRACK_LIGHT (light_code: the same
 ## light() as the game's textures, plus a specular highlight).
 ## Road gloss (TrackMaterial ROAD_*, RoadReflections) on the Reimagined road: the strips TrackMaterial drew as road
 ## (its material's meta "road") write the same roughness tag into the normal-roughness buffer, so the screen-space
@@ -113,6 +113,9 @@ uniform float road_gloss = 1.0;     // road strips: TrackMaterial.road_k() = the
 uniform vec2 sh_v = vec2(1.0, 0.45);   // shoulder (table "shoulder"): the texture's v at the asphalt edge, at the grass edge
 uniform vec4 sh_k = vec4(1.0);        // ... grass growing in, tyre tracks, loose stones, dirt at the asphalt edge (0 = none)
 uniform vec3 sh_grass : source_color = vec3(0.45, 0.42, 0.2);   // ... the colour of the grass growing in
+#ifdef ROAD_STRIP
+%s
+#endif
 varying float m_rough;              // fragment() -> light(): the surface's roughness
 varying vec3 world_n;
 varying vec3 world_p;
@@ -321,10 +324,21 @@ void fragment() {
 #endif
 	ALBEDO = col;
 	m_rough = rough;
-#ifdef ROAD_TAG
-	ROUGHNESS = ROAD_TAG;                   // marks the road for RoadReflections (the sky's reflection hardly differs)
+#ifdef ROAD_STRIP
+	// as on the game's road (TrackMaterial ROAD_FRAGMENT), without its stones: the set's own roughness (0.05 around its mean
+	// 0.524) and normal map are the grain here. ROUGHNESS is the tag for RoadReflections (the sky's reflection hardly differs)
+	road_s = 0.0; road_film = 0.0; road_g = 1.0;
+	float rg = 0.5;
+	if (ROAD_MAIN) {
+		road_s = road_sheen; road_film = road_damp;
+		rg = clamp(clamp(0.5 + road_grain_at(world_p.xz, 0.0), 0.0, 1.0) - 3.0 * road_grain * (rough - 0.524), 0.0, 1.0);
+		road_g = mix(GRAIN_OWN.x, GRAIN_OWN.y, rg);
+		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
+		ALBEDO *= 1.0 - WET_DARK * road_film;
+	}
+	ROUGHNESS = road_tag(rg, FRAGCOORD.xy);
 #else
-	ROUGHNESS = rough;
+	ROUGHNESS = min(rough, 0.95);           // 0.96 ... 0.99 is the road's tag (RoadReflections)
 #endif
 	SPECULAR = sky_reflect; METALLIC = 0.0;
 	AO = l.ao; AO_LIGHT_AFFECT = 0.35;      // the cavities also in direct light (PostFx's SSAO adds the contact shade)
@@ -399,14 +413,29 @@ void sky() {
 
 ## The specular highlight put into TrackMaterial.TRACK_LIGHT's slot, for the sun and the pool lights (GGX, f0 0.04;
 ## the headlights keep their own term without one).
-const SPEC_CODE := """		if (sun_spec * road_gloss > 0.0 && cndl > 0.0) {
+const SPEC_CODE := """
+#ifdef ROAD_STRIP
+		float spec_k = sun_spec * road_gloss * (1.0 - road_s);
+#else
+		float spec_k = sun_spec;
+#endif
+		if (spec_k > 0.0 && cndl > 0.0) {
 			float sa = max(m_rough * m_rough, 0.02); float sa2 = sa * sa;
 			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
 			float sd = ndh * ndh * (sa2 - 1.0) + 1.0;
 			float sk = sa * 0.5;
 			float vis = 0.25 / ((cndl * (1.0 - sk) + sk) * (cndv * (1.0 - sk) + sk));
-			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (sun_spec * road_gloss * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (spec_k * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
 		}
+#ifdef ROAD_STRIP
+		if (road_s > 0.0 && cndl > 0.0) {        // the broad glow of the game's road, on this surface's roughness and normal
+			float ra = LIGHT_IS_DIRECTIONAL ? m_rough : min(m_rough, LAMP_ROUGH + (m_rough - 0.6)); ra *= ra; float ra2 = ra * ra;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
+			float rd = ndh * ndh * (ra2 - 1.0) + 1.0; float rk = 0.5 * ra;
+			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
+			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
+		}
+#endif
 """
 
 ## Render layer of the look's small things near the camera (grass, the scatter's bush and rock models): drawn by
@@ -712,9 +741,9 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	if road: defs += "#define ROAD\n"
 	if e.has("shoulder") and not b.is_empty(): defs += "#define SHOULDER\n"
 	var strip := tm.has_meta("road")           # a road strip of TrackMaterial: tagged for the road reflections
-	if strip: defs += "#define ROAD_TAG %.3f\n" % RoadReflections.ROAD_TAG
+	if strip: defs += "#define ROAD_STRIP\n"
 	if not shaders.has(defs):
-		var sh := Shader.new(); sh.code = SHADER % [defs, light]
+		var sh := Shader.new(); sh.code = SHADER.replace("ROAD_MAIN", TrackMaterial.ROAD_MAIN) % [defs, TrackMaterial.road_funcs() if strip else "", light]
 		shaders[defs] = sh
 	var m := ShaderMaterial.new(); m.shader = shaders[defs]; m.resource_name = tm.resource_name
 	for p in ["albedo_tex", "albedo_col", "uv_scale", "uv_offset"]: m.set_shader_parameter(p, tm.get_shader_parameter(p))
@@ -824,7 +853,7 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 	update_sun()
 	return true
 
-## The HDRI sky's zenith blue as its shader shows it (sRGB; the car coat's sky level, CarMesh.sky_top): of the
+## The HDRI sky's zenith blue as its shader shows it (sRGB; the sky overhead for the car's paint, CarMesh.sky_top): of the
 ## samples ZENITH_SAMPLES (elevations, azimuth steps) away from the HDRI's sun the one of median luminance, so the blue
 ## and not a cloud; through the sky shader's grade, exposure, contrast, zenith blue and roll-off. Black without a sky.
 const ZENITH_SAMPLES := [[50.0, 60.0, 70.0, 80.0], 24]
