@@ -2602,13 +2602,17 @@ missing) is reported once and the game's model stays.
   (near-black rubber, neutral metal rims). "Car materials" off does not change these models. Materials without the prefix
   are drawn as imported.
 - Surfaces: `trim`, `chrome` and `rubber` materials can name one as a third part, `cls_<class>__<name>__<surface>`
-  (`cls_chrome__lock__steel`): `plastic_matt`, `plastic_satin`, `rubber_seal`, `opening`, `alloy_painted`,
+  (`cls_chrome__lock__steel`): `plastic_matt`, `plastic_satin`, `rubber_seal`, `opening`, `alloy_painted`, `alloy_lacquer`,
   `alloy_polished`, `steel`, `brake_disc`, `brake_disc_drilled`, `mirror`. It replaces the class's roughness, specular and metallic by those in
   `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
   the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
   values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
 - Solid paint: `cls_paint__<name>__solid` has no metallic flakes ("Metallic flakes, fine glitter", section "Car materials");
   the metallic base coat and everything else stay. Without the mark a paint is metallic.
+- Rims: a wheel material with the surface `alloy_lacquer` is drawn as the car's paint (metallic base coat under a clear coat), toned
+  down by `CarGlb.LACQUER_LOOK` (car fill light, coat, surroundings), because most alloy rims are painted. The coat fades on the walls of the
+  windows between the spokes and in the baked shade (`LACQUER_WALL`), or they mirror the grass beside the road. The rims' corners and rounded edges are
+  pictures in the model, baked from its own shape (`shared/rim/bake_rims.py` in nfsse-reloaded-cars): a shade × the base colour and a normal map.
 - Tyres: `rubber` in the wheel nodes without a surface name is the tyre, and all models get the same one: its own colour,
   texture and UVs are not used. The shader lays the pictures of `assets/tyre/` (drawn by `tools/tyre_texture.py`: slopes
   and brightness of the sidewall with its lettering, and of the tread) on it by the place on the wheel: the sidewall
