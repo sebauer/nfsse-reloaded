@@ -2286,7 +2286,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
 	_look_slider(box, "Metallic flakes", CarMesh.flakes,
-			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
+			"Metallic flakes in the paint: fine glitter around the sun's reflection, seen up close (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
 			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels, at night and under overcast skies" % CarMesh.CAR_FILL,
