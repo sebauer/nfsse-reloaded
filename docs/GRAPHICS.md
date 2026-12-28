@@ -2583,6 +2583,8 @@ reads them itself); add that file when you make the folder by hand.
 - `--carglb=off`: the game's models (the switch starts off). `--carglb=<absolute directory>`: the models of that directory
   instead of the folder's; one that does not exist is reported and the game's models are drawn.
 - When Godot runs a script (`-s`, the checks in `verify/`) the folder is not used, only a directory given with `--carglb`.
+- The road traffic's models lie in the subfolder `traffic/` and follow the same switches and material names, but are drawn as one merged
+  mesh per model with levels of detail and their own indicators: `src/traffic/traffic_glb.gd`, docs/TRAFFIC.md "Own models".
 
 Code: `src/car/car_glb.gd`, called at the end of `CarMesh.create`. A file that cannot be used (not readable, a wheel node
 missing) is reported once and the game's model stays. What a model has to look like and how it is drawn:
@@ -2645,7 +2647,7 @@ missing) is reported once and the game's model stays. What a model has to look l
   and only 0.35 of that on faces that point down). The surroundings of the metallic base coat are × `CarGlb.SHAPE` (1.45 where the
   paint sees the sky ... 0.35 where it sees the road). Dark colours keep most of both (`CarGlb.SHAPE_DARK`), or they lose their hue in the shade. Before, a silver car seen from behind was one even grey. The original cars
   keep theirs: their textures are painted darker below.
-- Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
+- Missing: levels of detail (the traffic's have them), a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
 
 ### Car lights
 

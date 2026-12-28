@@ -50,6 +50,9 @@ extends SceneTree
 # 6d. Wheels (traffic_wheels.gd): every model has four 3D wheels, standing on the road (0 ... 2 cm into it); on the overtake
 #    scene's road a car of the player's direction and an oncoming one: every tick both turn forwards by speed x time /
 #    radius (front and rear), the wheels of a car standing behind a wreck and of a wreck do not turn.
+#    Own models (traffic_glb.gd), only those installed in gamedata/cars/reloaded/traffic/: each loads (body and wheels in the
+#    original's nodes), is as long as the original's box and in the middle of it (5 cm), wheels on the road, levels of detail
+#    on the body, lamps left / right and in the front / rear quarter. Everything else here runs with the original models.
 # 6e. Headlight flash (Traffic.flashes by spawn number; AL1, the player placed kinematically): he drives at an oncoming car
 #    in its lane, out of it for a second on the way: a car that flashes does so once, within FLASH_RANGE, one that does not
 #    never; he closes fast from behind on a car of his direction that is a flashing one, and passes it: no flash; such a
@@ -827,6 +830,7 @@ func _wheel_scene() -> Dictionary:
 		if mi == null or m.wheels.size() != 4: bad[mdl + " without 3D wheels"] = true
 		elif mi.mesh.get_aabb().position.y > 0.0 or mi.mesh.get_aabb().position.y < -0.02: bad[mdl + " wheels not on the road"] = true
 		m.free()
+	var own := _own_models(bad)
 	var player := _bystander(road, OVT_NODE + 60, 25.0)
 	var tr := _traffic(player, road, true)
 	var col := CarCollision.new()
@@ -846,21 +850,47 @@ func _wheel_scene() -> Dictionary:
 		_step(null, player, tr, col)
 		for c: TrafficCar in [own_car, onc_car, stand]:
 			var a := TrafficWheels.state(c, 0.0, dt); var b := TrafficWheels.state(c, 1.0, dt)
-			var w: Array = TrafficWheels.WHEELS[c.model]
+			var w := TrafficWheels.dims(c.model)
 			for k in 2:
 				var da := wrapf((b.x - a.x) if k == 0 else (b.y - a.y), -PI, PI)
-				var want := wrapf(c.v * dt / (float(w[3 + 4 * k]) / 128.0), -PI, PI)
+				var want := wrapf(c.v * dt / w[1 + 2 * k], -PI, PI)
 				if absf(wrapf(da - want, -PI, PI)) > 0.001: bad["turn %.3f rad per tick instead of %.3f (%s)" % [da, want, c.model]] = true
 				if (c.v == 0.0 or c.state == TrafficCar.State.WRECK) and da != 0.0: bad[c.model + " stands, its wheels turn"] = true
-			if c == own_car and c.v > 0.0: turns = c.roll / (float(w[3]) / 128.0) / TAU; steps += 1
+			if c == own_car and c.v > 0.0: turns = c.roll / w[1] / TAU; steps += 1
 		if stand.v == 0.0: still += 1
 	if steps < 200 or turns <= 0.0 or onc_car.roll <= 0.0: bad["no forward roll"] = true
 	if still < 30: bad["no standing car (%d ticks)" % still] = true
 	var ok := bad.is_empty()
-	print("wheels: %d models; AL1 node %d: %.1f turns in %.1f s, the oncoming car %.0f m, still while standing (%d ticks) and wrecked%s" % [
-		Traffic.MODELS.size(), OVT_NODE, turns, steps * dt, onc_car.roll, still, "" if ok else "  FAIL: " + "; ".join(PackedStringArray(bad.keys()))])
+	print("wheels: %d models, %d own ones; AL1 node %d: %.1f turns in %.1f s, the oncoming car %.0f m, still while standing (%d ticks) and wrecked%s" % [
+		Traffic.MODELS.size(), own, OVT_NODE, turns, steps * dt, onc_car.roll, still, "" if ok else "  FAIL: " + "; ".join(PackedStringArray(bad.keys()))])
 	tr.free()
 	return {ok = ok}
+
+## The installed own models (6d above), their faults into `bad`; how many there are. The game's models are drawn again after it.
+func _own_models(bad: Dictionary) -> int:
+	var n := 0
+	for mdl: String in Traffic.MODELS + TrafficGlb.POLICE:
+		var path := "%s/%s/%s.glb" % [GamePaths.CAR_GLBS, TrafficGlb.DIR, mdl]
+		if not FileAccess.file_exists(path): continue
+		n += 1
+		var m := CarMesh.create(mdl)
+		var why := TrafficGlb.apply(m, path) if m != null else "no original"
+		if why != "": bad["own %s: %s" % [mdl, why]] = true; continue
+		var body := m.find_child("body_mesh", true, false) as MeshInstance3D
+		var wh := m.find_child("wheels_mesh", true, false) as MeshInstance3D
+		if body == null or wh == null or m.high.find_children("*", "MeshInstance3D", true, false).size() != 2: bad["own %s: its nodes" % mdl] = true; continue
+		var box := m.body_box
+		if absf(box.size.z - m.bbox_size.z) > 0.12 or absf(box.get_center().z) > 0.05: bad["own %s: length %.2f, middle %.2f" % [mdl, box.size.z, box.get_center().z]] = true
+		if wh.mesh.get_aabb().position.y > 0.0 or wh.mesh.get_aabb().position.y < -0.02: bad["own %s: wheels not on the road" % mdl] = true
+		if (RenderingServer.mesh_get_surface(body.mesh.get_rid(), 0).get("lods", []) as Array).is_empty(): bad["own %s: no levels of detail" % mdl] = true
+		for k: String in ["head", "ind_f", "tail", "ind_r"]:
+			var e: Dictionary = m.traffic_lamps.get(k, {})
+			if e.is_empty(): bad["own %s: no %s lamp" % [mdl, k]] = true; continue
+			var l := CarLights.vec(e.l); var r := CarLights.vec(e.r); var s := 1.0 if k in ["head", "ind_f"] else -1.0
+			if l.x < 0.2 or r.x > -0.2 or minf(l.z * s, r.z * s) < box.size.z * 0.25: bad["own %s: %s lamps at %s, %s" % [mdl, k, l, r]] = true
+		m.free()
+	TrafficGlb.clear()
+	return n
 
 ## The player's car standing in its lane (wreck = false) or a traffic wreck there with the player beside the road; three
 ## cars come up behind, oncoming traffic in the other lane.

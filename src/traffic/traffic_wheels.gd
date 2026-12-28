@@ -47,6 +47,8 @@ const WALL_MAX := 0.32             # brightest sidewall (sRGB, mean of the chann
 const TRIM := 14.0                 # units beside the arch cut-out in which the painted tyre's leftovers are removed
 const RINGS := 8                   # the sidewall's colour steps from the rim to the tread
 
+static var own := {}               # own models drawn instead (TrafficGlb): model -> [front z, radius, rear z, radius], m
+
 const ROLL_GLSL := """
 instance uniform vec4 wheel_st = vec4(0.0);    // the turn of the front / rear wheels, steering (rad, + = left), blur
 varying flat float blur;
@@ -232,23 +234,31 @@ static func merge(m: CarMesh) -> void:
 
 # --- rolling ---
 
+## The drawn wheels of `model`: [front z, radius, rear z, radius] in metres, empty for other cars.
+static func dims(model: String) -> PackedFloat32Array:
+	if own.has(model): return own[model]
+	if not WHEELS.has(model): return PackedFloat32Array()
+	var w: Array = WHEELS[model]
+	return PackedFloat32Array([w[0] / 128.0, w[3] / 128.0, w[4] / 128.0, w[7] / 128.0])
+
 ## One physics tick of `c`, after its move (or its wreck's): the metres rolled and the front wheels' angle.
 static func tick(c: TrafficCar, dt: float) -> void:
 	c.roll_prev = c.roll; c.steer_prev = c.steer
 	if c.state == TrafficCar.State.WRECK: c.steer = 0.0; return
 	c.roll += c.v * dt
-	if c.v < STEER_V or not WHEELS.has(c.model): return
-	var w: Array = WHEELS[c.model]
+	if c.v < STEER_V: return
+	var w := dims(c.model)
+	if w.is_empty(): return
 	var dh := wrapf(c.shell.heading - c.shell.prev_heading, -PI, PI) if c.shaken_t <= 0.0 else 0.0   # (a hit's yaw is no steering)
 	var lim := deg_to_rad(CarMesh.STEER_MAX_DEG)
-	c.steer += (clampf(atan((w[0] - w[4]) / 128.0 * dh / (c.v * dt)), -lim, lim) - c.steer) * minf(STEER_RATE * dt, 1.0)
+	c.steer += (clampf(atan((w[0] - w[2]) * dh / (c.v * dt)), -lim, lim) - c.steer) * minf(STEER_RATE * dt, 1.0)
 
 ## The wheels' state (wheel_st) at `k` (0 ... 1) between the last two ticks; `dt` the drawn frame's s (the blur, as the racers').
 static func state(c: TrafficCar, k: float, dt: float) -> Vector4:
-	var w: Array = WHEELS.get(c.model, [])
+	var w := dims(c.model)
 	if w.is_empty(): return Vector4.ZERO
 	var m := lerpf(c.roll_prev, c.roll, k)
-	var rf := float(w[3]) / 128.0; var rr := float(w[7]) / 128.0
+	var rf := w[1]; var rr := w[3]
 	return Vector4(fposmod(m / rf, TAU), fposmod(m / rr, TAU), lerpf(c.steer_prev, c.steer, k),
 			smoothstep(CarMesh.WHEEL_BLUR_FROM_DEG, CarMesh.WHEEL_BLUR_FULL_DEG, rad_to_deg(c.v / rf * dt)))
 

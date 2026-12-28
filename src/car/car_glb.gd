@@ -1,6 +1,7 @@
 ## Cars drawn from own glTF models instead of the game's (docs/GRAPHICS.md "Own car models (GLB)"): every car (the player
 ## and the opponents) with a <CAR>.glb or <CAR>/<CAR>.glb (CAR = the model folder's name: CZR1, DVIPER, ...) in
-## GamePaths.CAR_GLBS; the others, and all without that folder, are the game's models. `--carglb=<absolute directory>` =
+## GamePaths.CAR_GLBS (the road traffic's in its subfolder TrafficGlb.DIR, traffic_glb.gd: other parts of the game's model, one
+## mesh for many cars); the others, and all without that folder, are the game's models. `--carglb=<absolute directory>` =
 ## that directory instead, `--carglb=off` or the panel's "New car models" off = the game's models. Godot running a script
 ## (-s: the checks in verify/) leaves the folder alone, so they measure the game's models whatever is installed.
 ## CarMesh builds the game's model as always and stays in charge of everything that moves or glows; apply() only hides
@@ -138,8 +139,9 @@ static func _choose() -> String:
 
 ## The model file of `car` in directory(), "" if there is none.
 static func _file(car: String) -> String:
+	var dir := directory().path_join(TrafficGlb.DIR) if TrafficGlb.is_traffic(car) else directory()
 	for f: String in [car + ".glb", car + "/" + car + ".glb"]:
-		if FileAccess.file_exists(directory().path_join(f)): return directory().path_join(f)
+		if FileAccess.file_exists(dir.path_join(f)): return dir.path_join(f)
 	return ""
 
 ## Draws `m` with its GLB if there is one. On any failure the error is reported once per car and `m` stays as it is.
@@ -147,6 +149,10 @@ static func apply(m: CarMesh) -> void:
 	if directory() == "": return
 	var path := _file(m.car_name)
 	if path == "": return
+	if TrafficGlb.is_traffic(m.car_name):
+		var why := TrafficGlb.apply(m, path)
+		if why != "": push_error("%s: %s: %s; the original model stays" % [OPTION, path, why])
+		return
 	if not _states.has(m.car_name): _states[m.car_name] = _load(path)
 	if _states[m.car_name] == null: return
 	var scene := GLTFDocument.new().generate_scene(_states[m.car_name])
@@ -395,33 +401,19 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre and not disc
 	var sm := ShaderMaterial.new()
 	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy, tyre, disc))
-	var lacquer := wheel and _is_lacquer(src)
-	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find("paint" if lacquer else ("trim" if _is_plate(src) else _class_of(src))))
-	sm.set_shader_parameter("glb_plate", PLATE if _is_plate(src) else Vector4.ZERO)
-	sm.set_shader_parameter("glb_lacquer", LACQUER_LOOK)
-	sm.set_shader_parameter("glb_lacquer_wall", LACQUER_WALL)
+	var v := _values(src, wheel)
+	for k: String in v: sm.set_shader_parameter(k, v[k])
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
-	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
-	# nothing on the wheels has flakes: glitter on a turning lacquered rim (LACQUER) would only flicker
-	sm.set_shader_parameter("flake_on", 0.0 if wheel or _is_solid(src) else 1.0)
-	sm.set_shader_parameter("glb_surf", Vector4.ZERO if lacquer else (Vector4(PLATE.w, PLATE_SPECULAR, 0.0, 1.0) if _is_plate(src) else _surface_of(src)))
-	sm.set_shader_parameter("glb_fill", FILL)
-	sm.set_shader_parameter("glb_shape", SHAPE)
-	sm.set_shader_parameter("glb_dark", SHAPE_DARK)
+	_set_look(sm)
 	if _lamp_of(src) != Lamp.NONE:
 		sm.set_shader_parameter("lamp_shade", Vector3(LAMP_FLOOR, LAMP_CONTRAST, _peak(src.albedo_texture)))
-	sm.set_shader_parameter("albedo_col", src.albedo_color)
 	sm.set_shader_parameter("uv_xf", Vector4(src.uv1_scale.x, src.uv1_scale.y, src.uv1_offset.x, src.uv1_offset.y))
 	if src.albedo_texture != null: sm.set_shader_parameter("albedo_tex", src.albedo_texture)
 	if bumpy:
 		sm.set_shader_parameter("normal_tex", src.normal_texture)
 		sm.set_shader_parameter("normal_k", src.normal_scale)
-	if tyre:
-		for p: String in TYRE_PICTURES: sm.set_shader_parameter("tyre_" + p, load("%s/%s.png" % [GamePaths.TYRE, p]))
-		sm.set_shader_parameter("tyre_side_look", Vector3(TYRE.side_albedo, TYRE.side_roughness, TYRE.side_specular))
-		sm.set_shader_parameter("tyre_tread_look", Vector3(TYRE.tread_albedo, TYRE.tread_roughness, TYRE.tread_specular))
-		sm.set_shader_parameter("tyre_k", Vector2(TYRE.bump, TYRE.fill))
+	if tyre: _set_tyre(sm)
 	if disc:
 		var pic: Array = DISC_PICTURES[src.resource_name.get_slice("__", 2)]
 		for p: String in ["col", "dat"]: sm.set_shader_parameter("disc_" + p, load("%s/%s_%s.png" % [GamePaths.DISC, pic[0], p]))
@@ -431,6 +423,33 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 		sm.set_shader_parameter("disc_fan", DISC.fan)
 	m.look.append([sm, sm.shader, sm.shader])         # "Car materials" off: there is no unlit version
 	return sm
+
+## The uniforms of a GLB material that follow from its name and colour.
+static func _values(src: BaseMaterial3D, wheel: bool) -> Dictionary:
+	var lacquer := wheel and _is_lacquer(src); var plate := _is_plate(src)
+	return {
+		"glb_cls": CarMesh.MAT_CLASSES.find("paint" if lacquer else ("trim" if plate else _class_of(src))),
+		"glb_plate": PLATE if plate else Vector4.ZERO,
+		"glb_lamp": _lamp_of(src),
+		# nothing on the wheels has flakes: glitter on a turning lacquered rim (LACQUER) would only flicker
+		"flake_on": 0.0 if wheel or _is_solid(src) else 1.0,
+		"glb_surf": Vector4.ZERO if lacquer else (Vector4(PLATE.w, PLATE_SPECULAR, 0.0, 1.0) if plate else _surface_of(src)),
+		"albedo_col": src.albedo_color,
+	}
+
+## The uniforms all GLB materials share (the constants above).
+static func _set_look(sm: ShaderMaterial) -> void:
+	sm.set_shader_parameter("glb_lacquer", LACQUER_LOOK)
+	sm.set_shader_parameter("glb_lacquer_wall", LACQUER_WALL)
+	sm.set_shader_parameter("glb_fill", FILL)
+	sm.set_shader_parameter("glb_shape", SHAPE)
+	sm.set_shader_parameter("glb_dark", SHAPE_DARK)
+
+static func _set_tyre(sm: ShaderMaterial) -> void:
+	for p: String in TYRE_PICTURES: sm.set_shader_parameter("tyre_" + p, load("%s/%s.png" % [GamePaths.TYRE, p]))
+	sm.set_shader_parameter("tyre_side_look", Vector3(TYRE.side_albedo, TYRE.side_roughness, TYRE.side_specular))
+	sm.set_shader_parameter("tyre_tread_look", Vector3(TYRE.tread_albedo, TYRE.tread_roughness, TYRE.tread_specular))
+	sm.set_shader_parameter("tyre_k", Vector2(TYRE.bump, TYRE.fill))
 
 ## The LAMP_PEAK percentile of the texels' brightest channel (linear), 1 without a texture.
 static func _peak(t: Texture2D) -> float:
