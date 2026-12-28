@@ -8,10 +8,12 @@ extends SceneTree
 #   --out=<file>: writes the trace (outside the repo; AL1 about 40 MB). --ref=<file>: compares with it and stops at the
 #     first tick that differs (tick, car, every field that differs with both values). Neither: only the time per tick.
 #   --track=<T> (AL1), --laps=<n> (circuits, 2), --ticks=<n>: at most so many ticks (default: until every car is parked)
+#   --traffic=<n> [--trafficseed=<n>]: road traffic (traffic.gd, open roads) of n cars per km and direction as in
+#     full_field.gd; every traffic car's state and published plan is in the trace too
 #   --check: PASS when the race has the same number of ticks as the trace and every tick is the same (needs --ref).
 # The disk cache (ai_cache.gd) is keyed by the scripts' hash: after a change of ai_driver.gd the profiles are computed
 # anew, so the line and the profiles are compared as well (first run slow; --noaicache forces it).
-#   Godot --headless --path . -s res://verify/field_trace.gd -- --out=<file> [--track=<T>] [--laps=<n>] [--ticks=<n>]
+#   Godot --headless --path . -s res://verify/field_trace.gd -- --out=<file> [--track=<T>] [--laps=<n>] [--ticks=<n>] [--traffic=<n>]
 #   Godot --headless --path . -s res://verify/field_trace.gd -- --ref=<file> --check [the same options]
 const JITTER := 0.5                # m: the racers' random forward place, fixed (full_field.gd)
 const PLAYER := "DVIPER"
@@ -29,6 +31,9 @@ var col: CarCollision
 var ticks := 0
 var tick_usec := 0
 var laps := 2
+var density := 0.0
+var traffic_seed := -1
+var tr: Traffic = null
 
 func _init() -> void:
 	var track := "AL1"; var out := ""; var ref := ""; var limit := 0; var check := false
@@ -36,6 +41,8 @@ func _init() -> void:
 		if a.begins_with("--track="): track = a.substr(8)
 		if a.begins_with("--laps="): laps = clampi(int(a.substr(7)), 1, RaceOrder.LAPS_MAX)
 		if a.begins_with("--ticks="): limit = int(a.substr(8))
+		if a.begins_with("--traffic="): density = float(a.substr(10))
+		if a.begins_with("--trafficseed="): traffic_seed = int(a.substr(14))
 		if a.begins_with("--out="): out = a.substr(6)
 		if a.begins_with("--ref="): ref = a.substr(6)
 		if a == "--check": check = true
@@ -48,6 +55,7 @@ func _run(track: String, out: String, ref: String, limit: int) -> bool:
 	if not _setup(track): return false
 	var fo: FileAccess = null; var fr: FileAccess = null
 	var head := [track, laps, FIELDS]
+	if tr != null: head.append([density, tr.seed_])
 	if out != "":
 		fo = FileAccess.open(out, FileAccess.WRITE)
 		if fo == null: print("cannot write %s" % out); return false
@@ -63,6 +71,7 @@ func _run(track: String, out: String, ref: String, limit: int) -> bool:
 		if fo != null or fr != null:
 			var row := []
 			for i in cars.size(): row.append(_state(cars[i], ais[i]))
+			if tr != null: row.append(_traffic_state())
 			if fo != null: fo.store_var(row)
 			if fr != null: same = _compare(row, fr)
 		done = ais.all(func(ai: AiDriver) -> bool: return ai.finished)
@@ -77,7 +86,11 @@ func _compare(row: Array, fr: FileAccess) -> bool:
 	if fr.get_position() >= fr.get_length(): print("the trace ends before tick %d" % ticks); return false
 	var want: Array = fr.get_var()
 	if var_to_bytes(want) == var_to_bytes(row): return true
-	for i in row.size():
+	if tr != null and var_to_bytes(want[-1]) != var_to_bytes(row[-1]):
+		print("tick %d, traffic: %d cars in the trace, %d now" % [ticks, want[-1].size(), row[-1].size()])
+		for i in mini(want[-1].size(), row[-1].size()):
+			if var_to_bytes(want[-1][i]) != var_to_bytes(row[-1][i]): print("  trace %s, now %s" % [var_to_str(want[-1][i]), var_to_str(row[-1][i])]); break
+	for i in cars.size():
 		for k in FIELDS.size():
 			if var_to_bytes(want[i][k]) != var_to_bytes(row[i][k]):
 				print("tick %d, car %d %s, %s: trace %s, now %s" % [ticks, i, cars[i].car_name, FIELDS[k],
@@ -96,6 +109,13 @@ func _state(c: CarModel, ai: AiDriver) -> Array:
 		ai.spin, ai.progress, ai.recoveries, ai.steer_trim, ai.us_level, t.plan, t.cap, t.cap_dec, t.why, t.cand_run, t.cand_best, t.cand_margin, cands,
 		t.p_i0, _hash(t.p_d), _hash(t.p_k), _hash([t.pub_f, t.pub_d, t.pub_v]), t.pub_tick, t.moves, t.passes, t.honks, t.decisions,
 		[t.sight_checks, t.sight_hidden, t.sight_recalled, t.sight_dropped], obs]
+
+func _traffic_state() -> Array:
+	var out := []
+	for q: TrafficCar in tr.cars:
+		out.append([q.serial, q.model, q.x, q.d, q.v, q.vd, q.acc, q.state, q.lane, q.lane_to, q.offset, q.indicator, q.hazard, q.brake, q.flash,
+			q.horn_t, q.shaken_t, q.roll, q.steer, q.shell.pos, q.shell.heading, q.plan_tick, _hash([q.plan_x, q.plan_d, q.plan_vx])])
+	return out
 
 static func _hash(v: Variant) -> int:
 	return hash(var_to_bytes(v))
@@ -137,6 +157,13 @@ func _setup(track: String) -> bool:
 	col = CarCollision.new()
 	race = RaceOrder.new(); race.laps = laps
 	race.setup(road, cars, ais)
+	if density > 0.0 and not road.closed:
+		tr = Traffic.new(); tr.draw = false
+		tr.density_own = density; tr.density_onc = density
+		if traffic_seed >= 0: tr.seed_ = traffic_seed
+		tr.set_road(road); tr.reset_window(cars[0], true, cars)
+		for o: Opponent in ops: o.traffic = tr
+		pai.traffic_on = true
 	return true
 
 ## One tick in main.gd's order: every car, the collisions of every pair, the standings.
@@ -147,6 +174,7 @@ func _tick() -> void:
 	@warning_ignore("integer_division")
 	for o: Opponent in ops: o.ai.hold = ticks < Opponent.START_CLOCK / RaceStart.CLOCK_PER_TICK
 	ais[0].hold = ticks < HOLD_PLAYER
+	if tr != null: tr.ai_view(ais[0].rc, cars.slice(1), cars[0].segment)
 	var t0 := Time.get_ticks_usec()
 	for ai: AiDriver in ais: ai.tick()
 	_after_cars()
@@ -154,13 +182,18 @@ func _tick() -> void:
 	ticks += 1
 
 func _after_cars() -> void:
-	col.step(cars)
+	if tr != null:
+		tr.tick(cars[0], cars)
+		col.step(cars + tr.collide_cars(cars))
+		tr.after_collisions(col.last_events)
+	else: col.step(cars)
 	for e: Dictionary in col.last_events:
 		for i in cars.size():
-			if e.a == cars[i] or e.b == cars[i]: (ais[i] as AiDriver).contact(e.j)
+			if e.a == cars[i] or e.b == cars[i]: (ais[i] as AiDriver).contact(e.j_ai)
 	race.update(maxf(float(ticks + 1 - HOLD_PLAYER), 0.0) / 30.0)
 
 func _close() -> void:
 	for ai: AiDriver in ais: ai.rc.peers = {}
 	for o: Opponent in ops: o.field = []; o.free()
 	if race != null: race.setup(null, [])
+	if tr != null: tr.free()

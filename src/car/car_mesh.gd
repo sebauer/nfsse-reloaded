@@ -355,7 +355,7 @@ const SKY_GRADIENT := 0.5
 ## the coat goes on mirroring the sky through the portal, so the limit goes with the depth (sky_seen: full for 25 m, none
 ## from 75 m on), not with the daylight: that let the unlimited sky flash up in the paint at the entrance. The factor is ≤ 1, so
 ## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). The knob is in units of
-## the game's horizon picture (classic look); with Reimagined's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
+## the game's horizon picture (classic look); with Remastered's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
 ## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
 ## zenith 0.2 linear against 0.06 ... 0.09, so the same knob gives the same perceived coat on both). Per sky source,
 ## not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones; a per-track
@@ -363,18 +363,18 @@ const SKY_GRADIENT := 0.5
 ## "probe at maximum", COAT_SKY_GAIN): it holds down bright skies and clouds (CY1). Paint only:
 ## glass and lenses are not limited. Before: 0.12 (the owner's classic tuning: at the
 ## default coat the boot / roof's coat contribution on CY1 seg 60 was 35 / 255 (59 without the knee), AL1 seg 200 36
-## (37.5), CL1 seg 300 15 (16)); Reimagined 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
+## (37.5), CL1 seg 300 15 (16)); Remastered 0.12 × 2.5 = 0.3 (the owner, 2026-12-18, after the paint review: against the
 ## HDRI 0.12 clamped the clouds out of bonnet and roof; 0.3 brings them back, 0.5 is about the same as off on CL1).
 ## 2026-12-18 (9aaece7 ... this fix) the default was 0.3 for both looks: the classic look's roof and boot mirrored
 ## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
 const COAT_KNEE := 0.05
 const COAT_KNEE_HDRI := 2.5
-## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the
+## Remastered (HDRI sky, remastered_material.gd apply_sky; main.gd hands its material over as sky_material): the
 ## estimate of the "Coat limit" and sky_swap read the HDRI as the sky shader draws it (hdri_sky in
 ## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
 ## disc, the sun glint is the coat's sun), the same sky Godot's reflection path shows (the probe's sky and the
-## radiance cubemap), not the game's horizon picture, which Reimagined does not draw.
-## sky_top is then the HDRI's zenith blue (ReimaginedMaterial.sky_zenith_color, for metal_env), sky_horizon its
+## radiance cubemap), not the game's horizon picture, which Remastered does not draw.
+## sky_top is then the HDRI's zenith blue (RemasteredMaterial.sky_zenith_color, for metal_env), sky_horizon its
 ## horizon (haze_auto_color). Below the horizon the knee's estimate is the HDRI's horizon × SKY_GROUND_EST (the probe
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
@@ -444,7 +444,7 @@ const FLAKE_SIZE := 0.35
 ## Car fill light (Reloaded 2026-12-18, panel "Car fill light", car_fill, --carfill=<k>, 0 ... 2, default CAR_FILL): the
 ## game's car textures carry the artist's own shading (doors, sills and lower bumpers painted 2 ... 4 × darker than the
 ## roof, for the unlit game), so lit by the scene's flat ambient alone the faces turned from the sun fell to near black
-## under Reimagined (dark paints became silhouettes). The fill adds the ambient once more on side and
+## under Remastered (dark paints became silhouettes). The fill adds the ambient once more on side and
 ## down-facing faces, as emission: albedo (after the coat) × the scene's ambient colour × energy (SceneLight
 ## ambient_track, CarMesh.sky.amb) × car_fill × FILL_SHAPE (smoothstep from FILL_SHAPE.x (normal's world y, none above)
 ## down to FILL_SHAPE.y (full)) × (1 - smoothstep(0, FILL_SUN, N·L)) (faces lit by the sun keep their light). A sky / ground
@@ -568,7 +568,7 @@ static var coat_sky_gain := COAT_SKY_GAIN   # "Coat reflection" (--coatsky=<k>):
 static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection (horizon picture units; HDRI × COAT_KNEE_HDRI), 0 = off
 static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the sky (main.gd _set_horizon: picture top)
 static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the sky (the picture at its skyline)
-static var sky_material: ShaderMaterial     # the sky coat_sky_lod maps: main.gd HORIZON_SHADER or the Reimagined HDRI sky, null = gradient
+static var sky_material: ShaderMaterial     # the sky coat_sky_lod maps: main.gd HORIZON_SHADER or the Remastered HDRI sky, null = gradient
 static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × the sun highlights after their knee (COAT_SUN_GLINT_KNEE, COAT_SUN_KNEE), 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
@@ -622,6 +622,7 @@ uniform float head_glow = 0.0;
 uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
 uniform vec4 head_ps = vec4(0.0, 0.0, 0.0, 0.0);    // the left head lamp (model frame, m), radius
 uniform int head_cls = 5;
+bool lamps_on() { return tail_glow > 0.0 || head_glow > 0.0; }
 vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 	vec3 e = vec3(0.0);
 	if (tail_glow > 0.0) { vec2 tm = texture(tail_tex, uv).rg; e += tail_rgb * (tail_glow * tm.x - tail_only * tm.y); }
@@ -631,6 +632,46 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 		e += head_rgb * head_glow * k * (0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11)));
 	}
 	return e;
+}
+"""
+
+## The traffic cars' lamp glow instead of LAMP_GLSL (use_lamp_map; traffic_lights.gd): the lamps are texel rects
+## (data/lights/cars.json "traffic"), their states per car as instance uniforms, since every car of a model shares
+## the materials. lamp_e: x head lenses, y tail + brake lamps, z / w the left / right indicators (front and rear;
+## mp.x > 0 = left); lamp_b: the third brake light. A rect smaller than a pixel (from about 60 m on) is widened to one
+## pixel: the lamp stays lit at full strength instead of flickering with the pixels that hit or miss it; nearer than
+## that nothing changes. Inwards from the outermost lamps (lamp_lo, lamp_hi: the body often ends there, above them the
+## texture goes on to the window) and a little wider than a pixel (the body ends up to 2 texels before the texture);
+## only on faces looking ahead or back: the hood and boot lid share the texture, and seen edge-on a pixel there spans
+## all of it. Widened lamps can overlap: the brighter one per colour channel, not the sum (red + amber = yellow).
+const LAMP_RECTS := 8          # array size in LAMP_MAP_GLSL: rects per texture (the models have up to 6)
+const LAMP_MAP_GLSL := """
+uniform int lamp_n = 0;
+uniform vec4 lamp_r[8];        // x0, y0, x1, y1 in texels (x1, y1 exclusive)
+uniform int lamp_c[8];         // 0 head, 1 tail / brake, 2 indicator, 3 third brake light
+uniform vec2 lamp_size = vec2(1.0);     // the texture's size, texels
+uniform vec2 lamp_lo = vec2(0.0);       // the widened rects stay within: the lamps' extent, down to the texture's end
+uniform vec2 lamp_hi = vec2(1.0);
+uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);
+uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
+uniform vec3 ind_rgb = vec3(1.0, 0.25, 0.0);
+instance uniform vec4 lamp_e = vec4(0.0);
+instance uniform float lamp_b = 0.0;
+bool lamps_on() { return lamp_e.x + lamp_e.y + lamp_e.z + lamp_e.w + lamp_b > 0.0; }
+vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
+	vec4 m = vec4(0.0);
+	vec2 p = uv * lamp_size;
+	vec3 n = cross(dFdx(mp), dFdy(mp));         // the face's normal (model frame)
+	vec2 px = abs(n.z) > 0.4 * length(n) ? min(fwidth(p) * vec2(1.15, 1.0), lamp_hi - lamp_lo) : vec2(0.0);   // a pixel's size, texels
+	for (int i = 0; i < lamp_n; i++) {
+		vec4 r = lamp_r[i];
+		vec2 h = max(r.zw - r.xy, px) * 0.5;
+		vec2 d = p - clamp((r.xy + r.zw) * 0.5, lamp_lo + h, lamp_hi - h);
+		if (d.x >= -h.x && d.x < h.x && d.y >= -h.y && d.y < h.y) m[lamp_c[i]] = 1.0;
+	}
+	float k = 0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11));
+	return max(k * max(head_rgb * lamp_e.x * m.r, ind_rgb * (mp.x > 0.0 ? lamp_e.z : lamp_e.w) * m.b),
+			tail_rgb * max(lamp_e.y * m.g, lamp_b * m.a));
 }
 """
 
@@ -666,7 +707,7 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	if (c.a < 0.5) discard;
 	ALBEDO = c.rgb;
-	if (tail_glow > 0.0 || head_glow > 0.0) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
+	if (lamps_on()) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
 }
 """
 
@@ -809,7 +850,7 @@ uniform bool sky_mirror = false;
 uniform vec2 coat_knee = vec2(0.0);  // COAT_KNEE: level (0 = off), how much sky the car still sees (set_daylight)
 uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);   // the sky's horizon fog: amount, fall (degrees), unused
 uniform vec3 sky_fog_col : source_color = vec3(0.7);
-// Reimagined: the HDRI sky (reimagined_material.gd SKY_SHADER) instead of the horizon picture
+// Remastered: the HDRI sky (remastered_material.gd SKY_SHADER) instead of the horizon picture
 uniform bool sky_hdri = false;
 uniform sampler2D sky_pano : filter_linear, repeat_enable;
 uniform vec4 sky_hd = vec4(0.0, 1.0, 0.7, 1.0);   // yaw, exposure, knee, gamma
@@ -836,7 +877,7 @@ vec3 hdri_sky(vec3 e) {
 	if (m > sky_hd.z) c *= (sky_hd.z + (1.0 - sky_hd.z) * (1.0 - exp(-(m - sky_hd.z) / (1.0 - sky_hd.z)))) / m;
 	return c;
 }
-// the sky in direction r: the HDRI sky (Reimagined; below the horizon its horizon row), the horizon picture
+// the sky in direction r: the HDRI sky (Remastered; below the horizon its horizon row), the horizon picture
 // mapped as main.gd HORIZON_SHADER (above it the top colour), else a gradient horizon colour -> top colour; lod: the
 // picture's mip level (0 = sharp)
 vec3 coat_sky_lod(vec3 r, float lod) {
@@ -856,7 +897,7 @@ vec3 coat_sky_lod(vec3 r, float lod) {
 	return mix(sky_top, c.rgb, c.a);
 }
 // the environment's radiance in direction r as the probe sees its sky: coat_sky_lod plus the sky's horizon fog
-// (main.gd HORIZON_SHADER, reimagined_material.gd SKY_SHADER); below the horizon the picture's bottom rows, with the
+// (main.gd HORIZON_SHADER, remastered_material.gd SKY_SHADER); below the horizon the picture's bottom rows, with the
 // HDRI its horizon × SKY_GROUND_EST (an estimate of the scenery)
 vec3 env_est_lod(vec3 r, float lod) {
 	vec3 col = coat_sky_lod(r, lod);
@@ -1137,7 +1178,7 @@ void fragment() {
 			mc = mk * ((1.0 - metal_mix.x) * c.rgb + fl);
 			ALBEDO *= 1.0 - mk * (1.0 - metal_mix.x);
 		}
-		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
+		if (lamps_on()) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
 		if (a.w > 0.0) {
 			// the clear coat (COAT_F0, Schlick) rides on Godot's specular path, so it reflects what that path
 			// sees: the "Reflect scenery" probe (scenery and sky) or, without it, the sky's radiance cubemap.
@@ -1364,6 +1405,7 @@ var tail := []                          # [material, off texture, on texture] of
 var tail_pedal := 10                    # brake lights on while the brake pedal +0x3b9 > this (0x66921)
 var brake_lit := false
 var lamp_pos := {}                      # "front" / "tail": left lamp of a GLB model (CarGlb), instead of data/lights/cars.json
+var traffic_lamps := {}                 # a traffic car's GLB model (TrafficGlb): its lamps' places, as data/lights/cars.json "traffic"
 var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
 var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
 var smok := Vector3.ZERO                # CFM effect point "smok" (crash smoke, EXE +0x616) in the model frame, m
@@ -1475,15 +1517,22 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				"on": ImageTexture.create_from_image(on_img) if on_img else null,
 				"key": str(f.file).get_basename(), "size": Vector2i(img.get_width(), img.get_height()), "mask": mask_tex}
 	var tyres: Dictionary = mdl.get("tyre_textures", {})
+	# the traffic models: wheels cut out of their side picture (traffic_wheels.gd); {} for every other car
+	var tw := TrafficWheels.prepare(mdl, car_name, dir)
+	if not tw.is_empty():
+		texs["@still"] = {"tex": tw.still}; texs["@blur"] = {"tex": tw.blur}
+		tyres = {"tire1": "@still", "tire4": "@blur"}
+		texs["side"].tex = tw.side
 	# body triangles in metres (Reloaded frame) for the arch rays; the tyre quads' corners and uvs per wheel
 	var tris := PackedVector3Array()
-	var quads := {}     # wheel key -> [positions, uvs] of the tyre quad
+	var quads: Dictionary = tw.get("quads", {})     # wheel key -> [positions, uvs] of the tyre quad
 	for s: Dictionary in mdl.submeshes:
 		var part: String = s.part
 		if part.begins_with("wheel_"):
 			if str(s.texture).begins_with("@") and not quads.has(part.substr(6)): quads[part.substr(6)] = [s.positions, s.uvs]
 			continue
 		if s.texture == null or str(s.texture) == "shad": continue
+		if not tw.is_empty() and str(s.texture) in TrafficWheels.UNDER: continue
 		for i in s.triangles: tris.append(_mv(s.positions[int(i)]))
 	# wheels: pivot (steering, at the kingpin) -> spin (roll) -> the 3D tyre; arch and well per wheel
 	var wheel_info: Dictionary = mdl.get("wheels", {})
@@ -1491,6 +1540,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 	var well_top := PackedFloat32Array()
 	var liner := PackedVector3Array()
 	var widths: Array = TYRE_WIDTH.get(car_name, [TYRE_WIDTH_DEFAULT, TYRE_WIDTH_DEFAULT])
+	if not tw.is_empty(): widths = [tw.width, tw.width]
 	for k in wheel_info:
 		var wi: Dictionary = wheel_info[k]
 		var front: bool = k.begins_with("f")
@@ -1504,13 +1554,14 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var pivot := Node3D.new(); pivot.name = "wheel_" + k
 		pivot.position = centre - Vector3(sx * piv_in, 0, 0); root.add_child(pivot)
 		var spin := Node3D.new(); spin.name = "spin"; pivot.add_child(spin)
-		var sm := ShaderMaterial.new(); sm.shader = _shader(TYRE_SHADER)
-		look.append([sm, _shader(TYRE_LIT_SHADER), sm.shader])
+		var sm := ShaderMaterial.new()
+		sm.shader = _shader(TYRE_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_SHADER))
+		look.append([sm, _shader(TYRE_LIT_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_LIT_SHADER)), sm.shader])
 		var still: Variant = texs.get(str(tyres.get("tire1", "")), {}).get("tex")
 		var blur: Variant = texs.get(str(tyres.get("tire4", "")), {}).get("tex")
 		if still: sm.set_shader_parameter("tyre_still", still)
 		sm.set_shader_parameter("tyre_blur", blur if blur else still)
-		sm.set_shader_parameter("rubber", _rubber(still))
+		sm.set_shader_parameter("rubber", tw.rubber if not tw.is_empty() else _rubber(still))
 		sm.set_shader_parameter("inner_dark", TYRE_INNER_DARK)
 		sm.set_shader_parameter("grooves", float(TYRE_GROOVES))
 		var q: Array = quads.get(k, [])
@@ -1571,7 +1622,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			lo = lo.min(c); hi = hi.max(c)
 		sprung_pivot = Vector3(0, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5)
 		sprung = Node3D.new(); sprung.name = "sprung"; root.add_child(sprung)
-		sprung.position.y = RIDE_LIFT
+		sprung.position.y = RIDE_LIFT if tw.is_empty() else 0.0      # (traffic: no suspension, the lamps stay in place)
 		body_root = sprung
 	while well_a.size() < 4: well_a.append(Vector4(1, 1e6, 0, 0))
 	well_top.resize(ARCH_SAMPLES * 4)
@@ -1598,6 +1649,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		# height to the road, opaque only in its outer quarters = the tyres' width); with 3D tyres they are not
 		# drawn (inboard of the wells they hung below the body as dark blocks next to the tyres)
 		if t == "shad" and not wheels.is_empty(): continue
+		if not tw.is_empty() and t in TrafficWheels.STRIPS: continue
 		if not mats.has(t):
 			var tex: Texture2D = null
 			var size := Vector2i(1, 1)
@@ -1607,8 +1659,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				tex = ImageTexture.create_from_image(im)
 			elif texs.has(t): tex = texs[t].tex; size = texs[t].size
 			if tex == null: continue
-			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER)
-			look.append([bm, _shader(BODY_LIT_SHADER), bm.shader])
+			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_SHADER))
+			look.append([bm, _shader(BODY_LIT_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_LIT_SHADER)), bm.shader])
 			bm.set_shader_parameter("albedo_tex", tex)
 			bm.set_shader_parameter("wells", wheel_info.size())
 			bm.set_shader_parameter("well_a", well_a)
@@ -1645,6 +1697,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[pt[0]])
 	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; bi.layers = CAR_LAYER; body_root.add_child(bi)
+	if not tw.is_empty(): TrafficWheels.merge(self)
 
 ## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
 func _mv(p: Array) -> Vector3:
@@ -2009,7 +2062,7 @@ func apply_sky() -> void:
 		m.set_shader_parameter("sky_top", sky_top); m.set_shader_parameter("sky_hor", sky_horizon)
 		m.set_shader_parameter("sky_gradient", SKY_GRADIENT)
 		var sm := sky_material
-		var hd := sm != null and sm.get_shader_parameter("pano") != null     # Reimagined: the HDRI sky
+		var hd := sm != null and sm.get_shader_parameter("pano") != null     # Remastered: the HDRI sky
 		m.set_shader_parameter("sky_hdri", hd)
 		m.set_shader_parameter("sky_has_pic", sm != null and not hd)
 		m.set_shader_parameter("sky_fog", Vector3.ZERO)
@@ -2043,7 +2096,7 @@ static func _sp(sm: ShaderMaterial, name: String, def: Variant) -> Variant:
 
 
 ## The knee level of the "Coat limit" for the sky the coat mirrors: coat_knee is in units of the horizon picture;
-## with Reimagined's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
+## with Remastered's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
 static func coat_knee_level() -> float:
 	var sm := sky_material
 	var hd := sm != null and sm.get_shader_parameter("pano") != null
@@ -2200,6 +2253,39 @@ static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 			for i in comp: out.set_pixel(i % w, i / w, Color(1, 1, 0, 1))
 	return out
 
+## Traffic models (traffic.gd): the lamp glow from the lamps' texel rects (`e` = the model's entry of
+## data/lights/cars.json "traffic") with per-car states (LAMP_MAP_GLSL) instead of the tail mask and one head lamp position.
+func use_lamp_map(e: Dictionary) -> void:
+	for l: Array in look:
+		for i in [1, 2]:
+			var code := (l[i] as Shader).code
+			if not code.contains("lamp_glow("): continue           # the tyres' shaders have no lamps
+			var to := code.replace(LAMP_GLSL, LAMP_MAP_GLSL)
+			assert(to != code and not to.contains("tail_glow") and not to.contains("head_glow"), "LAMP_MAP_GLSL does not fit the body shader")
+			l[i] = _shader(to)
+	for key: String in mat_keys:
+		for m: ShaderMaterial in mat_keys[key]:
+			var t := m.get_shader_parameter("albedo_tex") as Texture2D
+			_set_lamp_rects(m, e, key, t.get_size())
+			var ic := TrafficLights.IND_COLOR.srgb_to_linear()
+			m.set_shader_parameter("ind_rgb", Vector3(ic.r, ic.g, ic.b))
+	apply_look()
+
+## The lamps of texture `key` (`size` texels) as LAMP_MAP_GLSL's uniforms.
+static func _set_lamp_rects(m: ShaderMaterial, e: Dictionary, key: String, size: Vector2) -> void:
+	var rs := PackedVector4Array(); var cs := PackedInt32Array()
+	for k: Array in [["head", 0], ["tail", 1], ["ind_f", 2], ["ind_r", 2], ["brake", 3]]:
+		for a: Array in (e.get(k[0], {}) as Dictionary).get("rects", []):
+			if str(a[0]) == key: rs.append(Vector4(a[1], a[2], a[3] + 1, a[4] + 1)); cs.append(k[1])
+	assert(rs.size() <= LAMP_RECTS)
+	m.set_shader_parameter("lamp_n", mini(rs.size(), LAMP_RECTS))
+	var lo := size; var hi := Vector2(0.0, size.y)
+	for r in rs: lo = lo.min(Vector2(r.x, r.y)); hi.x = maxf(hi.x, r.z)
+	m.set_shader_parameter("lamp_lo", lo); m.set_shader_parameter("lamp_hi", hi)
+	rs.resize(LAMP_RECTS); cs.resize(LAMP_RECTS)
+	m.set_shader_parameter("lamp_r", rs); m.set_shader_parameter("lamp_c", cs)
+	m.set_shader_parameter("lamp_size", size)
+
 func _set_glow_params(m: ShaderMaterial) -> void:
 	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()
 	m.set_shader_parameter("tail_rgb", Vector3(tl.r, tl.g, tl.b))
@@ -2247,7 +2333,7 @@ func _set_probe(on: bool) -> void:
 	probe.update_mode = ReflectionProbe.UPDATE_ONCE; probe_wait = 0.0
 	probe.max_distance = PROBE_MAX_DISTANCE
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~ReimaginedMaterial.DETAIL_LAYER   # no per-view glare / fog cones
+	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~RemasteredMaterial.DETAIL_LAYER   # no per-view glare / fog cones
 	probe.reflection_mask = CAR_LAYER
 	probe.blend_distance = 0.0
 	add_child(probe)

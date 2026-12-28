@@ -245,14 +245,14 @@ T: 24.6° was the dome's top, its centre is at the light's 20°).
 `DAY_SCENE` (scene_light.gd) lays the light of the day tracks and the night track TR4 over their `LIGHT_SCENE` entries: a
 warm lower sun, a cool weaker ambient (shadows cooler and deeper), a thin haze, lamps that carry the night road.
 
-It is a table of its own because the `"<T>/T"` entries and Reimagined's look inherit the track's `LIGHT_SCENE` entry and
+It is a table of its own because the `"<T>/T"` entries and Remastered's look inherit the track's `LIGHT_SCENE` entry and
 must not get these values. On the tracks of the table below, `LIGHT_SCENE` (the tables above and in 3.1 / 3.5) is therefore only
-the base of the T variant (its cockpit reference included, 1.9) and of CL1's Reimagined looks, and holds what day and T share (fog zones, grade, `road_gloss`):
+the base of the T variant (its cockpit reference included, 1.9) and of CL1's Remastered looks, and holds what day and T share (fog zones, grade, `road_gloss`):
 tune the day in `DAY_SCENE`. TR4 and TR5 have no T; TR5's entry and TR4's `haze_color` and `cockpit` show nowhere.
 "Before" below = the light until 2026-12-27, those `LIGHT_SCENE` values alone.
 
 - **Where:** the standard textures and R (the same painted sky). Unchanged: every T variant, TR3, TR7, the test ground, and a
-  track with a Reimagined look while Reimagined is on (CL1, "current" too; `SceneLight.look_track`).
+  track with a Remastered look while Remastered is on (CL1, "current" too; `SceneLight.look_track`).
 - **How:** `light_scene` merges `day_fields(track)` = `DAY_PRESET` + the track's fields, so everything that reads the scene's
   light follows: props, cars and their coat glint, particles, mirror, road reflections, the props' sun-facing shadow
   copies. Nothing is tuned a second time.
@@ -394,8 +394,8 @@ paint reflects more than a real coat would: "Coat reflection" (`COAT_SKY_GAIN`) 
 F0 0.12 (1 = physical 0.04; at 2 the face-on panels mirror the probe twice as strongly). Since 2026-12-27
 ("probe at maximum", the owner's decision) the paint shows this real reflection alone, without the painted sky it had on top until
 then, and so do glass and lamp lenses (`MAT_LOOK`; GRAPHICS.md "Probe at maximum"). The sky picture (`coat_sky_lod`: the track's horizon
-picture mapped like the sky, main.gd `HORIZON_SHADER`; the test ground: a gradient `SKY_GRADIENT`; with Reimagined the HDRI sky as
-`reimagined_material.gd` `SKY_SHADER` draws it, without its sun disc) is only read for the coat limit's estimate and for the
+picture mapped like the sky, main.gd `HORIZON_SHADER`; the test ground: a gradient `SKY_GRADIENT`; with Remastered the HDRI sky as
+`remastered_material.gd` `SKY_SHADER` draws it, without its sun disc) is only read for the coat limit's estimate and for the
 opponents' less blue sky (`sky_swap`).
 
 The paint's base colour stays readable: it is only × (1 − the
@@ -452,13 +452,13 @@ light, so the probe returns much more light than AL1's deep blue sky, dark aspha
 y' = y up to the knee k, above it k + (y − k) / (1 + (y − k) / k) (slope 1 at k, at most 2 k), y = the linear
 luminance of the environment in the reflection direction. Godot's path reflects the probe, which a spatial shader
 cannot read, so y is estimated from the sky as the probe sees it (`env_est`: the horizon picture mapped like
-`coat_sky_lod`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with Reimagined's HDRI sky
+`coat_sky_lod`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with Remastered's HDRI sky
 its horizon × `SKY_GROUND_EST` 0.4, car_mesh.gd). The coat's F0 on Godot's path
 is × y' / y; the coat's reflectance that darkens the base colour stays.
 In every scene (until 2026-12-27 off in "dark" ones): the estimate is the scene's own sky. In tunnels it goes with the depth (none from 75 m on); the
 factor is ≤ 1, so nothing gets brighter. Glass and lenses are not limited. The sun glint, the flakes and the lamp term (`LIGHT_GLSL`) are not limited.
 At grazing angles the limit is weaker than y' / y (Godot derives f90 = min(50 f0, 1) from the scaled F0). Panel "Coat
-limit", `--coatknee=<k>`, 0 ... 1, default 0.05, 0 = off (0.12 until 2026-12-27); in units of the horizon picture: with Reimagined's
+limit", `--coatknee=<k>`, 0 ... 1, default 0.05, 0 = off (0.12 until 2026-12-27); in units of the horizon picture: with Remastered's
 HDRI sky the knee is × `COAT_KNEE_HDRI` 2.5 (0.12 gives 0.3; at 0.12 the brighter HDRI clamped the clouds out of
 bonnet and roof, review in `workspaces/paint-review/review.md`). From 9aaece7 until the coat fix (2026-12-18) the
 default was 0.3 for both looks, and the classic roof / boot mirrored the picture's clouds near full strength. Measured (boot lid and roof, the paint pixels of a 120 ×
@@ -565,8 +565,8 @@ The shadow maps live in the positional shadow atlas (project.godot `rendering/li
 neighbouring cells of one quadrant (dual-paraboloid layout: one hemisphere per cell; cube mode renders the 6 faces into
 a temporary cubemap and copies them in), so the atlas holds 2 + 2 + 8 + 32 = 44 omni shadows: the 4 lights covering
 most of the screen get 2 × 2048² (one hemisphere 2048 px across), 8 more 2 × 1024², the rest 2 × 512². Why 4 again:
-the full field (8 cars, 16 headlight spots with beam shadows near the camera, 1 cell each, docs/AI_DRIVER.md "Full
-field") plus 16 omni shadows ("Car shadows from lights" max) need 48 cells, more than the 40 of 2 / 2 / 3 / 3; the
+the full field (8 cars, 16 headlight spots, 1 cell each, docs/AI_DRIVER.md "Full
+field"; since 2026-12-15 32 more for the traffic, budget in 1.8) plus 16 omni shadows ("Car shadows from lights" max) need 48 cells, more than the 40 of 2 / 2 / 3 / 3; the
 price: with more than 12 shadow-casting lights on screen the smallest ones get 512-px cells instead of 1024 (with the
 default 8 omni shadows nothing changes unless many beams are near). Memory unchanged: 8192² × 16 bit (`atlas_16_bits`, default) = 128 MB.
 (The two-cell layout is from Godot's source, light_storage.cpp `_shadow_atlas_find_omni_shadows`; not measured here.)
@@ -1056,10 +1056,18 @@ once; the player-only reset leaves it alone). `main._car_lights` calls `Opponent
 (after `place`, so the rig follows the drawn body). Tail / brake glow use the opponent's own `CarMesh.brake_lit`.
 Differences to the player: no lamp-facing prop copies (`prop_shadows` false: the player's copies, turned to the
 player's lamps, also cast into the opponent's beams; the 3D and two-sided props cast as they are), and the beam
-shadows by distance (`shadow_lod`, performance): on only while the opponent's lamps are within `OTHER_SHADOW_DIST`
-(60 m) of the camera, faded out by `shadow_opacity` over the last `OTHER_SHADOW_FADE` (15 m); farther the beams still
-light, unshadowed. So the player's car does shadow the beams of an opponent behind it. Godot culls the spots (and
-their shadow maps) outside the view anyway.
+by distance (`beam_lod`): shadows only within `OTHER_SHADOW_DIST` (120 m) of the camera, faded out by `shadow_opacity`
+over the last `OTHER_SHADOW_FADE` (30 m; 60 and 15 m until 2026-12-15), the beams themselves out over `LIGHT_DIST`
+200 ... 300 m (no limit until 2026-12-15; the traffic's law, it bounds the maps in the atlas). So the player's car does
+shadow the beams of an opponent behind it. Godot culls the spots (and their shadow maps) outside the view anyway.
+
+**Rule: a beam always keeps `shadow_enabled` on.** The beam pattern is a `light_projector`, and Godot projects it with
+the light's shadow matrix, which is only set while the light has a map in the shadow atlas. Without one the pattern is
+read through a leftover matrix: no light on the road at all, or a wrong patch. Until 2026-12-15 other cars' beams had
+`shadow_enabled` off beyond 60 m: they lit nothing there and the whole beam popped up in one frame at 60 m (an oncoming
+car: the road in front of the player + 28 %; found by the owner at high speed). Where a beam shall cast no shadow
+(`CarLights.other_shadow`): `shadow_opacity` 0 and `shadow_caster_mask` 0, an empty map. Only `visible` = false takes a
+beam (and its cell) away. The same goes for a light without a free cell: keep the atlas budget below.
 
 **Headlights** (the player's car and the opponent, `setup(mesh, true)`): two `SpotLight3D` at the left lamp of `data/lights/cars.json`
 mirrored (±x), moved forward to `HEAD_AHEAD` (5 cm) in front of the body's front-most vertex (`CarMesh.body_box`), so
@@ -1159,9 +1167,11 @@ within 60 m of road anyway).
 
 **Shadow atlas:** each spot shadow takes one cell of the positional atlas (section 1.5: 88 cells, 4 + 4 of 2048 px, 16
 of 1024 px, 64 of 512 px); the omni car shadows of the pool lights take two each. Worst case: 16 omni ("Car shadows
-from lights" max) = 32 cells + 2 spots + 7 × 2 opponent spots (a full field, all near the camera) = 48 of 88; the
-default 8 omni = 16 + 16 = 32. The mirror's SubViewport has its own
-atlas. The rear light casts no shadow.
+from lights" max) = 32 cells + 2 spots + 7 × 2 opponent spots (a full field, all within 300 m) + 16 × 2 traffic spots
+(`TrafficLights.BEAM_CARS`) = 80 of 88; with the default 8 omni 64. A spot without a cell loses its pattern (the rule
+above), so the sum has to stay below 88: that is why `BEAM_CARS` is 16 (20 would make it exactly 88). Invisible and
+culled lights give their cells back. Measured (2026-12-15, CL1 T, the full field, dense traffic and 16 omnis in view,
+each beam's light with against without the other lights' maps): no beam lost at 80 and 88 cells, losses at 104. The mirror's SubViewport has its own atlas. The rear light casts no shadow.
 
 **Lamp glow** (`car_mesh.gd` `LAMP_GLSL`, in both body shaders, as emission in the lit one and added to the albedo in
 the unlit one): tail lamps = the texels of the brake-lights mask (`tail_tex`) × the lit tail colour (`tail_on`) ×
@@ -1193,8 +1203,11 @@ lamp's axis and the lens -> camera line, mpp = metres per pixel at the lens' dep
     glare_e = "Headlight glare" × scene_head × amount   (0 while the body is hidden: the views from the seat)
 
 So the core (6, far above the bloom threshold) blooms, the halo (0.3) is a soft fringe of a few decimetres; a car
-100 ... 300 m away still shows a point of at least `GLARE_CORE_PX` / `GLARE_HALO_PX` pixels (minus the haze), from the
-side the glare falls off over 30 ... 55° to a dim rest that ends at 88°. **Occlusion** (`vis`): a depth test would
+100 ... 300 m away still shows a fine point of at least `GLARE_CORE_PX` 1.5 / `GLARE_HALO_PX` 2.5 pixels (minus the
+haze). At 900 px picture height the pixel clamps hold from 25 m (core) / 54 m (halo) on; far = 0.5 at 100 m, 0.41 at
+150 m, 0.25 at 400 m, its floor `GLARE_FAR_MIN` 0.15 only beyond 1.1 km. Until 2026-12-14 the halo was at least 6 px and
+the floor 0.45 (reached at 125 m): far headlights bloomed into one bright cloud. From the side
+the glare falls off over 30 ... 55° to a dim rest that ends at 88°. **Occlusion** (`vis`): a depth test would
 clip the quad (bigger than the lens) on the own bumper and the road, so it has none; instead the fragment shader
 reads the depth texture at the lens' screen position (5 taps `GLARE_TAP_PX` apart) and compares the scene's depth
 with the lens' own: a tap counts as hidden where the scene is more than `GLARE_OCC_TOL` + `GLARE_OCC_REL` × depth
@@ -1231,8 +1244,8 @@ away and the beam began some way in front of the lamp (the owner's check of the 
 
 `haze` = `CarLights.haze`, set by `main._car_lights` every frame from `SceneLight.haze_now` (the density the depth fog
 has at the camera's place: the track haze with its `fog_zones`, × "Haze"; 0 on the test ground), one value for every
-car. Other cars' cones fade out between `BEAM_LOD` 60 and 90 m from the camera (`beam_fog_lod`, called by
-`Opponent.step_lights`; `cone_lod`), where they are a few pixels. The cones stay in the views from the seat (the
+car. The opponents' cones fade out between `BEAM_LOD` 60 and 90 m from the camera (`beam_fog_lod`, called by
+`Opponent.step_lights`; `cone_lod`), where they are a few pixels; the traffic's have their own distance (below). The cones stay in the views from the seat (the
 camera is behind the lamps: the from-behind phase and the near fade keep them a faint hint). The volumetric fog's
 scattering of the spots (`HEAD_VOL_FOG` 0.15, TR3 only) is unchanged and adds to it there.
 
@@ -1269,6 +1282,71 @@ radius by hand). The runtime knows only pos, r and cls: every texel of class cls
 so a texture / rect also serves to keep r short of other texels of that class (the TSUPRA's bumper indicators); tail =
 the brake-lights mask's texels. Table: GRAPHICS.md "Car lights". `--write` regenerates the
 file, without it the verify compares (1 cm) and checks symmetry, front / rear quarter and bounds.
+
+**Traffic** (2026-12-14, `traffic_lights.gd`, `Traffic.lights`; stepped by `main._car_lights`): the road traffic's
+headlights, tail / brake / third brake lights, indicators, hazard lights and headlight flash. The states (docs/TRAFFIC.md
+"Lights") become faded lamp levels 0 ... 1 per car (`step_car`); head and tail lights follow the rule above
+(`CarLights.target`; each car's own tunnel switch with the same two delays). The sliders of the car lights apply too,
+"Beams under a roof" by that switch as for the racers (`TrafficCar.lamp_roof`, `CarLights.roof_gain`), and "Headlights on
+cars" for the racers' beams on traffic cars.
+
+- *Lamps* (every drawn car): the traffic cars of a model share their materials, so `CarMesh.use_lamp_map` swaps
+  `LAMP_GLSL` for `LAMP_MAP_GLSL`: the lamps' texel rects per texture as uniforms (`lamp_r`, `lamp_c`, at most
+  `LAMP_RECTS` 8) and the levels as instance uniforms (`lamp_e`, `lamp_b`). A rect smaller than a pixel (a tail lamp from
+  about 60 m on at 1600 × 900) is widened to one pixel at full strength (× 1.15 across the car), so far lamps neither
+  flicker nor get weaker (until 2026-12-15 a lamp map without mipmaps: lit at 100.3 m, dark at 101.2 m; mipmaps of the
+  maximum were tried: lamps of 4 × 4 pixels at 60 m). Only on faces looking ahead or back (|normal z| > 0.4: hood and
+  boot lid share the textures), inwards from the outermost lamps; where widened lamps overlap the brighter one per
+  colour channel counts. Emission: lens `LENS_GLOW` ×
+  "Headlight glare" × scene_head × level; tail / brake as the racers'; indicators `IND_COLOR` × `IND_GLOW`.
+- *Lamps of the own models* (`traffic_glb.gd`, 2026-12-28; docs/TRAFFIC.md "Own models"): the same levels and glow values on the models'
+  lenses instead of texel rects, the lamp kind per vertex, × the lens' own picture as on the race cars' models (`CarGlb.LAMP_FLOOR`, `LAMP_CONTRAST`).
+  Smaller than `LAMP_PX` pixels a lit lens is drawn larger, without its picture. Its places for glare and beams are measured from the lenses at load.
+- *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
+  uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
+- *Light on the road* from two pools: `BEAM_CARS` (16, the shadow atlas' limit; 6 until 2026-12-15) pairs of the headlight spots (same pattern, range and strength; the
+  pattern shared per 10 cm of lamp height) with their fog cones, and `REAR_CARS` (20; 8 until 2026-12-15) of the red rear spots. They go to
+  the cars nearest to the camera (the beams: the place 20 m ahead of the car; places behind the camera count ×
+  `BEHIND_K`), faded over `SLOT_FADE` when a car gets or loses one. Beams, cones and red lights fade out together between
+  `LIGHT_DIST` 200 and 300 m from the camera (until 2026-12-15: beams 130 ... 160, cones 60 ... 90, red lights 60 ... 80 m:
+  the owner saw the lights of a car ahead switch on and off at about 100 m). Beam shadows:
+  every beam within `OTHER_SHADOW_DIST`, as the opponents' (`CarLights.other_shadow`; only the 2 nearest cars until
+  2026-12-15). The beams leave cars out (`light_cull_mask` without
+  `CAR_LAYER`): in a queue every car's beams stand a few metres behind the next one's tail and blew out its paint and
+  lamps (built before "Headlights on cars" capped that; kept, TODO.md "Car lights follow-ups"); cars still cast shadows
+  into them.
+- *Blink:* `BLINK_HZ` 1.5 ± `BLINK_SPREAD` per car, lit for `BLINK_DUTY`, starting lit. *Flash:* × `FLASH_GLARE` on lens
+  and glare (not × scene_head, by day too), × `FLASH_BEAM` on the beams. Which cars flash, and when: `Traffic.FLASH_SHARE`
+  (one in three, once per encounter, at a player coming at the car in its lane within `Traffic.FLASH_RANGE`, 150 m),
+  docs/TRAFFIC.md "Reactions".
+- *Lamp places:* `data/lights/cars.json` `"traffic"`: per model the texel rects `[texture, x0, y0, x1, y1]` (inclusive, both sides) of
+  `head`, `ind_f`, `tail`, `ind_r` and, where painted, `brake` (third brake light), picked by eye on an enlarged contact
+  sheet of the model's front and rear pictures with a texel grid; `l` / `r` = the left / right lamp's centre on the
+  model, measured from the rects by `verify/car_lights.gd -- --write` (checked without it). The 254 masks of these
+  models are stray texels, not lamps, and are not used. No painted lamp: a part of another one stands in (`note`).
+- *Cost* (Radeon 9070 XT, 1600 × 900, AL1 T node 650, the player parked, `--fxbench=300,900`, with against
+  `--notrafficlights`): 6 + 6 cars per km: GPU 0.91 -> 1.08 ms, whole frame 3.7 -> 4.1 ms; 20 + 20 per km (94 cars
+  drawn): GPU 0.93 -> 1.16 ms, frame 5.2 -> 6.1 ms (with 6 beam cars). 20 beam cars against 6 (2026-12-15, same spot):
+  6 + 6 per km: GPU 0.95 -> 0.95 ms, frame 4.0 -> 4.0 ms; 20 + 20: GPU 1.17 -> 1.22 ms, frame 6.2 -> 6.4 ms.
+  `LIGHT_DIST` and 20 rear cars (2026-12-15, same spot, seed 5, two runs each; at the end lit: beam pairs / rear lights):
+
+  | | old distances, 8 rear | 200 ... 300 m (built) | 250 ... 400 m |
+  |---|---|---|---|
+  | 6 + 6 per km | frame 3.94 ms, GPU 1.03 ms (4 / 1) | 3.92, 1.02 (5 / 6) | 4.64 and 3.97, 1.02 (8 / 8) |
+  | 20 + 20 per km | frame 5.74 ms, GPU 1.20 ms (9 / 5) | 6.11, 1.22 (16 / 16) | 6.40, 1.23 (20 / 20) |
+
+  A shadow map for every beam, shadows up to 120 m for all of them (2026-12-15, same spot, seed 5, means of two runs; the
+  last row a race on AL1 T with 7 opponents, `--race --field --launch=150 --fxbench=600,900`):
+
+  | | shadows of 2 cars up to 60 m | every beam a map, shadows up to 120 m (built) |
+  |---|---|---|
+  | 6 + 6 per km | frame 3.66 ms, render CPU 1.33 ms, GPU 1.02 ms | 3.74, 1.40, 1.07 (5 beam pairs, 3 casting) |
+  | 20 + 20 per km | 5.51, 1.49, 1.22 | 6.01, 1.88, 1.36 (16 beam pairs, 9 casting) |
+  | full field, 20 + 20 | render CPU 1.37, GPU 1.42 | 1.54, 1.51 (10 beam pairs, 6 casting) |
+
+  Most of it is the maps themselves: with all of them empty 20 + 20 takes 5.82, 1.80, 1.30 ms, so a limit on the
+  casting cars would save about 0.2 ms at most.
+- *Shadow atlas:* 16 × 2 cells ("Shadow atlas" above).
 
 ### 1.9 Cockpit light (cockpit.gd, 2026-12-09; measured since 2026-12-10)
 
@@ -1514,7 +1592,7 @@ Panel "Eye adaptation" (Post FX → "Look & exposure") 0 ... 2 (`--exposure=<k>`
 `{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
 colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
 to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
-from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (Reimagined's postcard grade,
+from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (Remastered's postcard grade,
 GRAPHICS.md "Look variants"): `"green_sat"` = × the saturation of the yellows and greens (hue 50 ... 150°, soft
 edges) and `"green_hue"` = a hue shift of the greens in degrees (negative = towards gold; in full from 75 to 140°,
 none below 50 and above 165°; value and saturation kept). With either set the curve and both go into one 3D lookup
@@ -1539,7 +1617,7 @@ it (a sharp patch around the own car); it does not suit a racing game with other
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
-With Reimagined (`--reimagined`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
+With Remastered (`--remastered`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
 (`SceneLight.look_scene`, read by `light_scene()`), replace the track's grade and set the film curve (`PostFx.tone`:
 tonemapper, white, AgX contrast, × the exposure). All of it is listed in one place: GRAPHICS.md "Look variants".
 
@@ -1605,7 +1683,7 @@ Cost: the vignette is one in-place compute pass (negligible); AgX costs the same
 
 #### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16; rough sheen and grain 2026-12-27)
 
-Reloaded only, Classic and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
+Reloaded only: Classic, Remastered and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
 towards grazing views, and its stones break that sheen up near the camera. The owner's words: a rough structure and yet a
 diffuse reflection. A first version of 2026-12-27 (edd66d6: roughness down to 0.12, a water film on CL3 T and in CY1's tunnel, traced
 outlines of rock, lamps and tail lights) looked wet and was dropped. TR4 keeps its flat road of 2026-12-17.
@@ -1619,8 +1697,15 @@ road itself 35°). Result on the 16 tracks checked (all but AL22): strips 4 and 
 places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoulders, verges, walls and terrain never.
 `TrackMaterial.apply_to` gives those meshes the road variant of `TRACK_SHADER` (placeholders 2, 4 and the slot of
 `TRACK_LIGHT`, the shared `light()`; its own material per glb material, meta `track_mat_<V>_road`); the skid marks
-take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") shares the sheen, the tag and the
+take `TRACK_LIGHT` with the slot empty (matte). Remastered (`--remastered`, GRAPHICS.md "Remastered") shares the sheen, the tag and the
 reflections (`TrackMaterial.ROAD_FUNCS`); its asphalt's own roughness and normal map are the grain there, without the stones.
+
+**Roads with their own grain** share two more pieces: `ROAD_OWN` (fragment: roughness map -> gloss, tag, `m_rough`) and `ROAD_GLOW` (the sheen on that
+roughness and normal, in `TRACK_LIGHT`'s slot). Remastered's strips use them, and so does Reimagined's road (docs/REIMAGINED.md): `corridor.gdshader` is one
+surface from wall to wall and only its asphalt is road. `TrackMaterial.with_road(code, mean)` puts the shared road into such a shader file: it defines `ROAD_LIT`,
+fills in `ROAD_OWN` and appends `light()`; the shader scales `road_s` by its share of asphalt and keeps everything else at 0.95 or below. There the sun and
+the lamps keep Lambert's diffuse, as the ground beyond the walls has it, and what is not road keeps Godot's own highlight (`plain`). The material joins `road_extra`, so all panel knobs reach
+it. Wheel tracks, seals, lids and paint are at most 0.04 smoother than the asphalt (0.524), which nobody can take for a mirror. Tag range: `ROAD_GRAIN_OWN`, as Remastered.
 
 **Grain** (`road_grain_at`, changed 2026-12-28): a pattern of stones around 0, part of the surface. It varies the texture's brightness,
 × 1 + `ROAD_GRAIN` 0.27 × pattern (mean 1, standard deviation about 7 %, painted lines half), so it shows in every light: sun, shade and SDFGI's light,
@@ -1640,8 +1725,8 @@ At 7.5 cm they read as cobbles, at 3 cm with hard edges as a mosaic. Every size 
 
 **The tag.** The reflection pass sees no material, only depth and Godot's normal-roughness buffer. `ROUGHNESS` of the
 road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss
-from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Reimagined, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
-values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Reimagined, the water and the car paint
+from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Remastered, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
+values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Remastered and Reimagined, the water and the car paint
 are held at 0.95 or below. `StandardMaterial3D` props with a roughness texture cannot be held; the pass takes only surfaces less than about 45°
 from level (`LEVEL_MIN` 0.7) with a road neighbour. The tag survives MSAA (checked with 4x: the resolve picks one sample, it does not
 average). `SPECULAR` stays 0: Godot's own path would show SDFGI's coarse voxels instead of the sky.
@@ -1684,7 +1769,7 @@ composite (full resolution, in place): × Karis' analytic environment BRDF (F0 0
 The blur is what makes it a sheen: the rock beside CL3 T's road is a broad warm veil, not an image; lamps and cars leave no outline.
 
 - **The sky** (`bake_sky`): the upper half of the radiance map, 128 × 32, read back once per load (and when the sky changes: another variant,
-  Reimagined's sky, the sun slider turning it), so both sky shaders keep their own orientation and energy. The painted day
+  Remastered's sky, the sun slider turning it), so both sky shaders keep their own orientation and energy. The painted day
   skies are strongly saturated and would turn the road blue. A colour bluer than the track's ambient at half its saturation goes `SKY_CALM` 85 % of the way to
   that hue at the same luminance, a warmer one stays, as SDFGI's sky tint (1.11.10) but per texel: sunsets stay warm.
 - **A low sun's path** (`sun_path`; full below 8° elevation, none above 20°, `SUN_LOW`; there `light()` with its shadow takes over): the sun's GGX highlight
@@ -1697,7 +1782,7 @@ The blur is what makes it a sheen: the rock beside CL3 T's road is a broad warm 
   where a ray leaves the picture. Outside the picture this is a guess from its edge.
 
 **Car paint.** The "Reflect scenery" probe draws the road's material. Sheen, grain and film are left out
-there (`ROAD_MAIN`: only cameras that draw `ReimaginedMaterial.DETAIL_LAYER`, which the probe does not) and in SDFGI's voxel
+there (`ROAD_MAIN`: only cameras that draw `RemasteredMaterial.DETAIL_LAYER`, which the probe does not) and in SDFGI's voxel
 pass: both get the road of 2026-12-17. The reflection pass runs on the main camera only.
 
 Why not Godot's own SSR (`Environment.ssr_enabled`): it works on every surface with roughness below 0.6, so it also
@@ -1806,7 +1891,7 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
   the flat ambient (`ambient_light_color` × `ambient_track`) / luminance of the sky's light from above (read once per
   track load, `RenderingServer.sky_bake_panorama`) × the slider; the `light_indirect_energy` of the sun and the track
   lamps is divided by the same factor, so their bounce keeps its size. AL1's and AL3's dark blue skies need 5.4 and
-  5.2 (`LEVEL_MAX` 16; the first round's 4 left them a quarter too dark). On CL1 Reimagined (film curve) the open road
+  5.2 (`LEVEL_MAX` 16; the first round's 4 left them a quarter too dark). On CL1 Remastered (film curve) the open road
   still came out about 10 % brighter in the first round, before the tint.
 - **Hue** (`_apply_tint`, "SDFGI sky tint"): the painted skies are far more saturated than a real sky's light (blue / red
   AL1 13, AL3 11, CY1 3.2), which turned roads and shadows blue or turquoise. The light is moved towards the track's
@@ -1857,7 +1942,7 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
 - **What is voxelised** (`_tag`): Godot takes every `GeometryInstance3D` with `gi_mode` STATIC, its default. While
   SDFGI is on everything is set to DISABLED (it still receives the light) except the track's own surfaces without
   the water and the fences, the near distant landscape and the 3D models / two-sided bitmaps of at least `PROP_MIN`.
-  Cars, particles, grass, trees, Reimagined's props and posts stay out.
+  Cars, particles, grass, trees, Remastered's props and posts stay out.
 - **Shaders in the voxel pass:** it runs the whole fragment(): ALBEDO and EMISSION are stored (the painted lamps
   light their surroundings), light() is not used. The lit side of a voxel comes from the vertex normal, and the
   converter's track meshes have theirs pointing inwards: the track shaders turn it over in an orthogonal pass (else
@@ -1870,7 +1955,7 @@ Settings: cells of 0.4 m, 5 cascades (410 m), Y scale 75 %, bounce 0.5, no occlu
 frames to converge. At 300 km/h the first cascade (±26 m) scrolls about 26 times a second; 0.2 m would double that
 for detail the speed hides, and with 4 cascades the fade would sit at 140 m, in plain sight on a wide track.
 
-Cost (CL1 Reimagined, FSR 2, driving 150 km/h, seg 12 / 330, `--perf=sdfgi`, median GPU ms): 2560x1440 +0.5 / +0.7,
+Cost (CL1 Remastered, FSR 2, driving 150 km/h, seg 12 / 330, `--perf=sdfgi`, median GPU ms): 2560x1440 +0.5 / +0.7,
 5120x1440 +0.8 / +0.9; the frames in which a cascade scrolls about +1.0 ... 1.8 (95th percentile).
 
 ## 2. Every knob
@@ -1896,7 +1981,7 @@ game into the constants or data files.
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
-| Day light | `SceneLight.DAY_PRESET`, `DAY_SCENE`, `day_on`, `day_fields` | table in 1.1.3 | fields as `LIGHT_SCENE`, plus `lit`, `preset` | the light of the day tracks and TR4 over `LIGHT_SCENE` | standard and R only; not TR3, TR7, T, Reimagined's looks | edit the tables | `verify/day_light.gd` |
+| Day light | `SceneLight.DAY_PRESET`, `DAY_SCENE`, `day_on`, `day_fields` | table in 1.1.3 | fields as `LIGHT_SCENE`, plus `lit`, `preset` | the light of the day tracks and TR4 over `LIGHT_SCENE` | standard and R only; not TR3, TR7, T, Remastered's looks | edit the tables | `verify/day_light.gd` |
 | Sunlit level | `DAY_PRESET.lit`, per track `DAY_SCENE.lit` | 1.08 | > the ambient's luminance | luminance of level sunlit white ground; the sun's factor follows from it | colours, elevation and ambient change the shadows, not this level | table | `verify/day_light.gd` prints the energies |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `gamedata/tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
@@ -1976,7 +2061,7 @@ Values per track: section 3.3.
 | Shadow hysteresis | `SHADOW_HYST` | 1.5 | ≥ 1 | a light holding a shadow ranks this many times stronger | higher = fewer swaps, a weaker light may keep it longer | constant | `verify/track_lights.gd` (holder's score × hyst ≥ n-th best) |
 | Shadow caster mask | `_ready`: `shadow_caster_mask = CarMesh.CAR_LAYER` | car layer (1 << 19) | layer bits | only the car casts pool shadows | every car mesh must be on `CAR_LAYER` (body, wells, tyres) | code | `verify/track_lights.gd` |
 | Shadow bias | `SHADOW_BIAS`, `SHADOW_NORMAL_BIAS`, `SHADOW_BLUR` | 0.05, 0.6, 1.5 | small | acne on the car vs. a gap at the tyres; softness | soft filter quality: project default (Low) | constant | screenshot `--stand` under a lamp |
-| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size`, `atlas_quadrant_3_subdiv` | 8192, quadrants 2 / 2 / 3 / 4 = 4 / 4 / 16 / 64 cells of 2048 / 2048 / 1024 / 512 px (2 / 2 / 3 / 3 until 2026-12-11) | power of 2; subdiv 1 = 1, 2 = 4, 3 = 16, 4 = 64 cells | an omni shadow takes 2 cells of one quadrant: 44 omni shadows (4 at 2048, 8 at 1024, 32 at 512 px per hemisphere); a spot 1 cell (the full field: 16), 1.5 | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default 2048, quadrants 2 / 2 / 3 / 4) atlas | project.godot | screenshot |
+| Positional shadow atlas | project.godot `rendering/lights_and_shadows/positional_shadow/atlas_size`, `atlas_quadrant_3_subdiv` | 8192, quadrants 2 / 2 / 3 / 4 = 4 / 4 / 16 / 64 cells of 2048 / 2048 / 1024 / 512 px (2 / 2 / 3 / 3 until 2026-12-11) | power of 2; subdiv 1 = 1, 2 = 4, 3 = 16, 4 = 64 cells | an omni shadow takes 2 cells of one quadrant: 44 omni shadows (4 at 2048, 8 at 1024, 32 at 512 px per hemisphere); a spot 1 cell (the full field: 16, the traffic: 32; worst case 80 of 88), 1.5, 1.8 | memory 128 MB (16 bit); the mirror's SubViewport keeps its own (Godot default 2048, quadrants 2 / 2 / 3 / 4) atlas | project.godot | screenshot |
 | Tunnel weighting | `track_modes.gd` `TUNNEL_SHORT_M` l.53, `TUNNEL_LONG_M` l.54 | 60 m, 150 m | - | tunnel amount 0 up to 60 m runs, full from 150 m | drives `OUTSIDE_GAIN` and the car's tunnel look | constant | `verify/tunnel_light.gd --track=TR1 --check` (run_all.sh) |
 
 ### 2.4 Car (car_mesh.gd)
@@ -1991,8 +2076,8 @@ Values per track: section 3.3.
 | Soft sky of a rough paint | `ENV_SOFT` (`env_est_soft()`) | 1.5 | ≥ 0 | radians per roughness over which the sky picture is averaged for the "Coat limit" and the opponents' sky (`sky_swap`); 0 = the sharp picture shows in the paint | nothing at "Paint roughness" 0 | constant | ZR1 at CY1 seg 60 |
 | Material classes | `MAT_PARAMS` l.178 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
 | "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0` | 3 = F0 0.12 ("probe at maximum", 2026-12-27; before 1.15, "+15 %" of d7b2906's 2; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 12 % head-on at 3, mirror at grazing | the same in every scene and in tunnels (until 2026-12-27 capped at 0.175 there, 1.4); × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
-| Sky picture | `coat_sky_lod()` in `COAT_SKY_GLSL`, `SKY_GRADIENT` | 0.5 | > 0 | the sky the "Coat limit"'s estimate and `sky_swap()` read; the constant is the gradient's top (sine of the elevation), test ground only | colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`; Reimagined: the HDRI sky's material, `hdri_sky()`, `ReimaginedMaterial.sky_zenith_color()`, `haze_auto_color`), which `metal_env()` reads too | constant | - |
-| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.05 (2026-12-27; before 0.12; Reimagined HDRI sky: × 2.5) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (Reimagined: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path (paint only, not glass or lenses) | in every scene; × how much sky the car still sees in a tunnel (1 − `TrackModes.tunnel_dark`: none from 75 m on); never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
+| Sky picture | `coat_sky_lod()` in `COAT_SKY_GLSL`, `SKY_GRADIENT` | 0.5 | > 0 | the sky the "Coat limit"'s estimate and `sky_swap()` read; the constant is the gradient's top (sine of the elevation), test ground only | colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`; Remastered: the HDRI sky's material, `hdri_sky()`, `RemasteredMaterial.sky_zenith_color()`, `haze_auto_color`), which `metal_env()` reads too | constant | - |
+| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.05 (2026-12-27; before 0.12; Remastered HDRI sky: × 2.5) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (Remastered: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path (paint only, not glass or lenses) | in every scene; × how much sky the car still sees in a tunnel (1 − `TrackModes.tunnel_dark`: none from 75 m on); never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
 | "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE`, `COAT_SUN_HALO`, `COAT_SUN_FRESNEL_MAX`, `COAT_SUN_ENERGY_MAX`, `COAT_SUN_GLINT_KNEE`, `COAT_SUN_KNEE` | 1; 160, core 0.022 rad, halo 0.15 rad at 1.5 %, 0.25, 1.5, glint knee (11, 30), knee (1.5, 4) (part E, 2026-12-16 ... 18: 25, one lobe of 0.06 rad, knee (1.5, 4); part D: 100, no cap / knee; before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: 160 × min(Schlick F, 0.25) × (core + halo) × min(sun brightness, 1.5), soft knee from 11 towards 30 (part E's knee × the lobes' area ratio: the day sun's core, 5 ... 8, is below it), × the slider after the knee; also every other sun highlight on the car (glass, trim, chrome, lenses, tyres, and the paint's smooth layer once "Paint roughness" is above the floor `SUN_SPEC_MIN_ALPHA`: `SUN_SPEC_GLSL`, GGX of the class with the art-directed values of `MAT_LOOK` / the rim, the same cap, knee from 1.5 towards 4; Godot's own light specular is off on the car, `specular_disabled`) | × sun colour, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; × the sun's shadow as drawn (GRAPHICS.md "Sun highlights in the shade"); off in tunnels | panel, `--sunglint=<k>` | `vergleichE_CL3T_Glanz.jpg`, `vergleichE_TR5_Glanz.jpg` (part E's lobe) |
 | "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_CELL` / `_PIXELS` / `_TILT` / `_LOBE` / `_SPARK`, `FLAKE_GAIN` / `_SIZE` | 0.3; glitter (rebuilt 2026-12-28): 1.1 mm (finest grid, flakes 0.5 ... 1 mm), 2.5 (least pixels per cell; lower = finer, but flickers), 0.13 rad (how far around the sun's reflection), 0.1 rad (how long one flake shines; higher = more at once, calmer), 2.5 × paint value ^ 0.35 (strength; a higher power = weaker on dark paints); sheen without the metallic base: 0.6, 0.35 rad | 0 ... 1 (0 = off, no cost; more = stronger, not coarser) | fine glitter around the sun's reflection up close, only the sheen from a distance; a material's `flake_on` 0 = none (solid paint: `"paint": "solid"` in the car's material map, a GLB's `cls_paint__<name>__solid`) | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
 | "Car fill light" | `CarMesh.car_fill`, `CAR_FILL`, `FILL_SHAPE`, `FILL_SUN`, `sunny()` | 1.5; (0.7, -0.3), 0.4 | 0 ... 2 (0 = off) | the scene's ambient once more on side / down faces turned from the sun (emission on the albedo): the textures' painted shading no longer falls to black | only in scenes with a sun (`SceneLight.sunny`: day, evening), × daylight in tunnels; not occluded (no AO); uncoloured (the ambient's colour) | panel, `--carfill=<k>` | `paintround_*` shots |
@@ -2026,7 +2111,7 @@ Values per track: section 3.3.
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `data/reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
+| Haze with Remastered's distant landscape | `SceneLight.haze_far` = `RemasteredHorizon.HAZE_K` (table `data/remastered/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Remastered", distant landscape) | - | const / table | - |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
 | Sun haze | `LIGHT_SCENE.sun_haze` {`color`, `energy`, `sky`, `fall`}, `apply_sun_haze`, `haze_sun`, `SUN_HAZE_SCATTER`; main.gd `HORIZON_SHADER` and track_water.gd `sun_hazed` | off (CL3 T (1, 0.64, 0), 0.6, 0.7, 10°) | sRGB; ≥ 0; 0 ... 1; > 0° | the haze's golden glow towards the low sun; how much of it the painted sky and the far sea take at eye level, and how high it reaches (1.6) | strength near the camera = the haze density; `energy` above about 0.8: milky | table | screenshot CL3 T seg 121 and 143 |
 | "Sun haze" slider | `sunhaze_k`, `SUN_HAZE_K_MAX` | 1.0 | 0 ... 3 (step 0.05) | × `energy`; 0 = the plain haze | - | panel, `--sunhaze=<k>` | label shows the energy |
@@ -2069,14 +2154,14 @@ Values per track: section 3.3.
 | "Beam in fog" | `CarLights.beam_fog` | 1.0 (2026-12-13) | 0 ... 2 (step 0.05), 0 = off | × the fog cones (1.8 "Beam in fog") | × fog_sat(haze) × scene_head × amount; nothing without haze | panel, `--beamfog=<k>` | `verify/car_lights.gd` section 3c, screenshot (TR3 valley, `--cam=4 --pan=110`) |
 | Haze for the cones | `CarLights.haze` (static, `main._car_lights` from `SceneLight.haze_now`) | the depth fog's density at the camera | per m | drives fog_sat (cones, halo width) and the glare's haze fade | one value for every car (fog zones: the camera's place) | - | `verify/car_lights.gd` section 3c (set directly) |
 | Glare core / halo | `GLARE_CORE`, `GLARE_HALO`, `GLARE_CORE_R`, `GLARE_HALO_R`, `GLARE_AHEAD` | 6.0, 0.3, 0.07 m, 0.25 m, 0.03 m | core > 1.3 blooms | brightness and size of the hot core (gaussian) and the soft halo (exp) | the bloom spreads the core further (`GLOW_LEVELS`) | constant | screenshot |
-| Glare far size | `GLARE_CORE_PX`, `GLARE_HALO_PX`, `GLARE_FAR_MIN` | 1.5 px, 6 px, 0.45 | - | smallest drawn radii (far cars stay a clear point); energy × sqrt(true / drawn core size), at least `GLARE_FAR_MIN` | resolution dependent by design (pixels) | constant | screenshot with an opponent far ahead / behind |
+| Glare far size | `GLARE_CORE_PX`, `GLARE_HALO_PX`, `GLARE_FAR_MIN` | 1.5 px, 2.5 px, 0.15 (until 2026-12-14: 1.5, 6, 0.45) | - | smallest drawn radii (far cars stay a clear point); energy × sqrt(true / drawn core size), at least `GLARE_FAR_MIN` | resolution dependent by design (pixels); `GLARE_FAR_MIN` also for the traffic's indicators (their own smallest sizes: `IND_PX`) | constant | screenshot with an opponent far ahead / behind |
 | Glare direction | `GLARE_DEG`, `GLARE_WIDE`, `GLARE_WIDE_DEG` | 30°, 0.1, (55°, 88°) | - | gaussian lobe around the lamp's axis plus a dim wide part, faded out between the two angles (nothing from behind) | - | constant | screenshot (`--pan`) |
 | Glare haze | `GLARE_HAZE`, `GLARE_HAZE_WIDE` | 1.0, 1.0 | - | × exp(-k × haze × distance); halo radius × (1 + wide × fog_sat) | - | constant | screenshot TR3 |
 | Glare occlusion | `GLARE_TAP_PX`, `GLARE_OCC_TOL`, `GLARE_OCC_REL` | 2 px, 0.25 m, 0.005 | - | 5 depth taps at the lens; hidden where the scene is more than TOL + REL × depth nearer, soft over as much again | too small: the own bumper / housing hides the lamp at an angle; too large: thin posts and car edges do not hide it | constant | screenshot (car behind a wall / another car) |
 | Fog cone shape | `BEAM_LEN`, `BEAM_R0`, `BEAM_R1`, `BEAM_TILT_DEG`, `BEAM_FALL`, `BEAM_SEGMENTS` | 16 m, 0.1 m, 2.6 m (was 1.3), 5° (was 2°), 8, 16 | - | the visible shaft: length, radius at the lens / end, aim down, fall along it | the road pattern (40° spread) is separate | constant | screenshot (`--cam=4 --pan=110`) |
 | Fog cone energy | `BEAM_FOG`, `BEAM_FOG_REF`, `BEAM_FOG_POW` | 0.4, 0.004 /m, 1.5 | - | energy at full fog saturation; fog_sat = 1 - exp(-(haze / REF)^POW) | track haze 0.0006: 0.06, TR4 0.39, CL3 forest 0.56, TR3 valley 0.98 | constant | `verify/car_lights.gd` section 3c (grows with haze) |
 | Fog cone view | `BEAM_BACK`, `BEAM_NEAR`, `BEAM_SOFT` | 0.08, (2, 8) m, 0.6 m | - | seen from behind × BACK (chase view: no wall of mist); fade near the camera; the scene cuts the lit chord softly over at least BEAM_SOFT | - | constant | screenshot (chase view TR3 valley) |
-| Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD | constant | - |
+| Other cars' fog cones | `BEAM_LOD` (`CarLights.beam_fog_lod`, called by `Opponent.step_lights`) | (60, 90) m | - | an opponent's cones fade out between these camera distances | the glare has no LOD; the traffic's cones: `CarLights.LIGHT_DIST` | constant | - |
 | Glare layer | `GLARE_LAYER` (1 << 15, render layer 16) | - | - | glare and cones; skipped by the cockpit light probe (`PROBE_LAYERS` \| 1) and the car's "Reflect scenery" probe | the main camera and the mirror see it | constant | - |
 | "Headlight range" | `CarLights.head_range`, `HEAD_RANGE` / `_MIN` / `_MAX` | 65 m (the owner, 2026-12-11, was 60) | 30 ... 120 m (step 5) | `spot_range` (the pattern's falloff end) and the reach of the prop shadow copies | prop copies only within 20 nodes (90 ... 156 m) | panel, `--headlightrange=<m>` | label |
 | "Tail light glow" | `CarLights.tail_strength` | 1.3 (the owner, 2026-12-17; 1.7 from 2026-12-11, 2.0 from 2026-12-09, was 1.0) | 0 ... 2 | × `TAIL_GLOW` and `REAR_TAIL` | only while the lights are on | panel, `--tailglow=<k>` | `verify/car_lights.gd` section 3 |
@@ -2090,13 +2175,24 @@ Values per track: section 3.3.
 | Spot | `HEAD_COLOR`, `HEAD_ANGLE`, `HEAD_ANGLE_ATT`, `HEAD_DECAY`, `HEAD_AHEAD`, `HEAD_SPECULAR` | (1, 0.92, 0.8), 40°, 4, 1, 0.05 m, 0.45 | - | colour, cone, falloff, position in front of the body; `HEAD_SPECULAR` is also the track shader's mark of a headlight (unique: pool lights 0.5, rear 0.2) | the pattern compensates `HEAD_DECAY` | constant | `verify/car_lights.gd` section 3 |
 | Beam shadows | `HEAD_SHADOW_BIAS`, `_NORMAL_BIAS`, `_BLUR`, `HEAD_SHADOW_LAYER` (1 << 18) | 0.03, 1.0, 1.0 | - | shadows of cars and props in the beams | the sun's caster mask excludes the layer; atlas budget 1.8 | constant | `verify/car_lights.gd -- --track=TR4` (section 4) |
 | Prop shadow copies | `PROP_SHADOWS`, `PROP_SHADOW_NODES` | 48, 20 | - | lamp-facing copies of one-plane bitmaps (the player's car only, `setup(..., prop_shadows)`) | cost: one more draw per copy in the two spot shadow maps | constant | `verify/car_lights.gd -- --track=<T>` |
-| Other cars' beam shadows | `OTHER_SHADOW_DIST`, `OTHER_SHADOW_FADE` (`CarLights.shadow_lod`, called by `Opponent.step_lights`) | 60 m, 15 m | 0 = never | an opponent's beams cast shadows only while its lamps are within this of the camera, faded out (`shadow_opacity`) over the last 15 m | performance: two spot shadow maps per near opponent; atlas budget 1.8 | constant | screenshot (opponent behind the player, TR4) |
+| Other cars' beam shadows | `OTHER_SHADOW_DIST`, `OTHER_SHADOW_FADE` (`CarLights.other_shadow`: opponents and traffic) | 120 m, 30 m (60, 15 until 2026-12-15) | 0 = never | other cars' beams cast shadows only within this of the camera, faded out (`shadow_opacity`) over the last 30 m; farther an empty map | never by `shadow_enabled`: the pattern needs the map (1.8, the rule); atlas budget 1.8 | constant | screenshot (opponent behind the player, TR4) |
+| Other cars' lights on the road | `CarLights.LIGHT_DIST` | (200, 300) m | - | the beams of opponents and traffic, the traffic's fog cones and red road lights fade out between these camera distances | bounds the shadow maps | constant | drive, T variant |
 | Lens glow | `LENS_COLOR`, `LENS_GLOW` | (1, 0.95, 0.85), 2.0 (4.0 × "Headlight strength" until 2026-12-13) | ≈ 1.3 | lit headlight lenses (× 0.6 ... 1 by the texel) | × "Headlight glare" × scene_head | constant | `verify/car_lights.gd` sections 3, 3c |
 | Tail / brake glow | `TAIL_GLOW`, `BRAKE_GLOW` | 1.8, 3.5 (was 4.5) | tail 1.3 ... brake | lamp emission (bloom threshold 1.3) | × the sliders | constant | `verify/car_lights.gd` section 3 |
 | Red road light | `REAR_COLOR`, `REAR_TAIL`, `REAR_BRAKE`, `REAR_RANGE`, `REAR_ANGLE`, `REAR_PITCH_DEG` | (1, 0.06, 0.03), 0.5, 2.5, 7 m, 65°, 30° | - | red light on the road behind the car | no shadow | constant | `verify/car_lights.gd` section 3 |
 | Fade | `FADE_TIME` | 0.12 s | > 0 | on / off and brake fades | - | constant | `verify/car_lights.gd` section 3 |
 | Third brake lights | `data/lights/cars.json` `"brake_only"` (per car: texture, texel rect) | DVIPER, ANSX, MRX7, TSUPRA | - | 254 components inside a rect glow only when braking (1.8) | `car_mesh.gd` `brake_mask`, `LAMP_GLSL` tail_only | edit the file by hand (`--write` keeps it) | `verify/car_lights.gd` section 3b |
 | Lamp positions | `data/lights/cars.json` | measured (1.8) | - | where beams, lens glow and the rear light sit | overrides with a note per car | `verify/car_lights.gd -- --write` | `verify/car_lights.gd` section 1 |
+| Traffic: lights on the road | `TrafficLights.BEAM_CARS`, `REAR_CARS` | 16, 20 cars | 0 = none; `BEAM_CARS` at most 16 (atlas) | how many of the nearest traffic cars get headlight beams, the red rear light | cost: 2 spots with a shadow map each per beam car; a beam without an atlas cell loses its pattern: budget 1.8 | constant | `--fxbench`, F3 text |
+| Traffic: choice and fade | `BEAM_REACH`, `BEHIND_K`, `KEEP_K`, `SLOT_FADE` | 20 m, 2, 0.8, 0.4 s | - | the place that counts for "nearest", cars behind the camera, hysteresis, fade on a change of car | too short a `SLOT_FADE`: lights pop on passing cars | constant | drive, T variant |
+| Traffic: beam patterns | `PROFILE_STEP` | 0.1 m | - | lamp heights share a pattern in these steps | built at a model's first car | constant | - |
+| Traffic: blink | `BLINK_HZ`, `BLINK_SPREAD`, `BLINK_DUTY`, `BLINK_FADE` | 1.5 Hz, ± 8 %, 0.5, 0.07 s | 1 ... 2 Hz (law) | indicators and hazard lights | - | constant | `verify/traffic.gd` 6c |
+| Traffic: brake hold | `BRAKE_HOLD` | 0.25 s | ≥ 0 | brake lamps stay on after the brake (no flicker) | - | constant | `verify/traffic.gd` 6c |
+| Traffic: indicators | `IND_COLOR`, `IND_GLOW`, `IND_GLARE`, `IND_HALO`, `IND_CORE_R`, `IND_HALO_R`, `IND_PX`, `IND_DEG` | (1, 0.55, 0), 5, 1.5, 0.15, 0.06 m, 0.16 m, (1.2, 3.5) px, 50° | glow ≥ 1.3 blooms | the lit lens and its glare quad (core, halo, radii, smallest sizes, lobe) | day and night the same, no slider | constant | screenshot `--trafficscene=lane --shotwhen=signal` |
+| Traffic: headlight flash | `FLASH_GLARE`, `FLASH_BEAM` | 2.5, 2.5 | ≥ 1 | × lens and glare / × the beams while a car flashes | × "Headlight glare" | constant | drive at oncoming traffic |
+| Traffic: lamp places | `data/lights/cars.json` `"traffic"` | 12 models | texel rects | which texels glow, where glare and beams sit | `l` / `r` are measured from the rects | edit the rects, then `verify/car_lights.gd -- --write` | `verify/car_lights.gd` 1b |
+| Traffic: own models' lamps | `TrafficGlb.LAMP_PX`, `LAMP_END` | 1.2 px, 0.6 m | ≥ 1; > 0 | the smallest size a lit lens is drawn at; how far from the car's ends an amber lens still counts as an indicator | 0.6 m keeps mirror and fender lamps dark | constant | `verify/traffic.gd` 6d, screenshot |
+| Traffic lights off | `--notrafficlights` | - | - | no traffic lamps at all (comparisons) | - | command line | - |
 
 ### 2.7 Cockpit light (cockpit.gd, scene_light.gd)
 
@@ -2132,9 +2228,9 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (Graphics → "Quality & performance"), `--ssao=<k>`, `--nossao` | label |
 | "SDFGI" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | on; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes; the constants need a restart | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`, `--nosdfgi`; constants | screenshot pair, `--perf=sdfgi` |
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
-| "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
+| "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and RemasteredMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
 | "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |
-| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`; `gi_rest` in TRACK_SHADER and ReimaginedMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL3 T 584, AL2 1600; hardly any change: AL1 200, AL3 1335, CL3 T 143, TR1 T 79 |
+| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`; `gi_rest` in TRACK_SHADER and RemasteredMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL3 T 584, AL2 1600; hardly any change: AL1 200, AL3 1335, CL3 T 143, TR1 T 79 |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
 | Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
 | Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
@@ -2628,7 +2724,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 | TR4 | 0 | 0.1875 | 0.0625 |
 
 ## 4. Known limits and open points
-- **Road surface (2026-12-27, 1.11.8):** the rough version is judged on CL3 T, CY1, TR3 and TR4 (CL1 Reimagined: one look) only; the other tracks
+- **Road surface (2026-12-27, 1.11.8):** the rough version is judged on CL3 T, CY1, TR3 and TR4 (CL1 Remastered: one look) only; the other tracks
   take the defaults unseen. Limits of the reflections: 1.11.8.
 - **Day light (2026-12-27, 1.1.3):** tuned on one or two spots per track. Long stretches in the
   shade (AL2's rock cuttings, CY2's walls) are much darker than before.
@@ -2698,6 +2794,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   `data/lights/` are the standard textures' (the T textures hardly change the other lamps).
 - **Night mode:** none. TR4 is a night track but the sun still casts clear shadows. Workaround today: Shadow contrast
   -1 (TODO.md "Night mode per track").
+- **Traffic lights** (1.8 "Traffic", 2026-12-14, to be checked in the game): only the nearest cars light the road, their
+  beams light no cars (the player's car gets no light from traffic behind it); indicators light nothing.
 - **Car lights** (1.8, 2026-12-06, to be checked in the game): every opponent has its own spots, beam shadows only
   near the camera. Glare and fog cones (2026-12-13, to be checked in the game, in motion): the glare's smallest size
   is in pixels, so a far car's point looks the same at any resolution step and grows relative to the car as it

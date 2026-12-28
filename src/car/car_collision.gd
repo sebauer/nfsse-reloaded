@@ -328,12 +328,19 @@ func _pair(a: CarModel, b: CarModel) -> void:
 	var ga := 1.0 if a.crashed else yaw_gain(a, n, ra, -vn, pay_a)
 	var gb := 1.0 if b.crashed else yaw_gain(b, n, rb, -vn, pay_b)
 	var iia := a.crash.inv_i * ga; var iib := b.crash.inv_i * gb
-	var j := 0.0; var jt := 0.0; var loss_a := 0.0; var loss_b := 0.0
+	var j := 0.0; var jt := 0.0; var loss_a := 0.0; var loss_b := 0.0; var j_ai := 0.0
 	var ya0 := a.yaw; var yb0 := b.yaw
 	if vn < 0.0:
 		var e := RESTITUTION if -vn > BOUNCE_MIN_V else 0.0
 		var k := ima + imb + pow(_perp(ra).dot(n), 2) * iia + pow(_perp(rb).dot(n), 2) * iib
 		j = -(1.0 + e) * vn / k
+		# the impulse the racers' AI judges the contact by (AiDriver.contact): with the masses it assumes (a traffic
+		# car's box estimate, not its PDN values: the AI does not tell obstacles by mass); for racers the same j
+		j_ai = j
+		if a.crash.ai_inv_m != ima or b.crash.ai_inv_m != imb or a.crash.ai_inv_i != a.crash.inv_i or b.crash.ai_inv_i != b.crash.inv_i:
+			var k_ai := a.crash.ai_inv_m + b.crash.ai_inv_m + pow(_perp(ra).dot(n), 2) * a.crash.ai_inv_i * ga \
+				+ pow(_perp(rb).dot(n), 2) * b.crash.ai_inv_i * gb
+			j_ai = -(1.0 + e) * vn / k_ai
 		# friction against the sliding of the contact points before the hit (as the crash body's impulse
 		# 0x2a918 takes it), at most FRICTION x j and never more than stops that sliding
 		var vt := vrel - n * vn
@@ -358,7 +365,7 @@ func _pair(a: CarModel, b: CarModel) -> void:
 		_move(b, n * corr * imb / (ima + imb))
 	if j <= 0.0: return
 	hits += 1; max_impulse = maxf(max_impulse, j)
-	var ev := {pos = Vector3(pt.x, (_bottom(a) + _bottom(b)) * 0.5 + 0.5, pt.y), j = j, a = a, b = b,
+	var ev := {pos = Vector3(pt.x, (_bottom(a) + _bottom(b)) * 0.5 + 0.5, pt.y), j = j, j_ai = j_ai, a = a, b = b,
 		sound = false, crash = false, jt = jt, n = n, pen = float(c.pen), corr = corr, vn = vn,
 		dyaw_a = a.yaw - ya0, dyaw_b = b.yaw - yb0, loss_a = loss_a, loss_b = loss_b}
 	# sound and body shake (0x1c6a4): only above the gate, shared by all pairs

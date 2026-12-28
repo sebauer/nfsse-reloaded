@@ -11,8 +11,10 @@ const ANALYSIS := "res://gamedata/analysis"           # output of the analysis t
 const LIGHTS := "res://data/lights"
 const PROP_SHADOWS := LIGHTS + "/prop_shadows.json"    # which roadside bitmaps cast their sun shadow turned to the sun
 const MATERIALS := "res://data/materials"
+const REMASTERED := "res://data/remastered"
 const REIMAGINED := "res://data/reimagined"
 # models, textures, fonts and shaders
+const REMASTERED_ASSETS := "res://assets/remastered"
 const REIMAGINED_ASSETS := "res://assets/reimagined"
 const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
@@ -36,6 +38,13 @@ static func road_json(track: String) -> String:
 
 static func track_glb(track: String) -> String:
 	return track_file(track, ".glb")
+
+## The design table of a track's Reimagined world, and the folder with the world built from it (tools/reimagined).
+static func reimagined_json(track: String) -> String:
+	return "%s/%s.json" % [REIMAGINED, track]
+
+static func reimagined_dir(track: String) -> String:
+	return "%s/%s/reimagined" % [TRACKS, track]
 
 ## The folder of a track's texture variant (T, R).
 static func variant_dir(track: String, variant: String) -> String:

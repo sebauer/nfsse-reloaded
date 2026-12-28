@@ -1,6 +1,6 @@
 extends SceneTree
 ## The day light (scene_light.gd DAY_SCENE, docs/LIGHTING.md 1.1.3):
-##   1. it reaches no T variant, TR3, TR7, the test ground nor CL1 with a Reimagined look variant ("current" included):
+##   1. it reaches no T variant, TR3, TR7, the test ground nor CL1 with a Remastered look variant ("current" included):
 ##      their scene is LIGHT_SCENE, the look and the variant's preset and entry alone, TrackLights' scene gain 1;
 ##   2. every other standard scene is LIGHT_SCENE with day_fields over it, R the same;
 ##   3. there a level sunlit surface has the luminance "lit", the ambient's stays above 0.15, the sun glare is 0 but on
@@ -13,13 +13,13 @@ var failed := 0
 var sl: SceneLight
 var env: Environment
 var post: PostFx
-var re: ReimaginedMaterial
+var re: RemasteredMaterial
 
 func _expect(ok: bool, msg: String) -> void:
 	checks += 1
 	if not ok: failed += 1; print("FAIL ", msg)
 
-## The scene without DAY_SCENE, put together here from the tables (look_scene: Reimagined's look, standard textures only).
+## The scene without DAY_SCENE, put together here from the tables (look_scene: Remastered's look, standard textures only).
 func _plain(t: String, v: String) -> Dictionary:
 	var out: Dictionary = (SceneLight.LIGHT_SCENE.get(t, {}) as Dictionary).duplicate()
 	if v == "": out.merge(SceneLight.look_scene.get(t, {}), true)
@@ -35,8 +35,8 @@ func _process(_dt: float) -> bool:             # not _initialize: the sun's glob
 func _run() -> void:
 	sl = SceneLight.new(); root.add_child(sl); env = Environment.new(); sl.build(env)
 	post = PostFx.new(); root.add_child(post); post.scene_light = sl; post.build(env)
-	re = ReimaginedMaterial.new(); sl.haze_auto_color = Color(0.5, 0.4, 0.3)
-	var looks: Dictionary = (ReimaginedMaterial.load_table("CL1").get("look", {}) as Dictionary).get("variants", {})
+	re = RemasteredMaterial.new(); sl.haze_auto_color = Color(0.5, 0.4, 0.3)
+	var looks: Dictionary = (RemasteredMaterial.load_table("CL1").get("look", {}) as Dictionary).get("variants", {})
 	_expect(looks.has("current"), "CL1 has no look variant 'current'")
 	for t: String in TRACKS:
 		for v: String in ["", "T", "R"]:

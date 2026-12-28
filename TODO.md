@@ -6,8 +6,8 @@ addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick o
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
 static reading, not checked by emulation or in the game.
 
-The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have their own list,
-[REIMAGINED_TODO.md](REIMAGINED_TODO.md), and their playbook, [docs/REIMAGINED.md](docs/REIMAGINED.md).
+The Remastered tracks (the optional track world that follows the original, `--remastered`) have their own list,
+[REMASTERED_TODO.md](REMASTERED_TODO.md), and their playbook, [docs/REMASTERED.md](docs/REMASTERED.md).
 
 ## Physics
 
@@ -24,9 +24,11 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   tunnel ceiling (`0x1d14f`, road frame `0x7dbd8` in fixed point), countdown and ends (drive on `0x1ceb4`, reset
   `0x1d8a8` with the lane table `0x7d15c`). Emulated: `verify/emu/crash.py` (trigger and kick exact, body within
   mm for ~10 ticks, 25 of 28 runs end alike). Left:
-  - **missing** PDN export: body half extents, mass, inertia (SIMDATA/CARFAMS/<car>.PDN, Huffman, read by
-    `0x1e9cc`) need a toolkit exporter writing `"crash"` into gamedata/cars/*.json; without it the model box, mass 1,
-    inertia 2 stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03).
+  - **missing** the racers' PDN values: body half extents, mass, inertia (SIMDATA/CARFAMS/<car>.PDN, Huffman, read
+    by `0x1e9cc`) are not used: they could be hardcoded like the traffic models' (`traffic.gd` `PDN_BODY`);
+    `car_model.gd` `_crash_setup` reads only a `"crash"` entry of gamedata/cars/<CAR>.json (nothing writes it): the model
+    box, mass 1, inertia 2 stand in (Viper: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). Wiring them changes
+    the racers' collisions and crashes (run_all, full_field).
   - **approx** integrate `0x2c9c0` / rotation `0x2c894` in float (the game: sine table, atan2 `0x927b0`, 16.16);
     ~1e-4 per tick, enough to part the chaotic runs after ~10-15 ticks. An exact port is possible but costly.
   - **missing** the traffic check `0x1d7fd` (timer = 1 when a car approaches), the rpm to 1500 for car 1
@@ -97,7 +99,8 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   debug call `0x78c30` (only active with `[0x174f8]` = 4, never written) are not ported.
 - [x] Car-to-car collisions (2026-12-07, `car_collision.gd`, docs/PORT_STATUS.md "Car-to-car collisions"): Reloaded's
   own (not the game's `0x1c878` / `0x2afb8`, see toolkit docs/EXE.md "Car-to-car collisions"), player and opponent
-  alike; check `verify/car_collision.gd`. Open points under "AI opponents" below. Traffic, police: **missing**.
+  alike; check `verify/car_collision.gd`. Open points under "AI opponents" below. Traffic: Reloaded's own (below,
+  docs/TRAFFIC.md); police: **missing**.
 - [x] FIXED 2026-12-03 (`_roll_pull` now wraps the node heading step; verify/phantom_drive.gd shows 0 roll-pull ticks, laps faster; to be confirmed by the author in the game; the cause text below is kept for the record). Phantom collision on Rusty Springs (TR1) and TR2-TR4 (the author, 2026-12-03): shortly before the first arch ahead of the
   last right-hand bend, on the inside of the bend, something rams the car. It is not the track walls (barrier
   distance). Suspects: a prop/sign hit box (`prop_hit.gd`, props hit 3 on the AL1 drive; check TR1 separately) or a roadside object
@@ -149,7 +152,70 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   From the sound port (2026-12-03): a prop/sign hit plays slot 33 and does not move the car, the crash mode plays
   its impact sound, a type-0 wall above 6 m/s across plays slot 35. A silent sideways push is therefore the wall
   branch `0x40461` at a wall with fence type ≠ 0 (or below 6 m/s across), which is silent in the game too.
-- [ ] Own traffic AI (the author, 2026-12-03): road traffic gets its own AI instead of a port of the game's. The
+- [ ] Own traffic AI (the author, 2026-12-03). Stages 1 + 2 DONE 2026-12-13 on branch `traffic` (`traffic.gd`,
+  `traffic_car.gd`, docs/TRAFFIC.md, check `verify/traffic.gd`): window around the player, exponential gaps, both
+  directions, all lanes incl. splits / merges, speed limit array (curvature + the track's posted limit), IDM following,
+  MOBIL lane changes, passes on the oncoming lane (sight, oncoming gap, abort), going round wrecks and standing cars,
+  horn, reactions to the player's horn and the new flash key (L / LB), wrecks via the crash body, hard cars in the
+  racecraft, drawn with the 12 traffic models. To be checked in the game by the owner. Owner's first findings fixed
+  2026-12-13: a car popping up ahead right after the start (a spawn from the road's start end slid 200 m inwards, into
+  the dip after AL1's grid that the chase / start cameras see: in view is now tested from those cameras too), the start
+  area pre-filled (not the grid, not the oncoming road the grid needs), separate densities for the player's direction
+  and oncoming (default 6 + 3 per km), traffic driving into the stopped player (the race start's second fill lost the
+  racers' proxies). Second round (2026-12-13): defaults halved to 3 + 1.5 per km; mixed headways
+  (bunched traffic; replaced 2026-12-15: one uniform random gap per direction, docs/TRAFFIC.md "Distribution"); a settled wreck reports exactly
+  zero velocity (its jitter flipped the racers' AI between oncoming and same direction); two cars no longer start to
+  pass the same queue at once; `verify/traffic.gd` checks overtakes in a scripted scene instead of the random flow.
+  Third round (2026-12-13, branch `traffic-ai`): a lane change sweeps the whole band between the lanes (a car changed
+  lanes through a wreck standing on the lane line: overlapping traffic cars; new check scene); traffic for every racer
+  (each racer its own window, overlapping windows merged, a racer that joins or is put back elsewhere gets its window
+  filled out of the player's view and clear of every racer's nose; only the player's window is drawn; new check scene
+  with eight racers spread over AL1).
+  Open:
+  - the road's ends: a car leaves there even in view (rare; docs/TRAFFIC.md "Open");
+  - stage 3: lights DONE 2026-12-14 (`traffic_lights.gd`: head / tail / brake lights, indicators, hazard lights, headlight
+    flash; docs/TRAFFIC.md "Lights", docs/LIGHTING.md 1.8 "Traffic"; to be checked by the owner in the game);
+    rolling 3D wheels DONE 2026-12-14 (`traffic_wheels.gd`, all 12 models; docs/TRAFFIC.md "Wheels"; to be checked by the
+    owner in the game). Open: material maps for the traffic models; engine
+    sound DONE 2026-12-14 (Corvette bank OZR1MB, the Viper's OVIPMB lower for the pickup and the green camper van, a
+    virtual gearbox, the 4 nearest cars within 60 m; docs/TRAFFIC.md "Engine sound"), to be tuned by ear;
+  - stage 4: the posted speed limits DONE 2026-12-14: 50 mph on AL / CL, 65 mph on CY (`Traffic.CRUISE_MPH`), spread 15 %.
+    The limit-sign sprite (FAM part 1 slot 2, AL3: slot 3) carries one value per track, nothing per section;
+  - option (owner 2026-12-14: not now, the curve speed is enough): lower the traffic's speed also before narrow
+    sections and where the sight is short (crests, blind bends), our own design; the TRI records' byte 2 (the original's
+    per-chunk traffic cruise speed, toolkit docs/FORMATS.md) as a comparison, not as the target; the
+    posted limit stays the base;
+  - light cones, fine tuning of their range of sight (owner 2026-12-15), traffic and opponents together: from how far
+    the beams on the road, the fog cones, the beam shadows and the red rear light show and how they fade in. Today:
+    traffic the 16 nearest cars (`TrafficLights.BEAM_CARS`, 6 before: the owner saw beams pop up right in front of
+    him; more do not fit the shadow atlas); beams, fog cones and rear light (20 cars, 8 before) out together by
+    200 ... 300 m (`CarLights.LIGHT_DIST`, 2026-12-15; before 130 ... 160, 60 ... 90 and 60 ... 80 m), the opponents' beams
+    too (no limit before), their fog cones 60 ... 90 m (`CarLights.BEAM_LOD`); shadows of both up to 120 m
+    (`OTHER_SHADOW_DIST`, 60 before). Fixed 2026-12-15: the beams of other cars appeared in one frame at 60 m (the
+    pattern needs a shadow map, docs/LIGHTING.md 1.8), so farther beams are seen for the first time: to be checked by the
+    owner in the game. Option: the glare's halo starts to grow abruptly at about 85 m (1440 px height, clear air; in
+    haze farther), where its smallest size in pixels stops holding (`GLARE_HALO_PX`); a smooth law without a kink:
+    drawn radius = sqrt(true² + smallest²) for core and halo, the energy from it as now (tried: lamp light + 6 % at 206 m,
+    + 27 % at 86 m, + 6 % at 38 m);
+  - police (own design);
+  - racers in traffic: measured and reworked 2026-12-13 (docs/AI_RACECRAFT_DESIGN.md 14, stage B2a built: no braking
+    for traffic, gaps taken flat out, parked racers off the tarmac; `verify/ai_traffic.gd`). Open: stage B2b (the
+    oncoming half as a gap: head-on crashes in blind bends remain, the race with 4 / km still takes the AIs
+    20 % / 15 % longer on AL1 / CL1 with traffic around every racer (around the player only: 20 ... 23 % / 9 %, after the
+    one-sided bend budget 14.12), target +10 %), to be decided after the owner's drive; `verify/ai_traffic.gd`'s
+    scene `turn-in 1180` (light touches of a wreck at a turn-in, 2 of 5 starts: owner's decision open, 14.12); light
+    contacts in the parking row;
+  - racers in traffic, full field: usable as of 2026-12-14 (owner: duels drive well, full races "for now"), but needs
+    fine tuning: about 3 hard contacts with traffic cars per race in the 78-race matrix (docs/AI_RACECRAFT_DESIGN.md
+    14.15 ... 14.18; 5 before 14.18). Most are lines lost in the last half second, no longer the car leaving a clean
+    plan. Levers in order: a path start that fits the car (option 1 of 14.16), sight at crests and blind bends (R8),
+    the two-view test of 14.17 against racers too (costs longer passes among racers). DONE 2026-12-14: a larger side
+    gap to traffic cars where there is room (`CLEAR_TRAFFIC` 1.2 m, 14.18: hard 388 -> 226, crash level 94 -> 66);
+  - passes on 1 + 1 roads are rare with dense oncoming traffic (500 ... 900 m of clear road needed), by design;
+  - the TRI byte 1 is not the posted limit but about 10 mph above it (27 against 22.35 m/s on AL / CL, 33 against 29.06
+    on CY); read only by the police, who compare the player with it (EXE, 2026-12-14; likely their tolerance, inferred).
+    The traffic no longer uses it.
+  Original note: road traffic gets its own AI instead of a port of the game's. The
   original behaves very oddly, but one trait is wanted and must stay: traffic cars overtake each other now and
   then, even on roads with only one lane per direction (including using the oncoming lane when it is free).
   Wanted: cleaner driving (stay in lane, smooth speed and steering, brake for the car ahead, no jerks or
@@ -348,7 +414,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   rubber band", "Driving & input", "Camera & views", "Sound", "HUD & debug", "Sun, shadows & exposure", "Lights, glow &
   post", "Scenery & rendering", "Car look" (docs/SETUP.md). No control removed, command line options unchanged.
 - [x] Game panel in tabs (owner, 2026-12-18: "too much and too unsorted"): nine tabs (Driving, Camera, Sound, HUD &
-  Debug, Graphics, Lighting, Post FX, Car, Reimagined), each with named groups, the developer / tuning rows in folded
+  Debug, Graphics, Lighting, Post FX, Car, Track look), each with named groups, the developer / tuning rows in folded
   "Advanced: ..." groups; labels without inline explanations (tooltips instead). Every row kept with its default
   (`verify/panel_rows.gd`, 142 rows before and after); docs/SETUP.md "Game panel".
 - [ ] Rubber band: tune the knobs by driving (owner; live in the panel, Driving → "Advanced: rubber band", then bake
@@ -545,7 +611,8 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   crash-mode impacts from its own tick flags, the player's slots; a one-shot pool); every opponent of the full field
   has its own set (2026-12-11); main's 5e7c3de distance tuning ("carry further with distance", made for the old
   `opponent_sound.gd`) carried over to the opponents' voices (2026-12-11, docs/SOUND.md "Opponents' distance law").
-  Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic.
+  Open: tune by ear in the game (docs/SOUND.md section 6, the Opponent sliders); traffic: its horns play since
+  2026-12-13 (since 2026-12-14 the game's: collision bank slot 63, pitch by model, docs/TRAFFIC.md), its engines since 2026-12-14 (stage 3: the Corvette's / Viper's O<car>MB loop, docs/TRAFFIC.md "Engine sound"; tune by ear).
 - [ ] Sound of the bonus car TRAFC is rendered very oddly (the author, 2026-12-04; the bonus car, NOT the traffic vehicles): check how its engine sound is played (BNK/bank, pitch, volume, rpm mapping, slots/voices) against the EXE and the other cars, and fix.
 - [x] AL3: the sound for driving through the snow at the roadside is missing (the author, 2026-12-07). Cause: the AL3
   branch of `0x3f364` never writes the traction flag of surface entry 2 (all snow nodes use it); the table is BSS, so
@@ -982,7 +1049,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   birch / aspen / white-trunk props), check that real reflectors and lit signs keep their look, and note it in
   docs/LIGHTING.md.
 - [x] Headlight glare and beams in fog (the owner, 2026-12-13; DONE 2026-12-13, to be checked by the owner in the game, in motion; docs/LIGHTING.md 1.8 "Glare" / "Beam in fog", 2.6, docs/GRAPHICS.md "Car lights", `verify/car_lights.gd` section 3c): a glare quad per head lamp (hot core + soft halo, smallest size in pixels for far cars, full looking into the beam, nothing from behind, hidden by the depth at the lens, per view so the mirror gets its own) and an additive fog cone per lamp scaled by the haze density (none without haze, faint from behind); every car. Lens glow decoupled from "Headlight strength" (now × "Headlight glare", at about the bloom threshold). Panel "Headlight glare" / "Beam in fog" (`--headlightglare=<k>`, `--beamfog=<k>`). To judge in motion: an opponent behind in the mirror (cockpit view), far cars on TR4 at night, the cones in TR3's valley and CL3's forest from the look-back and the cockpit view, the defaults of both sliders.
-- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); open for traffic: a budget there (`setup(mesh, false)`: glow and rear light only); (2) coronas (billboard halos) for far headlights: DONE 2026-12-13 (glare quads, to be checked by the owner in the game, see the item below); tail lights still open, bloom alone gives a few pixels at 200 m; (3) traffic / cop models need lamp positions in `data/lights/cars.json` (no material maps: overrides by UV or position); (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
+- [ ] Car lights follow-ups: (1) DONE 2026-12-11 for the full field (owner: no budget): every opponent has real headlight spots (`Opponent.lights`, beam shadows within `OTHER_SHADOW_DIST` of the camera; atlas quadrant 3 back to 64 cells, docs/LIGHTING.md 1.5); traffic: DONE 2026-12-14 with a budget (`traffic_lights.gd`: beams for the 16 nearest cars; glow and glare for all); (2) coronas (billboard halos) for far headlights: DONE 2026-12-13 (glare quads, to be checked by the owner in the game, see the item below); tail lights still open, bloom alone gives a few pixels at 200 m; (3) traffic models: DONE 2026-12-14 (`data/lights/cars.json` `"traffic"`, texel rects); cop models open (with the police); (5) headlights blowing out bright car paint a few metres ahead: DONE 2026-12-17 ("Headlights on cars", docs/LIGHTING.md 1.8); open: the traffic's own beams light no cars (`traffic_lights.gd` `_new_beam`), left out because of that; with the cap they could; (4) tune in the game: `HEAD_ROAD` (short tunnels: Auto by time since 2026-12-07); the segment steps over crests, glaring banks / barriers and the hot spot on white lines are fixed 2026-12-06 (track shader `light()` for the headlights: incidence floor `HEAD_K`, cap `HEAD_CAP`, knee `HEAD_WHITE`, docs/LIGHTING.md 1.8): to be checked in the game.
 - [x] Headlights Auto like a real car, CY2 big tunnel darker with brighter lamps (the author, 2026-12-07; DONE 2026-12-07, to be checked by the author in the game; docs/LIGHTING.md 1.1.1, 1.8, 2.6, 3.3): Auto switches on after `HEAD_AUTO_ON_S` 0.5 s on tunnel nodes (any length), off after `HEAD_AUTO_OFF_S` 0.5 s in the open (both 1 s / 2 s at first, shortened by the author the same day), fade `HEAD_AUTO_FADE_S` 0.2 s, by the car's segment and game time, a start in a tunnel on at once (`verify/head_auto.gd`); CY2 `LIGHT_SCENE` `"tunnel_ambient"` 0.5 (new per-track field) and the wall lamps of the 1058 m tunnel class `tunnel_wall` with file gain 2.5 (`data/lights/tunnels_CY2.json`): first guesses, tune in the game (drive CY2 330-380, the underpasses 1244 / 1340, the big tunnel 592-767; at seg 717 the change is modest); `verify/track_lights.gd` expects car shadows only where a light reaches the threshold. Both delays are live panel sliders since 2026-12-08: "Headlights on delay" / "Headlights off delay" (`CarLights.head_on_delay` / `head_off_delay`, 0 ... 3 s, `--headlightondelay=<s>` / `--headlightoffdelay=<s>`).
 - [x] Headlights Auto also in CL3's forest (DONE 2026-12-07, to be checked by the author in the game: drive CL3 428-635): `CarLights.car_in_tunnel` also counts node mode 8 (forest roof, `TrackModes.COVERED_EXTRA`; only CL3 has it, nodes 428-635, 1241 m), same delays; only Auto's switch, the car's tunnel look, tunnel amount / weights / depths, pool lights and mirror stay on the tunnel modes (docs/LIGHTING.md 1.8; `verify/head_auto.gd` section 3).
 - [ ] Forest ambient sounds (the author, 2026-12-04): when driving through forests, fade in fitting ambient sounds (birds, wind in the trees, rustling). Reloaded-only extension (the game has none), switchable and part of the sound optimisation below. Trigger: node mode 8 (forest roof, the redwoods of CL3, see `track_modes.gd`) and, where the glb/props show dense trees, maybe other stretches; fade in/out like the tunnel sounds (`smooth_tunnel` logic in `sound_logic.gd`; a voice on the Ambient bus, docs/SOUND.md). Needs own sound material (no EA files in the repo, so own or freely licensed samples under the project licence); maybe different beds per track (redwoods vs. palms).
@@ -1123,7 +1190,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   load it in the background), whether opponents/traffic drive through.
 
 - [x] DONE 2026-12-16 (track_water.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
-  horizon on CL1 and CL3 (taken over from Reimagined, branch `modern-assets`, on its own here): the painted sea
+  horizon on CL1 and CL3 (taken over from Remastered, branch `modern-assets`, on its own here): the painted sea
   strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
   horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
@@ -1222,8 +1289,9 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] AI speed records (2026-12-06): `tri.py` exports the 600 3-byte records behind the TRI node table raw as
   `ai_speed_0` / `_1` / `_2` per chunk (road JSON). Order, meaning and units are not checked (FORMATS.md "AI speed
   records ?"; the per-chunk indexing is inferred from the data): read them in the EXE before using them.
-- [ ] PDN exporter for the crash body (see Physics, crash mode): `build_assets.py` reports the `crash` step as GAP
-  until it exists; then add it as a step that writes the `"crash"` entry into gamedata/cars/<CAR>.json.
+- [ ] The racers' crash body from their PDN (see Physics, crash mode): no export; the values could be hardcoded like
+  the traffic models' (`traffic.gd` `PDN_BODY`, 2026-12-14); `car_model.gd` `_crash_setup` still reads only a
+  `"crash"` entry of gamedata/cars/<CAR>.json, which nothing writes.
 - [x] Car material maps in a higher resolution (the owner, 2026-12-18): `data/materials/<CAR>.json` holds one class per
   game texel (e.g. 81 x 36 for DVIPER `bott`), so paint / trim / glass / chrome borders are texel-sized steps and the
   paint looks blotchy under the modern light (sky reflections, sun highlight). Make the class maps finer than the
@@ -1236,7 +1304,13 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] New car models (docs/GRAPHICS.md "Own car models (GLB)"), once their repository (nfsse-reloaded-cars) is published:
   add them to the README ("Improvements over the original", "Current state"; take "Improved / upscaled car models" out of
   "Further goals" as far as it is done) and let the build scripts download them into `gamedata/cars/reloaded/`.
-- [ ] Later: levels of detail for the new car models on weaker machines, and a blurred picture for the rims of fast wheels
+  The traffic's (docs/TRAFFIC.md "Own models"): built and approved (2026-12-28); add them to the README's "Road traffic"
+  with the others. Open: models for AXXESS BMW JEEP RODEO; roof lights of COPMUST with the police.
+- [ ] Other cars mirrored in the paint (the author, 2026-12-28; after the rim blur, same code): the player's reflection probe leaves
+  out every car (`CarMesh.CAR_LAYER`), so paint and glass show only the scenery. Wanted: the opponents in it, the own car still
+  left out. To solve: opponents near the player use the same probe and must not mirror themselves; the probe is taken from the
+  car's centre, so a car right beside it appears shifted. Check with clips (overtaking, starting grid) and measure the full field.
+- [ ] Later: levels of detail for the new race car models on weaker machines, and a blurred picture for the rims of fast wheels
   (spokes can seem to turn backwards). Cost of the full field (8 cars, 5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS
   with the original models, 188 with the new ones.
 

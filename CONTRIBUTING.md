@@ -26,9 +26,9 @@ Rules:
 
 | folder | contents |
 |---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
-| `data/` | our own tables: `lights/`, `materials/`, `reimagined/` |
-| `assets/` | fonts, effect shaders and textures, the cockpit side art (`cockpit_sides/`, own drawings: never add game pixels), the models and textures of Reimagined |
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `traffic/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `reimagined/` |
+| `assets/` | fonts, effect shaders and textures, the cockpit side art (`cockpit_sides/`, own drawings: never add game pixels), the models and textures of Remastered and Reimagined |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
 | `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
 | `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
@@ -45,3 +45,23 @@ for f in $(grep -l generator_parameters gamedata/tracks/*/*.png.import); do rm "
 rm -r .godot
 godot --headless --path . --import
 ```
+
+A clone from before 2026-12-28, when the looks were renamed (Reimagined -> Remastered, then Rebuilt -> Reimagined): pull, then
+
+```
+mv gamedata/tracks/CL1/rebuilt gamedata/tracks/CL1/reimagined      # only if you have built that world
+godot --headless --path . --import
+```
+
+**A branch from before that day** merges the two renames one after the other, never both at once: `data/reimagined/CL1.json` and `docs/REIMAGINED.md` exist
+before and after with different content, and a single merge puts the branch's changes for one look into the other's file.
+
+```
+git merge 62bde10        # Reimagined -> Remastered; Git reports the branch's new files that belong into remastered/
+git merge main           # Rebuilt -> Reimagined, and the rest
+```
+
+Then look for names the branch has added itself (`git grep -i reimagined`), and do the two steps above.
+
+Assets keep their `.import` files: one that you move by hand needs its new path in `source_file`, `path` and `dest_files` (the number in the name is the
+md5 of the `res://` path) and keeps its `uid` and `[params]`. The folder `reimagined_cache` in Godot's user data is no longer used and can be deleted.
