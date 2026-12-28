@@ -1,6 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "F512TR",
+ "paint": "solid",
  "source": "heuristic (car_materials.py suggest) + hand corrections (regions) + editor",
  "paint_hue_deg": 355.0,
  "textures": {
