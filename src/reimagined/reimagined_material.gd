@@ -852,7 +852,7 @@ func apply_sky(env: Environment, sl: SceneLight, track: String) -> bool:
 	update_sun()
 	return true
 
-## The HDRI sky's zenith blue as its shader shows it (sRGB; the car coat's sky level, CarMesh.sky_top): of the
+## The HDRI sky's zenith blue as its shader shows it (sRGB; the sky overhead for the car's paint, CarMesh.sky_top): of the
 ## samples ZENITH_SAMPLES (elevations, azimuth steps) away from the HDRI's sun the one of median luminance, so the blue
 ## and not a cloud; through the sky shader's grade, exposure, contrast, zenith blue and roll-off. Black without a sky.
 const ZENITH_SAMPLES := [[50.0, 60.0, 70.0, 80.0], 24]

@@ -5,6 +5,7 @@
 #   (race simulation on: countdown, shift keys ignored until the green light, lights; off: drives at once),
 #   horizon (every track with a horizon picture sets the sky, picture placed across the horizon line),
 #   car material maps (data/materials/<CAR>.json valid and complete for every exported car, "Car materials" switch),
+#   light in the shade (car_shade.gd: the factor on the car's fill light, its ends, tunnels; the measured table needs a renderer),
 #   chase camera between ticks (no 30 Hz jitter, look back rigid in the car frame),
 #   crash camera (crash: mode 13 and back through 10, view key refused meanwhile; a clean AL1 drive never switches),
 #   tunnel sound fade (Reloaded only, needs tracks AL3 and TR6: off = the game's hard switch, on = ramps; the tunnel reverb's wet level),
@@ -70,6 +71,7 @@ run race_end.gd --check
 run race_start.gd --check
 run horizon.gd --check
 run car_materials.gd --check
+run car_shade.gd --track=AL1 --nopanel
 run material_editor.gd --check
 run camera_jitter.gd --check
 run crash_camera.gd --check
