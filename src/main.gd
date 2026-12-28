@@ -1050,6 +1050,7 @@ func _load_track(i: int) -> void:
 	if CarGlb.begin_load():     # "New car models" switched: every car built again
 		if car_mesh != null: _load_body(car.car_name)
 		for o: Opponent in opponents: o.load_body()
+		traffic.drop_models()
 	if track_root: track_root.queue_free(); track_root = null
 	track_overlaps.load_track(null, null, "")
 	road_lines = null

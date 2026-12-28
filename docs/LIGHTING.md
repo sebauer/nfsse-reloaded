@@ -1299,6 +1299,9 @@ cars" for the racers' beams on traffic cars.
   boot lid share the textures), inwards from the outermost lamps; where widened lamps overlap the brighter one per
   colour channel counts. Emission: lens `LENS_GLOW` ×
   "Headlight glare" × scene_head × level; tail / brake as the racers'; indicators `IND_COLOR` × `IND_GLOW`.
+- *Lamps of the own models* (`traffic_glb.gd`, 2026-12-28; docs/TRAFFIC.md "Own models"): the same levels and glow values on the models'
+  lenses instead of texel rects, the lamp kind per vertex, × the lens' own picture as on the race cars' models (`CarGlb.LAMP_FLOOR`, `LAMP_CONTRAST`).
+  Smaller than `LAMP_PX` pixels a lit lens is drawn larger, without its picture. Its places for glare and beams are measured from the lenses at load.
 - *Glare* (every drawn car): the headlights' `GLARE_SHADER` quads with one shared material, the level as its instance
   uniform `amp` (1 for the racers); a smaller amber quad per lit indicator lamp (`IND_GLARE` ...), front and rear.
 - *Light on the road* from two pools: `BEAM_CARS` (16, the shadow atlas' limit; 6 until 2026-12-15) pairs of the headlight spots (same pattern, range and strength; the
@@ -2181,6 +2184,7 @@ Values per track: section 3.3.
 | Traffic: indicators | `IND_COLOR`, `IND_GLOW`, `IND_GLARE`, `IND_HALO`, `IND_CORE_R`, `IND_HALO_R`, `IND_PX`, `IND_DEG` | (1, 0.55, 0), 5, 1.5, 0.15, 0.06 m, 0.16 m, (1.2, 3.5) px, 50° | glow ≥ 1.3 blooms | the lit lens and its glare quad (core, halo, radii, smallest sizes, lobe) | day and night the same, no slider | constant | screenshot `--trafficscene=lane --shotwhen=signal` |
 | Traffic: headlight flash | `FLASH_GLARE`, `FLASH_BEAM` | 2.5, 2.5 | ≥ 1 | × lens and glare / × the beams while a car flashes | × "Headlight glare" | constant | drive at oncoming traffic |
 | Traffic: lamp places | `data/lights/cars.json` `"traffic"` | 12 models | texel rects | which texels glow, where glare and beams sit | `l` / `r` are measured from the rects | edit the rects, then `verify/car_lights.gd -- --write` | `verify/car_lights.gd` 1b |
+| Traffic: own models' lamps | `TrafficGlb.LAMP_PX`, `LAMP_END` | 1.2 px, 0.6 m | ≥ 1; > 0 | the smallest size a lit lens is drawn at; how far from the car's ends an amber lens still counts as an indicator | 0.6 m keeps mirror and fender lamps dark | constant | `verify/traffic.gd` 6d, screenshot |
 | Traffic lights off | `--notrafficlights` | - | - | no traffic lamps at all (comparisons) | - | command line | - |
 
 ### 2.7 Cockpit light (cockpit.gd, scene_light.gd)

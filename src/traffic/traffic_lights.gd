@@ -7,7 +7,8 @@
 ## tunnel switch with the same delays), brake lamps by TrafficCar.brake, the indicators by `indicator` / `hazard` (hazard
 ## first), blinking from lit at the moment the signal starts, every car at its own rate, the flash by `flash`.
 ##
-## Drawn per car: the painted lamps glow (CarMesh.use_lamp_map: texel rects of data/lights/cars.json "traffic", the states as
+## Drawn per car: the painted lamps glow (CarMesh.use_lamp_map: texel rects of data/lights/cars.json "traffic"; an own model's
+## lenses: TrafficGlb; the states as
 ## instance uniforms, so the cars of a model keep sharing their materials), a glare quad per headlamp (CarLights'
 ## GLARE_SHADER, the racers' values) and a smaller amber one per lit indicator lamp. All cars, at any distance.
 ## Light on the road costs, so it comes from two pools: BEAM_CARS pairs of the racers' headlight beams (with their
@@ -119,7 +120,7 @@ static func head_target(c: TrafficCar, dt: float, road: TrackRoad, dark: bool) -
 
 ## The glare quads on model node `n` of `mdl` (template `t`), and its body for the lamp states (meta "rig").
 func make_rig(n: Node3D, mdl: String, t: CarMesh) -> void:
-	var e: Dictionary = CarLights.traffic_data().get(mdl, {})
+	var e: Dictionary = t.traffic_lamps if not t.traffic_lamps.is_empty() else CarLights.traffic_data().get(mdl, {})
 	if e.is_empty(): return
 	_materials()
 	if not _info.has(mdl): _info[mdl] = _model_info(e, t)
@@ -285,6 +286,10 @@ func _shine(scene_head: float, eye: Vector3) -> void:
 ## The last step's lights on the road (F3 text, --fxbench).
 func text() -> String:
 	return "%d beam pairs (%d with shadows), %d rear lights" % [beams_lit, shadows_lit, rears_lit]
+
+## The models changed (Traffic.drop_models): their lamps' places are read anew.
+func drop_models() -> void:
+	_info.clear()
 
 ## The traffic ended (off, a new road): every light out.
 func clear() -> void:

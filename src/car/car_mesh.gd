@@ -1405,6 +1405,7 @@ var tail := []                          # [material, off texture, on texture] of
 var tail_pedal := 10                    # brake lights on while the brake pedal +0x3b9 > this (0x66921)
 var brake_lit := false
 var lamp_pos := {}                      # "front" / "tail": left lamp of a GLB model (CarGlb), instead of data/lights/cars.json
+var traffic_lamps := {}                 # a traffic car's GLB model (TrafficGlb): its lamps' places, as data/lights/cars.json "traffic"
 var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
 var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
 var smok := Vector3.ZERO                # CFM effect point "smok" (crash smoke, EXE +0x616) in the model frame, m

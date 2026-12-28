@@ -1304,7 +1304,9 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] New car models (docs/GRAPHICS.md "Own car models (GLB)"), once their repository (nfsse-reloaded-cars) is published:
   add them to the README ("Improvements over the original", "Current state"; take "Improved / upscaled car models" out of
   "Further goals" as far as it is done) and let the build scripts download them into `gamedata/cars/reloaded/`.
-- [ ] Later: levels of detail for the new car models on weaker machines, and a blurred picture for the rims of fast wheels
+  The traffic's (docs/TRAFFIC.md "Own models"): built on branch `traffic-models`, to be checked by the author in the game. Open:
+  models for AXXESS BMW JEEP RODEO; roof lights of COPMUST with the police.
+- [ ] Later: levels of detail for the new race car models on weaker machines, and a blurred picture for the rims of fast wheels
   (spokes can seem to turn backwards). Cost of the full field (8 cars, 5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS
   with the original models, 188 with the new ones.
 
