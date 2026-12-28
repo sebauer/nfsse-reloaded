@@ -4,7 +4,8 @@ The third look of a track beside the classic one and Reimagined: a completely ne
 in Blender. Only the course is the game's (nodes, widths, invisible walls); scenery, buildings, colours and light are ours,
 and no texture or model of the game is drawn. State of CL1: set in
 **California** along the whole track; the town and promenade (nodes 240-560) are near final quality, the other zones have their
-character, plants and landmarks, but not their last polish. No people, no parked cars yet.
+character, plants and landmarks, but not their last polish. Two test spots are built for realism at close range ("Close range" below): the hill at the
+start (nodes -16 ... 84) and the row of shops at 344-350 with its neighbours and the promenade. No people, no parked cars yet.
 
 - Switch: `--rebuilt`, or panel tab "Reimagined", group "Rebuilt track". Default off. It excludes Reimagined.
 - Only the standard variant; T and R, and tracks without a rebuilt world, keep the classic look.
@@ -18,7 +19,7 @@ blender --background --python tools/rebuilt/build_world.py -- --track=CL1
 godot --path . -- --track=CL1 --rebuilt
 ```
 
-Blender 5.3 (nothing else to install), about 80 s. The output goes to `gamedata/tracks/CL1/rebuilt/`, which git ignores: its
+Blender 5.3 (nothing else to install), about 2 min. The output goes to `gamedata/tracks/CL1/rebuilt/`, which git ignores: its
 shape follows the game's course data. The same inputs give the same files. `--zones=promenade,cliffs` writes only these zones,
 `--noblend` skips the `.blend`.
 
@@ -39,7 +40,7 @@ Check after a build: `godot --headless --path . -s res://verify/rebuilt_world.gd
 `tools/rebuilt/`: `course.py` (the road JSON, extended straight on beyond both ends), `landform.py` (one height function of
 the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py` (names and
 signs as meshes from three free fonts),
-`flora.py` (palms, hedges, flowers), `trees.py` (oaks, chaparral, redwoods, cypresses ... and their far pictures), `kit.py` (building
+`sprigs.py` (oaks, chaparral, fan palms, figs, hedges, beds, dry grass, lawn), `flora.py` (date palm, small bushes), `trees.py` (redwoods, cypresses ... and the far pictures), `things.py` (scanned stones and technical things), `storefront.py` (shops at close range), `kit.py` (building
 kit, hotels), `california.py` (shops, motel, diner, flats, bungalows, beach houses), `roadside.py` (US signs, signals, poles, billboards,
 hydrants), `fittings.py` (benches, beds, lifeguard towers, umbrellas ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
 the result; its shaders are in `src/rebuilt/shaders/`.
@@ -50,31 +51,37 @@ the result; its shaders are in `src/rebuilt/shaders/`.
 - **Land:** one triangulation for the whole world, dense at the road, coarse far away, with the corridor's edge as a fixed
   outline: no seams and no cracks. Meshes are loaded without Godot's mesh compression, which would open them again.
 - **Sea:** the terrain's own triangles laid flat at sea level, with the depth and the distance from the shore as colours.
-- **Vertex colours** are linear; alpha = occlusion (textured materials), gloss (`rb_solid`), bare rock (land), kind of shoulder (road).
+- **Vertex colours** are linear; alpha = occlusion (textured materials, plants), gloss (`rb_solid`), bare rock (land), kind of shoulder (road), how far inside a room (`rb_print`).
+- **Land, uv:** how much is sand, how wet; uv2: how closed the dry grass is, how deep in the shade of shrubs (`build_world.under`).
 
 ## Materials
 
 A mesh part carries a material name; `data/rebuilt/surfaces.json` says what it is (texture set, metres per picture, relief, dirt,
 joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the vertex colour is the paint: the set's own mean colour
 (`assets/rebuilt/sets.json`) is divided out, so the table's palette decides the colour and the photo only the detail. Weathering
-(blotches, streaks down the walls) comes from the shader. Normal maps need no tangents.
+(blotches, streaks down the walls, the stains of a photographed concrete, brown where the mesh's occlusion says a wall is shut in) comes from the shader; `dirt` in the table is its strength. Normal maps need no tangents.
 
 | shader | for |
 |---|---|
-| `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, path, lawn, mulch, roof, shingle, siding, brick, wood, fabric, metal, paint, rock, bark, palm_bark, leafy |
+| `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, path, lawn, mulch, roof, shingle, siding, brick, tile, wood, fabric, metal, paint, rock, bark, redbark, palm_bark, leafy |
+| `sprig` | cards with pieces of photoscanned plants (`rb_sprig`): sharp near, from about 25 m on its half-covered points become a fine dither that FSR 2 evens out, so gaps stay gaps; a card seen from its edge thins out |
+| `thing` | scanned stones and technical things, each with its own pictures (`rb_thing_<set>`) |
+| `print`, `shopglass` | murals, posters and the goods in real rooms; the glass before them |
 | `flora` | leaf cards from two atlases (`rb_flora`, `rb_twigs`); colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
-| `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors |
+| `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors. What windows mirror is made up (`street.gdshaderinc`: pavement, a dark band of palms and sea wall, sky): no reflection probe stands in the streets |
 | `pane` | clear glass of railings and shelters |
 | `corridor` | the road from wall to wall: asphalt with wear, repairs, sealed cracks, drains, lids, worn lines, gutter, flush kerb, paving, zebra crossings, the mouths of side streets |
-| `terrain` | grass, scrub from afar, sand (dry, trodden, wet), rock |
+| `terrain` | dry grass from above over stony soil, litter and shade below shrubs, scrub from afar, sand (dry, trodden, wet), rock |
 | `water`, `sky` | waves, foam lines, depth colours; a photographed sky turned and stretched so that its sun stands where the light comes from |
-| `far` | the far pictures of the trees |
+| `far` | the far pictures of the trees, with their normals |
 | `solid` | plain vertex colours: glass of the landmarks, turbines, sails |
 
 The textures in `assets/rebuilt/` are made once and committed; to make them again, put the downloads named in ASSETS.md into a folder
 each: `python -I tools/rebuilt/pack_textures.py <downloads>`, `python -I tools/rebuilt/bake_flora.py <downloads>` (2 min),
-`python -I tools/rebuilt/pack_trees.py <gravel_rally_tree_pack.glb>`, then `python tools/rebuilt/bake_far.py` (also after a change to the
-shape of a tree: it draws the far pictures).
+`python -I tools/rebuilt/pack_trees.py <gravel_rally_tree_pack.glb>`,
+`blender --background --python tools/rebuilt/bake_sprigs.py -- <downloads> <folder for raw pictures>` (2 min) and `python -I tools/rebuilt/pack_sprigs.py <that folder>`,
+`blender --background --python tools/rebuilt/pack_things.py -- <downloads>`, `python tools/rebuilt/make_prints.py`, then `python tools/rebuilt/bake_far.py` (also after a
+change to the shape of a tree: it draws the far pictures).
 
 ### Things and distance
 
@@ -87,12 +94,45 @@ the middle of a node's box; the boxes of the two versions differ, so there were 
 trees or shrubs was gone for a frame, and the bright ground or sky behind it flashed up.)
 
 The simple version of a tree is one upright card that turns towards the eye (`far.gdshader`) and shows the picture of the tree from that
-side, one of eight (`bake_far.py`). In the sun's shadow map the same card faces the sun and throws the tree's shadow at all
-distances (`CARD_SHADOW`), so the shadow does not change with the version. Small things and shrubs are left out of the car's
+side, one of eight (`bake_far.py`). Up close a tree throws the shadow of its own leaves; beyond, the same card faces the sun in
+its shadow map and throws it (`CARD_SHADOW`, up to `SHADE`). Small things and shrubs are left out of the car's
 reflection (`NOT_MIRRORED`).
 
 `verify/film.gd` films a drive that is the same every time, `verify/flashes.py` finds what appears, vanishes or flashes in it; with
 `--truth` it compares with the same drive filmed with `--filmfull` (everything in its full version). Both headers have the command lines.
+
+## Close range: what makes it look real
+
+The first version looked like a cartoon although its colours were not too strong. What was wrong, in the order of its weight, and what replaced it:
+
+1. **Leaves too large.** A leaf card used to show about ten leaves a hand wide. A sprig now is a picture of a real piece of a photoscanned shrub with hundreds of leaves of
+   2 to 5 cm (`bake_sprigs.py`, Blender: colour x occlusion between the leaves, normals). `sprigs.Crown` collects the cards of a plant and shades them as a whole:
+   `shut_in` marches from every corner through the density of the others and stores how much of the sky they hide. Hence dark insides, light rims.
+2. **Too even a light.** The sun : sky ratio on level ground was 1.8 : 1, now about 4 : 1 (`look.light`: ambient 0.46, sun 2.95), as on a clear day; SDFGI does the rest (below).
+3. **Bare, smooth ground.** `fine` in the table divides the ground into metres and gives it hummocks, cattle terraces and rills (`Land.relief`). `Land.cover` says where dry grass is
+   closed: the shader mixes grass seen from above with stony soil by it, tufts and stones grow by it (`scatter`: `cover`, `bare`), and `build_world.under` darkens the ground under every shrub.
+4. **Clean edges and surfaces.** `storefront.wall` divides a wall into small fields whose corners carry the dirt (foot, below copings, corners of openings). Shops have real rooms with goods,
+   letters with returns on a raceway, an awning that sags between its ribs, folded sheet on the parapet, downpipes, cables, air conditioners.
+   Paint is muted: hardly any albedo above 0.2 in one channel alone.
+
+For another stretch: a `fine` entry for its nodes, `scatter` rows as at the start (straw every 0.4 m up to 16 m from the wall, `meadow` beyond, shrubs, stones), `"fine": true` on a house of
+`front` (`shops` of one storey: storefront.shops; any other type: `storefront.fittings` on top of it). The sprigs, the light, the dirt and the shoulder apply to the whole track already.
+
+**SDFGI** (docs/LIGHTING.md 1.11.10): `solid_nodes()` lets land, road, houses and redwoods into its voxels, not the far land, the sea and the small things. Trunks and crowns are so dark that hardly
+anything came back from them; as the tracks' terrain does, all of them give a weak light back there (`gi_rest`), crowns six times as much, because light comes through them. Without it the
+redwood grove is black. The sky shader has `gi_tint` and `gi_low` like the others.
+
+**Cost** (5120 x 1440, FSR 2, 150 km/h, `--perf=base`, GPU ms of the main viewport, 2026-12-27; what is left without a part, so the parts overlap):
+
+| | start hill (from 12) | town (from 335) |
+|---|---|---|
+| everything | 9.2 (100 FPS) | 7.6 (116 FPS) |
+| oaks and chaparral | 1.4 | 0.0 |
+| dry grass and lawn | 0.4 | 0.1 |
+| palms, beds, hedges, street trees, stones | 0.1 | 0.4 |
+| sun shadows | 2.4 | 1.8 |
+| SDFGI | 0.7 | 1.0 |
+| SSAO | 0.2 | 0.2 |
 
 ## Replacing a zone
 
@@ -117,9 +157,10 @@ Nodes are about 6 m apart. `a` = metres beyond the corridor's edge, `lat` = metr
 | `palette`, `ground`, `shoulder` | sRGB colours; ground and rock colours by zone; what lies between asphalt and wall |
 | `edges`, `rows`, `poles`, `bent` | rails and fences; palms, lamps, gum trees in rows; utility poles with wires; Monterey cypresses leaning inland |
 | `flat` | level pieces of land beside the road |
-| `front`, `streets`, `street_names`, `crossings`, `town`, `villas`, `beach_houses`, `landmarks`, `stacks` | buildings and landmarks; `front` = one list per block between two side streets, `type` = `shops`, `motel`, `diner`, `dingbat`, `apartments`, `spanish` (california.py) or `curve`, `slab`, `steps`, `deco`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
+| `fine` | stretches with a finely divided, uneven ground: nodes, `a` = up to how far from the wall, `step` = m between two points at the wall |
+| `front`, `streets`, `street_names`, `crossings`, `town`, `villas`, `beach_houses`, `landmarks`, `stacks` | buildings and landmarks; `front` = one list per block between two side streets, `fine` = built for close range, `type` = `shops`, `motel`, `diner`, `dingbat`, `apartments`, `spanish` (california.py) or `curve`, `slab`, `steps`, `deco`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
 | `billboards`, `guides` | hoardings and green guide signs (invented names only) |
-| `scatter`, `far_woods` | plants: area, number per hectare, clumping, smallest gap, `clear` = stretches kept open for a view |
+| `scatter`, `far_woods` | plants: area, number per hectare, clumping, smallest gap, `clear` = stretches kept open for a view, `cover` / `bare` = where the dry grass is closed / open, `seed` = the number its places are drawn from (a new row in between needs one, or the rows after it move) |
 | `look`, `far_plane` | sun, sky (`hdri` in assets/reimagined/sky, `sun_u` = where its sun is across the picture; exposure, saturation, contrast, haze, deepen), light, colour grade, film curve, water |
 
 ## Design of CL1
@@ -144,6 +185,9 @@ hilltop is the run-out.
 
 - No people, no parked cars.
 - At the sides of a 32:9 picture things are drawn much larger than in its middle; the far pictures of the redwoods look soft there.
+- Sycamores, pepper trees, blue gums, pines and cypresses still have the large leaves of the first version, the date palm its painted fronds.
+- Close range exists at the two spots only; the other shops, motels and houses have the dirt but neither rooms nor fittings.
+- Nothing grows between the wall and the asphalt (the corridor stays free): the shoulder is a flat picture.
 - The houses of the grid behind the front row are twelve types in different colours.
 - Off the road, particles and skid marks still follow the original terrain, not the new one (inside the walls both are the
   road's planes).

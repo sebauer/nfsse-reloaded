@@ -140,6 +140,7 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 | `data/lights/fire_TR4.json`: TR4's burning oil barrels (flame core per barrel: TRI node, TRI x, y, z, prop index; the light's energy per animation frame) | own measurement: flame uv from the texel statistics of the five frames, positions off the prop quads, frame gains from the flame luminance per frame | the same scratch script | `track_lights.gd` |
 | `assets/fx/smoke_sixway_a.png`, `assets/fx/smoke_sixway_b.png`: the six-way lit smoke flipbook of the particle effects (8 x 8 frames of 256 px; a = light from the right, top, behind + alpha, b = from the left, bottom, front) | own work: a Blender Mantaflow smoke simulation rendered with Cycles six times per frame (one light direction each), no game data; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/bake_smoke.py` (`blender --background --factory-startup --python tools/bake_smoke.py -- fx`, about 8 min with a GPU; docs/GRAPHICS.md "Particle effects") | `particles.gd`, `assets/fx/puff.gdshader` |
 | `assets/reimagined/props/palm/palm.gltf`, `palm.bin`: the palm of Reimagined (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_reimagined_props.py palm assets/reimagined/props/palm` | `reimagined_props.gd` |
+| `assets/rebuilt/prints/prints_diff.webp`, `prints.json`: mural, posters, stickers and shelves of the shops of the Rebuilt look (0.2 MB) | own work: painted by a script with the fonts below, every name invented; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/make_prints.py` | `print.gdshader` |
 | `assets/rebuilt/flora/flora_diff.webp`, `flora_nor.jpg`: the plant atlas of the Rebuilt look (palm fronds, fan leaves, twigs, blossom, needles, grass; 2048 px, 1.8 MB) | own work: painted by a script; the leaves of the twigs are cut from ambientCG's LeafSet022 and LeafSet024 (CC0, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/bake_flora.py` | `rebuilt_world.gd` |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The smoke flipbook is
@@ -224,7 +225,7 @@ Used only by the optional Rebuilt look (docs/REBUILT.md), all CC0 1.0 (same lice
 unmodified downloads: `tools/rebuilt/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
 roughness / metal), 1024 px if the table says nothing else; `sets.json` holds the mean colour of each set (our own numbers). 10 MB
 with the plant atlas; the trees below come on top. The Rebuilt look also reads from `assets/reimagined/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
-`palm_tree_bark`, `marble_cliff_03`, `ground037`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
+`marble_cliff_03`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
 
 | asset | source | author | licence | size |
 |---|---|---|---|---|
@@ -241,7 +242,46 @@ with the plant atlas; the trees below come on top. The Rebuilt look also reads f
 | `fabric/` (umbrellas, awnings, loungers; 512 px) | https://ambientcg.com/a/Fabric030 | ambientCG (Lennart Demes) | CC0 | 0.3 MB |
 | `manhole/` (512 px, cut out) | https://ambientcg.com/a/ManholeCover009 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
 | `grate/` (drains; 512 px, cut out) | https://ambientcg.com/a/Grate001 | ambientCG (Lennart Demes) | CC0 | 0.2 MB |
+| `redbark/` (redwood trunks) | https://polyhaven.com/a/metasequoia_bark | Charlotte Baglioni | CC0 | 0.8 MB |
+| `palmbark/` (palm trunks) | https://polyhaven.com/a/palm_bark | Charlotte Baglioni | CC0 | 0.9 MB |
+| `gravel/` (shoulders) | https://polyhaven.com/a/gravel_ground_01 | Rob Tuytel | CC0 | 1.1 MB |
+| `grime/` (the pattern of the dirt on walls and pavements) | https://polyhaven.com/a/dirty_concrete | Rob Tuytel | CC0 | 0.8 MB |
 | leaves in `flora/` (cut out, scaled, tinted) | https://ambientcg.com/a/LeafSet022, https://ambientcg.com/a/LeafSet024 | ambientCG (Lennart Demes) | CC0 | in the atlas |
+
+#### Photoscanned plants and things of the Rebuilt look (CC0, changed by us)
+
+Poly Haven models (glTF, 1K, with the separate alpha maps), CC0 1.0 (https://polyhaven.com/license, read again 2026-12-27). The models are not in the repository, only what
+our tools draw from them or leave of them.
+
+- `sprigs/sprigs_diff.webp`, `sprigs_nor.jpg`, `sprigs.json`, `straw_mat/` (4.0 MB): pictures of small pieces of the plants with their real leaves, rendered by
+  `tools/rebuilt/bake_sprigs.py` and packed by `pack_sprigs.py`, which also turns the green grass into straw. The leaves of the fan palm among them are our own model.
+
+  | used for | source | author |
+  |---|---|---|
+  | oak leaves, figs | https://polyhaven.com/a/tree_small_02 | Rico Cilliers |
+  | chamise, bare twigs | https://polyhaven.com/a/searsia_burchellii | James Ray Cock (modeling), Jenelle van Heerden (photography) |
+  | toyon | https://polyhaven.com/a/searsia_lucida | James Ray Cock (modeling), Jenelle van Heerden (photography) |
+  | sage | https://polyhaven.com/a/othonna_cerarioides | James Ray Cock (modeling), Jenelle van Heerden (photography) |
+  | dry buckwheat | https://polyhaven.com/a/wild_rooibos_bush | James Ray Cock (modeling), Jenelle van Heerden (photography) |
+  | figs, hedges | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) |
+  | flowers | https://polyhaven.com/a/leipoldtia_schultzei | Jenelle van Heerden |
+  | dry grass, lawn, `straw_mat/` | https://polyhaven.com/a/grass_medium_01 | Rob Tuytel (photography), Rico Cilliers (modeling) |
+  | dry grass, `straw_mat/` | https://polyhaven.com/a/grass_medium_02 | Rico Cilliers |
+
+- `things/things.npz` and the picture sets beside it (3.1 MB): stones, branches and technical things reduced to 150 ... 2400 triangles, their pictures to 512 px (`boulder` 1024),
+  by `tools/rebuilt/pack_things.py`.
+
+  | set | source | author |
+  |---|---|---|
+  | `boulder/` | https://polyhaven.com/a/namaqualand_boulder_02 | Greg Zaal (photography), Rico Cilliers (modeling) |
+  | `stone/` | https://polyhaven.com/a/namaqualand_boulder_05 | Dario Barresi (photography), Jenelle van Heerden (modeling) |
+  | `cobble/` | https://polyhaven.com/a/namaqualand_rocks_01 | Greg Zaal (photography), Jenelle van Heerden (modeling) |
+  | `branch/` | https://polyhaven.com/a/dry_branches_medium_01 | Rico Cilliers |
+  | `aircon/`, `aircon_old/` | https://polyhaven.com/a/exterior_aircon_unit | Monsta3D |
+  | `utility/` | https://polyhaven.com/a/utility_box_01 | James Ray Cock |
+  | `can/` | https://polyhaven.com/a/metal_trash_can | GurJas Studios |
+  | `gutter/` | https://polyhaven.com/a/modular_metal_gutter | Maxim Domnin |
+  | `carton/` | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary |
 
 #### Trees of the Rebuilt look (CC BY 4.0, changed by us)
 
@@ -251,7 +291,7 @@ states that the trees come from their game's own procedural generator, which was
 textures are Poly Haven's (CC0). Credit line: *Deni S., Gravel Rally tree pack*.
 
 **We changed the files** (`tools/rebuilt/pack_trees.py`, `tools/rebuilt/trees.py`): eleven of the 27 trees, summer version only, reduced to
-their leaf cards and thicker limbs, then stretched, thinned out and recoloured as live oaks, chaparral, sycamores, pepper trees and pines; the twig
+their leaf cards and thicker limbs, then stretched, thinned out and recoloured as sycamores, pepper trees and pines (until 2026-12-27 the live oaks and the chaparral too); the twig
 pictures shrunk into one atlas, in which one field was painted anew (redwood sprays, fern, dry grass). Redwoods, Monterey cypresses and gum trees are our own shapes
 that use the pack's twigs. The original file is not in the repository.
 
@@ -259,7 +299,7 @@ that use the pack's twigs. The original file is not in the repository.
 |---|---|---|
 | `trees/trees.npz`, `trees/trees_diff.webp` | leaf cards, limbs, twig pictures | 1.5 MB |
 | `bark/` (diff, nor; `arm` derived from them) | its cedar bark (Poly Haven, CC0) | 0.3 MB |
-| `far/far_diff.webp`, `far.json` | far pictures of the finished trees from eight sides, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly our own palms | 2.4 MB |
+| `far/far_diff.webp`, `far_nor.jpg`, `far.json` | far pictures of the finished trees from eight sides, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly from the sprigs (CC0, above) | 3.5 MB |
 
 ### Third-party code
 

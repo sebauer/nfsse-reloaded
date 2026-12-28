@@ -259,7 +259,7 @@ func _set_textures(m: ShaderMaterial, prefix: String, set_name: String) -> void:
 
 static func _texture(set_name: String, kind: String) -> Texture2D:
 	var own := "%s/%s/%s_%s" % [GamePaths.REBUILT_ASSETS, set_name, set_name, kind]
-	var dir := GamePaths.REIMAGINED_ASSETS + ("/props/palm/textures/" if set_name == "palm_tree_bark" else "/" + set_name + "/")
+	var dir := GamePaths.REIMAGINED_ASSETS + "/" + set_name + "/"
 	var there: Dictionary = {"diff": ["_diff_1k"], "nor": ["_nor_gl_1k"], "arm": ["_arm_1k", "_rough_1k"]}
 	for p: String in [own + ".jpg", own + ".webp"] + (there[kind] as Array).map(func(t: String) -> String: return dir + set_name + t + ".jpg"):
 		if ResourceLoader.exists(p): return load(p)
