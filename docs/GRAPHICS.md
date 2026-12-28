@@ -2185,7 +2185,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
 - Clear coat (paint; rebuilt 2026-12-16 after the model of modern racing games): base coat = the paint colour
   (diffuse) with metallic flakes, on top a clear coat = a dielectric with Schlick Fresnel, F0 `COAT_F0` 0.04: 4 %
-  head-on, a near mirror at grazing angles, sharp ("Paint roughness", default 0). Not Godot's CLEARCOAT (it reflects
+  head-on, a near mirror at grazing angles, slightly soft ("Paint roughness", default 0.15 since 2026-12-27: at 0 the flat faces of the game's cars looked like mirrors). Not Godot's CLEARCOAT (it reflects
   only the sky cubemap, is replaced inside the "Reflect scenery" probe by the probe's result, Godot 4.5
   `scene_forward_clustered.glsl`, and has no strength of its own). The coat rides on the paint's own specular path,
   which Godot feeds with the probe (the scenery: trees, signs, rock walls, tunnel walls, and the sky behind them)
@@ -2215,13 +2215,16 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Probe at maximum (2026-12-27, the owner's decision): the paint mirrors the "Reflect scenery" probe at `COAT_SKY_GAIN` 3 and
-  nothing painted: `SKY_BOOST` and `HORIZON_GAIN` are 0, `COAT_KNEE` is 0.5 (before: 1.15, 0.225, 0.9, 0.12). "Sky in coat" and
+  nothing painted: `SKY_BOOST` and `HORIZON_GAIN` are 0, `COAT_KNEE` is 0.05 (before: 1.15, 0.225, 0.9, 0.12). "Sky in coat" and
   "Horizon in coat" draw the horizon picture, which knows no trees or hills. On AL2 seg 387 they were about four times
   as strong on the bonnet as all real scenery in the reflection, and the car looked like chrome. The sliders, options and
-  the code stay; `--coatsky=1.15 --skyboost=0.225 --horizon=0.9 --coatknee=0.12` gives the old values.
+  the code stay; `--coatsky=1.15 --skyboost=0.225 --horizon=0.9 --coatknee=0.12` gives the old values (with `--roughness=0`).
   - The gain above 1 still goes in tunnels and dark scenes (`coat_gain()`), so there the coat is as before.
-  - The coat limit 0.5 (the owner's decision, 2026-12-27) holds down very bright skies and clouds (CY1), in the paint and in the
+  - The coat limit 0.05 (the owner's decision, 2026-12-27) holds down bright skies and clouds (CY1), in the paint and in the
     painted sky of glass and lenses (`MAT_LOOK`, unchanged).
+  - The limit's estimate and the opponents' less blue sky (`sky_swap`) read the horizon picture as soft as the paint mirrors
+    (`env_est_soft`, `ENV_SOFT` 1.5 rad per roughness: 12 directions, in the picture's mip levels). Read sharp, the picture's
+    hills and clouds stood in the paint although its reflection was soft (ZR1, CY1 seg 60). At roughness 0 as before.
   - Cars without a probe of their own (opponents) mirror the player's within its box (`PROBE_SIZE`), outside it the sky alone.
     Where the sky is blue, `sky_swap` ("Metallic base coat" below) draws most of what their paint mirrors above the horizon from the
     sky picture, in the box too. Both at the same gain and through trees and hills.
@@ -2251,8 +2254,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   Hence Reimagined's knee is 0.3 since 2026-12-18 (the owner, after the paint review): the clouds are back
   in bonnet and roof. That 0.3 was first set for both looks (9aaece7), and the classic look's roof and boot then
   mirrored the horizon picture's clouds at near full strength (AL1 seg 20, chase cam). Since the coat fix the knob
-  is normalised per sky source: "Coat limit" is in units of the horizon picture (default `COAT_KNEE` 0.12, the
-  owner's classic tuning; 0.5 since "Probe at maximum"), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.3,
+  is normalised per sky source: "Coat limit" is in units of the horizon picture (default `COAT_KNEE` 0.05, before 2026-12-27 0.12, the
+  owner's classic tuning), and with the HDRI sky the shader's knee is × `COAT_KNEE_HDRI` 2.5 (= 0.125,
   `CarMesh.coat_knee_level()`): the HDRI as drawn is about 2 ... 2.5 × as bright as the pictures. Per sky source,
   not per track: the knee exists to hold CY1's pale bright sky down against AL1 / CL1's deep blue ones, and a
   per-track normalisation to each sky's own brightness would undo that.

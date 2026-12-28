@@ -1311,6 +1311,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 		sky_horizon = Sky.new(); sky_horizon.sky_material = sm
 	var m := sky_horizon.sky_material as ShaderMaterial
 	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
+	img.generate_mipmaps()               # for the soft sky of a rough car paint (CarMesh ENV_SOFT); the sky itself is drawn without
 	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
 	# as Color, not Vector3: only a Color gets the sRGB -> linear conversion of a source_color uniform. As a
 	# Vector3 the fill came out lighter than the picture's own first rows, a visible arc above the picture.
