@@ -97,12 +97,12 @@ def live_oak(i):
     for k in range(n):
         q = (k + 0.5) / n; a = k * 2.39996 + rng.normal(0, 0.25); u = math.sqrt(q) * rng.uniform(0.86, 1.06); r = W * u * 0.80; y = H * (0.86 * math.sqrt(max(1 - (u * 0.92) ** 2, 0)) + 0.10) - 0.8; y = max(y, H * 0.30) * rng.uniform(0.90, 1.08); c = np.array([r * math.sin(a), y, r * math.cos(a)]); R = (0.95 + 0.55 * (1 - q)) * W / 5.6 * rng.uniform(0.85, 1.2); tone = rng.uniform(0.84, 1.14)
         if k % 2 == 0: limb(m, fork, c - (0, R * 0.3, 0), 0.17 * W / 5, 0.035, rng, wood, 0.16, 5, 5)
-        N = int(34 * (R / 1.2) ** 1.3)
+        N = int(62 * (R / 1.2) ** 1.3)
         for j in range(N):
             o = ball(j, N) + rng.normal(0, 0.12, 3)
             if o[1] < -0.55: continue
             e = c + o * R * np.array([1.12, 0.72, 1.12]) * rng.uniform(0.70, 1.05); out = unit(o * 0.8 + unit(c - mid) * 0.5); kind = "s" if rng.uniform() < 0.38 else "f"
-            C.add("oak", kind, e - (out * 0.25 if kind == "s" else 0), out, rng.uniform(0.85, 1.25), np.array([1.12, 0.96, 1.02]) * tone)
+            C.add("oak", kind, e - (out * 0.25 if kind == "s" else 0), out, rng.uniform(0.62, 0.98), np.array([1.12, 0.96, 1.02]) * tone)
     return C.mesh(m, mid, 0.8)
 
 
@@ -121,7 +121,7 @@ def chaparral(i):
             o = ball(j, N) + rng.normal(0, 0.13, 3)
             if c[1] + o[1] * hh * 0.55 < 0.10: o[1] = abs(o[1]) * 0.3
             e = c + o * (R, hh * 0.55, R) * rng.uniform(0.62, 1.0); out = unit(o * (1, 0.8, 1) + (0, 0.45, 0) + 0.4 * unit(c + (0, 0.2, 0))); name = names[int(rng.choice(len(names), p=np.array(w) / sum(w)))]; kind = "s" if rng.uniform() < 0.5 else "f"; s = rng.uniform(0.62, 0.92) * min(W / 1.2, 1.15)
-            C.add(name, kind, e - (out * s * 0.35 if kind == "s" else 0), out, s, np.asarray(col) * tone)
+            C.add(name, kind, e - (out * s * 0.35 if kind == "s" else 0), out, s, np.asarray(col) * tone * ((0.72, 1.16, 0.80) if i == 1 and name == "chamise" else 1.0))
     return C.mesh(m, np.array([0, -0.2, 0]), 0.75, 0.5, 0.0)
 
 

@@ -29,7 +29,7 @@ uniform vec3 yellow = vec3(0.62, 0.36, 0.045);
 uniform vec3 slab = vec3(0.325, 0.305, 0.268);
 uniform vec3 kerb = vec3(0.34, 0.33, 0.305);
 uniform vec3 sand = vec3(0.60, 0.46, 0.29);
-uniform vec3 needles = vec3(0.15, 0.105, 0.05);
+uniform vec3 needles = vec3(0.115, 0.085, 0.052);
 uniform float crossings[8];                                // zebra crossings (m along the course; < -1e5 = none)
 uniform float mouths[8];                                   // side streets that open into the road on its left (the same)
 
@@ -60,13 +60,13 @@ void fragment() {
 		// decomposed granite: two lays, tyres have pressed a darker track, loose stones lie at the asphalt; from the middle on dry grass creeps in
 		float two = smoothstep(0.40, 0.60, n.g * 0.6 + m.r * 0.4);
 		vec3 gt = mix(texture(grit_diff, p / 1.9).rgb, texture(grit_diff, vec2(s, -x) / 2.7 + 0.4).rgb, two) / grit_mean, st = texture(sand_diff, p / 2.7).rgb / sand_mean;
-		vec3 dust = mix(vec3(0.30, 0.245, 0.185), COLOR.rgb * 0.72, 0.40);
+		vec3 dust = mix(vec3(0.235, 0.195, 0.150), COLOR.rgb * 0.62, 0.35);
 		side = dust * gt * (0.70 + 0.30 * n.r + 0.30 * m.g);
 		side *= 1.0 - 0.26 * smoothstep(0.45, 0.75, l.r * 0.7 + 0.3 * n.b) * smoothstep(0.1, 0.6, d) * (1.0 - smoothstep(1.6, 2.6, d));                  // where cars pull over
 		side = mix(side, vec3(0.20, 0.185, 0.165) * mix(vec3(1.0), gt, 0.9) * (0.8 + 0.5 * f.g), 0.75 * (1.0 - smoothstep(0.0, 0.75, d + (f.b - 0.5) * 0.9 + (n.b - 0.5) * 0.6)));       // crumbs of the asphalt
 		vec4 mt = mix(texture(mat_diff, p / 2.4), texture(mat_diff, vec2(-s, x) / 3.1 + 0.3), two);
 		float turf = smoothstep(0.42, 0.66, mt.a * 0.35 + 0.42 * smoothstep(1.0, 3.6, d) + (n.b - 0.5) * 0.55 + (m.b - 0.5) * 0.5 + 0.10) * (1.0 - is_sand) * (1.0 - is_wood);
-		vec3 g = COLOR.rgb * mt.rgb / mat_mean * (0.60 + 0.28 * n.r + 0.26 * m.g); side = mix(side, g, turf);
+		vec3 g = COLOR.rgb * mt.rgb / mat_mean * (0.50 + 0.28 * n.r + 0.26 * m.g); side = mix(side, g, turf);
 		side = mix(side, mix(sand * st * (0.9 + 0.2 * n.g), g, smoothstep(1.2, 3.0, d)), is_sand);
 		side = mix(side, mix(needles * gt * (0.7 + 0.6 * n.g), g, smoothstep(0.8, 2.6, d + (n.b - 0.5) * 2.0)), is_wood);
 		side_b = mix(mix(texture(grit_nor, p / 1.9).xyz, texture(mat_nor, p / 2.4).xyz, turf), texture(sand_nor, p / 2.7).xyz, is_sand) * 2.0 - 1.0;
