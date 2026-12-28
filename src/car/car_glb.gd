@@ -21,7 +21,16 @@ const WHEELS := ["fl", "fr", "rl", "rr"]
 ## The car fill light (CarMesh.CAR_FILL) on these models' bodies: it is strongest on down-facing faces because the original
 ## cars' textures are painted darker there; a model without painted shade looked lit from below. x = its strength, y = what is
 ## left of it on faces that point down, z ... w = the normal's world y over which it falls to that.
-const FILL := Vector4(0.8, 0.35, 0.15, -0.5)
+## The strength was 0.8 until 2026-12-28: with it the side turned from the sun was as bright as the sunlit deck, and a silver car
+## seen from behind was one grey block.
+const FILL := Vector4(0.25, 0.35, 0.15, -0.5)
+## The surroundings the metallic base coat sees (CarMesh.metal_env) are nearly even all round, the original cars' textures bring
+## their own shading. On these models they are × y (surfaces that see the sky) ... x (that see the road), over the world y
+## z ... w of the lobe's direction. Not in tunnels, there the paint takes the tunnel's ambient.
+const SHAPE := Vector4(0.35, 1.45, -0.45, 0.45)
+## Dark colours keep most of the even light, or a dark green flank in the shade turned black-brown (only the road's reflection was
+## left): from the colour's largest channel (linear) x ... y the cut grows from z of it to all of it; w = FILL's strength without it.
+const SHAPE_DARK := Vector4(0.02, 0.12, 0.2, 0.8)
 enum Lamp { NONE, TAIL, BRAKE, HEAD }
 const LAMP_NAMES := {"tail": Lamp.TAIL, "brake3": Lamp.BRAKE, "head": Lamp.HEAD}
 ## The glow follows the lamp's own picture so the lens structure stays readable while lit: × (the texel's brightest
@@ -295,6 +304,8 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
 	sm.set_shader_parameter("glb_surf", _surface_of(src))
 	sm.set_shader_parameter("glb_fill", FILL)
+	sm.set_shader_parameter("glb_shape", SHAPE)
+	sm.set_shader_parameter("glb_dark", SHAPE_DARK)
 	if _lamp_of(src) != Lamp.NONE:
 		sm.set_shader_parameter("lamp_shade", Vector3(LAMP_FLOOR, LAMP_CONTRAST, _peak(src.albedo_texture)))
 	sm.set_shader_parameter("albedo_col", src.albedo_color)
@@ -346,7 +357,8 @@ static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool) -> St
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
 		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
-			+ "			if (!glb_wheel) fw *= glb_fill.x * mix(1.0, glb_fill.y, smoothstep(glb_fill.z, glb_fill.w, fn_w.y));"],
+			+ "			if (!glb_wheel) fw *= mix(glb_dark.w, glb_fill.x, glb_cutk(c.rgb)) * mix(1.0, glb_fill.y, smoothstep(glb_fill.z, glb_fill.w, fn_w.y));"],
+		["metal_env(md) * mf;", "metal_env(md) * mf * mix(1.0, mix(glb_shape.x, glb_shape.y, smoothstep(glb_shape.z, glb_shape.w, md.y)), glb_cutk(c.rgb));"],
 		["fill_amb * fw;", "fill_amb * fw * " + ("tyre_k.y;" if tyre else "(glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);")]]
 	if tyre: swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	tyre_n = NORMAL;\n"])
 	if double_sided: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
@@ -366,6 +378,8 @@ uniform bool glb_cut = false;                        // alpha cut-out
 uniform int glb_lamp = 0;                            // CarGlb.Lamp
 uniform vec4 glb_surf = vec4(0.0);                   // CarGlb.SURFACES: roughness, specular, metallic; w = 1 when set
 uniform vec4 glb_fill = vec4(1.0);                   // CarGlb.FILL
+uniform vec4 glb_shape = vec4(1.0, 1.0, -1.0, 1.0);  // CarGlb.SHAPE
+uniform vec4 glb_dark = vec4(0.02, 0.12, 0.2, 0.8);   // CarGlb.SHAPE_DARK
 uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST, the texture's peak (_peak)
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
 uniform vec3 rubber_tone = vec3(0.02, 0.035, 0.15);    // RUBBER_ALBEDO, RUBBER_FILL
@@ -381,6 +395,8 @@ void wheel_values(inout vec3 col, inout vec4 a, inout vec3 e) {
 		col = mix(col, vec3(l), wheel_look.y);
 	}
 }
+// how much of the even light FILL and SHAPE take away from this colour (SHAPE_DARK)
+float glb_cutk(vec3 col) { return mix(glb_dark.z, 1.0, smoothstep(glb_dark.x, glb_dark.y, max(col.r, max(col.g, col.b)))); }
 // the values of a named surface (SURFACES) in place of the class's
 void surface_values(inout vec4 a, inout vec3 e) {
 	e = vec3(glb_surf.x, glb_surf.y, 1.0);

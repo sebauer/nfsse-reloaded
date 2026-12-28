@@ -2598,9 +2598,10 @@ missing) is reported once and the game's model stays.
   (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
   texture (`LAMP_CONTRAST`), so the lens stays readable. Its bright texels set the full glow, so a lamp should not share
   its texture with brighter parts.
-- Car fill light: on the body × `CarGlb.FILL` (0.8, and only 0.35 of that on faces that point down). The fill is
-  strongest from below because the original cars' textures are painted darker there; these models have no painted shade
-  and looked lit from below. The original cars keep theirs.
+- Form: these models have no painted shading, so two even lights are cut on the body. The car fill light is × `CarGlb.FILL` (0.25,
+  and only 0.35 of that on faces that point down). The surroundings of the metallic base coat are × `CarGlb.SHAPE` (1.45 where the
+  paint sees the sky ... 0.35 where it sees the road). Dark colours keep most of both (`CarGlb.SHAPE_DARK`), or they lose their hue in the shade. Before, a silver car seen from behind was one even grey. The original cars
+  keep theirs: their textures are painted darker below.
 - Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
 
 ### Car lights
