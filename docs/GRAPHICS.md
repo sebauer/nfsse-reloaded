@@ -2580,7 +2580,7 @@ missing) is reported once and the game's model stays.
   are drawn as imported.
 - Surfaces: `trim`, `chrome` and `rubber` materials can name one as a third part, `cls_<class>__<name>__<surface>`
   (`cls_chrome__lock__steel`): `plastic_matt`, `plastic_satin`, `rubber_seal`, `opening`, `alloy_painted`,
-  `alloy_polished`, `steel`, `brake_disc`, `mirror`. It replaces the class's roughness, specular and metallic by those in
+  `alloy_polished`, `steel`, `brake_disc`, `brake_disc_drilled`, `mirror`. It replaces the class's roughness, specular and metallic by those in
   `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
   the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
   values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
@@ -2593,6 +2593,14 @@ missing) is reported once and the game's model stays.
   Fast wheels blend to the pictures averaged around the tyre, with the same value as the original's wheels. Tuning:
   `CarGlb.TYRE` (albedo, roughness and specular of sidewall and tread, `bump`, `fill` = share of the car fill light).
   Rubber on a wheel that is not the tyre (a valve) needs a surface name.
+- Brake discs: a material in the wheel nodes with the surface `brake_disc` (plain) or `brake_disc_drilled` gets the same disc on
+  all models; its own colour, texture and UVs are not used. The shader lays the pictures of `assets/disc/` (drawn by
+  `tools/disc_texture.py`: colour, slopes, bare steel or rust) on it by the place on the wheel, from the material's inner to
+  its outer radius (measured per mesh, `CarGlb._disc_dim`); what does not face sideways (a modelled edge) is plain rust. A flat
+  ring facing outwards is enough. Turned steel mirrors a light as a fan along the radius: the sun's highlight is narrow around
+  the disc and wide along the radius, and the mirrored surroundings are brighter where the radius points up or down (the sky;
+  not in tunnels). Both stand still while the wheel turns. Tuning: `CarGlb.DISC` (`bump`, `rust`, `sun`, `fan`); the steel's
+  roughness, specular and metallic are the surface's in `CarGlb.SURFACES`. On the body both surfaces are only those values.
 - Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
   brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
   (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own

@@ -51,7 +51,8 @@ const SURFACES := {
 	"alloy_painted": Vector3(0.4, 0.5, 0.8),
 	"alloy_polished": Vector3(0.15, 0.5, 0.85),
 	"steel": Vector3(0.25, 0.5, 0.9),
-	"brake_disc": Vector3(0.35, 0.5, 0.8),
+	"brake_disc": Vector3(0.35, 0.5, 0.8),         # on the wheels: the common brake disc (DISC), its bare steel
+	"brake_disc_drilled": Vector3(0.35, 0.5, 0.8), # the same with drilled holes
 	"mirror": Vector3(0.03, 0.5, 1.0),
 }
 const SURFACE_CLASSES := ["trim", "chrome", "rubber"]
@@ -66,6 +67,18 @@ const TYRE := {
 	"bump": 1.0, "fill": 0.8,
 }
 const TYRE_PICTURES := ["side", "side_blur", "tread", "tread_blur"]
+## The brake discs of all models: the wheels' materials with a surface of DISC_PICTURES (_is_disc). As with the tyres their own
+## colour and texture are not used; the shader (DISC_FRAG_GLSL) lays the picture of assets/disc/ (tools/disc_texture.py) on them
+## by the place on the wheel. Bare steel has the surface's SURFACES values, rust those of `rust` (roughness, specular, metallic).
+## bump: × the picture's slopes (1 = as drawn, in metres). The turning marks run around the disc, so a light is mirrored as a bright
+## fan along the radius, not as a round spot: `sun` = the highlight's GGX alpha around the disc (small: a narrow fan) and along
+## the radius; `fan` = the same for the sky, × the mirrored surroundings: beside the fan, in its middle (the radius that points
+## up or down), its sharpness (a power: higher = narrower).
+const DISC := {
+	"bump": 1.0, "rust": Vector3(0.9, 0.2, 0.0),
+	"sun": Vector2(0.14, 0.55), "fan": Vector3(0.7, 1.6, 6.0),
+}
+const DISC_PICTURES := {"brake_disc": ["plain", 1.0], "brake_disc_drilled": ["drilled", 12.0]}     # the picture, its repeats around
 
 static var _dir: Variant = null         # the option's value ("" = off), read once
 static var _states := {}                # car -> its parsed GLTFState (every instance is generated from it), null = unusable
@@ -171,8 +184,13 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 			var xf: Transform3D = q[1]
 			var mi := _instance(m, q, Transform3D(xf.basis, xf.origin - hub[k] + off), true, mats)
 			(w.spin as Node3D).add_child(mi)
+			var hub_m: Vector3 = xf.affine_inverse() * (hub[k] as Vector3)
+			var disc := _disc_dim(mi.mesh, hub_m)
+			if disc.y > 0.0:
+				mi.set_instance_shader_parameter("disc_hub", hub_m)
+				mi.set_instance_shader_parameter("disc_dim", disc)
 			if not range(mi.mesh.get_surface_count()).any(func(i: int) -> bool: return _is_tyre(mi.mesh.surface_get_material(i))): continue
-			mi.set_instance_shader_parameter("tyre_hub", xf.affine_inverse() * (hub[k] as Vector3))
+			mi.set_instance_shader_parameter("tyre_hub", hub_m)
 			mi.set_instance_shader_parameter("tyre_dim", dim)
 			w.glb_tyres.append(mi)
 	m.apply_look()                   # the settings and lights as they are now on the new materials
@@ -254,6 +272,21 @@ static func _tyre_dim(wheel: Array, hub: Vector3, sx: float) -> Vector4:
 		if absf(p.z) < 0.65 and p.y > (r0 + r1) * 0.5: lo = minf(lo, p.x); hi = maxf(hi, p.x)
 	return Vector4(r0, r1, (lo + hi) * 0.5, hi - lo) if hi > lo else Vector4(r0, maxf(r1, 0.01), 0.0, 0.2)
 
+## Whether a wheel's material is a brake disc (DISC). On the body the same surfaces are plain SURFACES values.
+static func _is_disc(src: Material) -> bool:
+	return _class_of(src) in SURFACE_CLASSES and DISC_PICTURES.has(src.resource_name.get_slice("__", 2))
+
+## The inner and outer radius of a mesh's brake disc about the wheel's centre `hub` (both in the mesh's space, whose x is the
+## axle), zero without a disc.
+static func _disc_dim(mesh: Mesh, hub: Vector3) -> Vector2:
+	var r0 := INF; var r1 := 0.0
+	for i in mesh.get_surface_count():
+		if not _is_disc(mesh.surface_get_material(i)): continue
+		for v: Vector3 in mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
+			var r := Vector2(v.y - hub.y, v.z - hub.z).length()
+			r0 = minf(r0, r); r1 = maxf(r1, r)
+	return Vector2(minf(r0, r1 - 0.001), r1) if r1 > 0.0 else Vector2.ZERO
+
 static func _instance(m: CarMesh, part: Array, xf: Transform3D, wheel: bool, mats: Dictionary) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = part[2]; mi.mesh = part[0]; mi.transform = xf; mi.layers = CarMesh.CAR_LAYER
@@ -295,9 +328,10 @@ static func _surface_of(src: Material) -> Vector4:
 ## The car material of one GLB material on one car (each car has its own daylight, lights and glow values).
 static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMesh) -> ShaderMaterial:
 	var tyre := wheel and _is_tyre(src)
-	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre
+	var disc := wheel and _is_disc(src)
+	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre and not disc
 	var sm := ShaderMaterial.new()
-	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy, tyre))
+	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy, tyre, disc))
 	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find(_class_of(src)))
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
@@ -319,6 +353,13 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 		sm.set_shader_parameter("tyre_side_look", Vector3(TYRE.side_albedo, TYRE.side_roughness, TYRE.side_specular))
 		sm.set_shader_parameter("tyre_tread_look", Vector3(TYRE.tread_albedo, TYRE.tread_roughness, TYRE.tread_specular))
 		sm.set_shader_parameter("tyre_k", Vector2(TYRE.bump, TYRE.fill))
+	if disc:
+		var pic: Array = DISC_PICTURES[src.resource_name.get_slice("__", 2)]
+		for p: String in ["col", "dat"]: sm.set_shader_parameter("disc_" + p, load("%s/%s_%s.png" % [GamePaths.DISC, pic[0], p]))
+		sm.set_shader_parameter("disc_k", Vector2(DISC.bump, pic[1]))
+		sm.set_shader_parameter("disc_rust", DISC.rust)
+		sm.set_shader_parameter("disc_sun_a", DISC.sun)
+		sm.set_shader_parameter("disc_fan", DISC.fan)
 	m.look.append([sm, sm.shader, sm.shader])         # "Car materials" off: there is no unlit version
 	return sm
 
@@ -340,20 +381,21 @@ static func _peak(t: Texture2D) -> float:
 ## texture, repeated, drawn opaque unless the material is cut out by alpha; its normal map; on the wheels the values of
 ## TYRE_LIT_SHADER (near-black rubber, neutral metal rims); the named surface's values (SURFACES); the glow by the
 ## lamp's name instead of the tail mask and the lamp radius. No wheel wells are cut out (`wells` stays 0). `tyre`: the
-## variant for the tyres (TYRE), the only one with its pictures and instance uniforms.
-static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool) -> String:
+## variant for the tyres (TYRE), the only one with its pictures and instance uniforms. `disc`: the same for the brake discs
+## (DISC), which also have a sun highlight of their own and the sky's fan.
+static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool, disc: bool) -> String:
 	var s := CarMesh.BODY_LIT_SHADER
 	var swaps := [
-		["uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;", GLB_GLSL + (TYRE_GLSL if tyre else "")],
-		["void fragment() {\n", GLB_FUNC_GLSL + "void fragment() {\n"],
+		["uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;", GLB_GLSL + (TYRE_GLSL if tyre else "") + (DISC_GLSL if disc else "")],
+		["void fragment() {\n", GLB_FUNC_GLSL + (DISC_FUNC_GLSL if disc else "") + "void fragment() {\n"],
 		["	vec2 msz = vec2(textureSize(mat_tex, 0));\n", ""],
 		["	float mlod = log2(max(max(length(dFdx(UV * msz)), length(dFdy(UV * msz))), 1e-6));\n", ""],
 		["vec4 c = texture(albedo_tex, UV);", "vec2 guv = UV * uv_xf.xy + uv_xf.zw;\n"
 			+ "	vec4 c = texture(albedo_tex, guv) * albedo_col;\n	if (!glb_cut) c.a = 1.0;"
-			+ (NORMAL_GLSL if normal_map else "") + (TYRE_FRAG_GLSL if tyre else "")],
+			+ (NORMAL_GLSL if normal_map else "") + (TYRE_FRAG_GLSL if tyre else "") + (DISC_FRAG_GLSL if disc else "")],
 		["cls_fetch(UV, mlod, ids, cw);", "ids = ivec4(glb_cls); cw = vec4(1.0, 0.0, 0.0, 0.0);"],
 		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);\n" + ("	c.rgb = t_col; e = t_look;\n" if tyre else "")
-			+ "	if (glb_surf.w > 0.0) surface_values(a, e);"],
+			+ "	if (glb_surf.w > 0.0) surface_values(a, e);" + ("\n	c.rgb = d_col; disc_values(d_steel, a, e);" if disc else "")],
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
 		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
@@ -361,6 +403,9 @@ static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool) -> St
 		["metal_env(md) * mf;", "metal_env(md) * mf * mix(1.0, mix(glb_shape.x, glb_shape.y, smoothstep(glb_shape.z, glb_shape.w, md.y)), glb_cutk(c.rgb));"],
 		["fill_amb * fw;", "fill_amb * fw * " + ("tyre_k.y;" if tyre else "(glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);")]]
 	if tyre: swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	tyre_n = NORMAL;\n"])
+	if disc:
+		swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	disc_n = NORMAL;\n"])
+		swaps.append(["sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);\n		}\n", DISC_SPEC_GLSL])
 	if double_sided: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
 	for r: Array in swaps:
 		if s.count(r[0]) != 1: push_error("%s: BODY_LIT_SHADER changed, not found once: %s" % [OPTION, r[0]])
@@ -473,3 +518,83 @@ const TYRE_FRAG_GLSL := """
 	vec3 t_col = vec3(mix(tyre_tread_look.x * t_tread, tyre_side_look.x * t_side, t_w));
 	vec3 t_look = vec3(mix(tyre_tread_look.yz, tyre_side_look.yz, t_w), 1.0);
 	NORMAL = normalize(NORMAL - tyre_k.x * (VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * t_grad, 0.0)).xyz);"""
+## The disc variant's uniforms; mpos and disc_n in the mesh's space as for the tyre. A wheel's mesh can hold tyre and disc: the
+## engine gives a mesh one set of instance uniform slots for all its materials, so these are numbered behind the tyre's three.
+const DISC_GLSL := """
+uniform sampler2D disc_col : source_color, filter_linear_mipmap_anisotropic, repeat_enable;     // assets/disc/
+uniform sampler2D disc_dat : filter_linear_mipmap_anisotropic, repeat_enable;     // slopes (outwards, along u), bare steel; linear
+uniform vec2 disc_k = vec2(1.0, 1.0);                    // CarGlb.DISC bump; the picture's repeats around
+uniform vec3 disc_rust = vec3(0.9, 0.2, 0.0);            // CarGlb.DISC: roughness, specular, metallic
+uniform vec2 disc_sun_a = vec2(0.14, 0.55);              // alpha around the disc, along the radius
+uniform vec3 disc_fan = vec3(0.7, 1.6, 6.0);             // beside the fan, in its middle, sharpness
+instance uniform vec3 disc_hub : instance_index(3) = vec3(0.0);            // the wheel's centre
+instance uniform vec2 disc_dim : instance_index(4) = vec2(0.08, 0.15);     // CarGlb._disc_dim: inner, outer radius
+varying vec3 disc_n;"""
+const DISC_FUNC_GLSL := """// from the steel's values (surface_values) to the rust's, st = 1: bare steel. a: the lamp reflections and the tunnel look
+void disc_values(float st, inout vec4 a, inout vec3 e) {
+	e.xy = mix(disc_rust.xy, e.xy, st);
+	a = vec4(max(e.x, 0.3), e.y, mix(disc_rust.z, a.z, st), 0.0);
+}
+// sun_specular for turned steel: GGX with one alpha around the disc and one along the radius er (world space), with Smith's
+// visibility for the same two; the sun's brightness, knee and colour as there. The highlight lies where the half vector has
+// no part around the disc: along a radius that depends on sun and view only, so it stands still while the wheel turns
+vec3 disc_sun(vec3 n, vec3 v, vec3 er, vec3 f0) {
+	float nl = dot(n, sun_dir);
+	if (nl <= 0.0) return vec3(0.0);
+	float nv = clamp(dot(n, v), 0.001, 1.0);
+	vec3 t = normalize(cross(n, er));
+	vec3 b = cross(t, n);
+	vec3 h = normalize(sun_dir + v);
+	vec2 al = max(disc_sun_a, vec2(sun_min_a));
+	float dd = dot(vec3(dot(h, t) / al.x, dot(h, b) / al.y, dot(h, n)), vec3(dot(h, t) / al.x, dot(h, b) / al.y, dot(h, n)));
+	float dn = 1.0 / (PI * al.x * al.y * dd * dd);
+	float vis = 0.5 / (nl * length(vec3(al.x * dot(v, t), al.y * dot(v, b), nv))
+			+ nv * length(vec3(al.x * dot(sun_dir, t), al.y * dot(sun_dir, b), nl)));
+	vec3 f = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(v, h), 0.0, 1.0), 5.0);
+	vec3 sp = f * (dn * vis * nl);
+	float m = max(max(sp.r, sp.g), sp.b);
+	if (m <= 0.0) return vec3(0.0);
+	return sun_spec.w * sun_knee(m * sun_bright()) * (sp / m) * sun_hue();
+}
+"""
+## The disc's colour (d_col), bare steel (d_steel), the radius outwards (d_er) and the bent normal from the place on the wheel,
+## as TYRE_FRAG_GLSL does it for the sidewall. A modelled edge or hat, facing away from the axle, gets the picture's outermost
+## row, plain rust.
+const DISC_FRAG_GLSL := """
+	vec3 d_p = mpos - disc_hub;
+	float d_r = max(length(d_p.yz), 1e-4);
+	vec3 d_er = vec3(0.0, d_p.yz / d_r);
+	vec3 d_axis = normalize(disc_n);
+	float d_face = step(0.5, abs(d_axis.x));
+	vec3 d_dx = dFdx(mpos) * d_face;
+	vec3 d_dy = dFdy(mpos) * d_face;
+	float d_s = d_axis.x < 0.0 ? -1.0 : 1.0;
+	float d_h = disc_dim.y - disc_dim.x;
+	vec3 d_et = vec3(0.0, d_s * d_p.z, -d_s * d_p.y) / d_r;     // d position / d angle, per metre
+	vec2 d_uv = vec2(atan(-d_s * d_p.z, d_p.y) / TAU * disc_k.y, clamp(1.0 - (d_r - disc_dim.x) / d_h, 0.002, 0.998) * d_face);
+	d_uv.y = max(d_uv.y, 0.002);
+	vec2 d_gx = vec2(dot(d_et, d_dx) / (d_r * TAU) * disc_k.y, -dot(d_er, d_dx) / d_h);
+	vec2 d_gy = vec2(dot(d_et, d_dy) / (d_r * TAU) * disc_k.y, -dot(d_er, d_dy) / d_h);
+	vec3 d_col = textureGrad(disc_col, d_uv, d_gx, d_gy).rgb;
+	vec3 d_dat = textureGrad(disc_dat, d_uv, d_gx, d_gy).rgb;
+	float d_steel = d_dat.b * d_face;
+	vec3 d_grad = d_face * ((d_dat.r * 2.0 - 1.0) * d_er + (d_dat.g * 2.0 - 1.0) * d_et);     // the height's slope, in the mesh's space
+	NORMAL = normalize(NORMAL - disc_k.x * (VIEW_MATRIX * vec4(MODEL_NORMAL_MATRIX * d_grad, 0.0)).xyz);"""
+## In place of the body shader's sun highlight, and after it the sky's fan: the radius that points up (or down) on the disc mirrors
+## the bright sky, the ones beside it the dark road and scenery. Godot's path mirrors one even mean of them at this roughness, so
+## that mean is × disc_fan by the radius' angle to the world's up. ALBEDO and METALLIC that make the metal's mirrored share × f and
+## keep the diffuse one. Not in tunnels: there is no sky above.
+const DISC_SPEC_GLSL := """vec3 dw_er = normalize(MODEL_NORMAL_MATRIX * d_er);
+			sun_hl += refl_k * d_steel * disc_sun(normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz),
+					normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz), dw_er, f0);
+		}
+		{
+			vec3 ax = normalize(MODEL_NORMAL_MATRIX * vec3(1.0, 0.0, 0.0));
+			vec3 up = vec3(0.0, 1.0, 0.0) - ax * ax.y;
+			float al = abs(dot(normalize(MODEL_NORMAL_MATRIX * d_er), up)) / max(length(up), 1e-3);
+			float f = mix(1.0, mix(disc_fan.x, disc_fan.y, pow(al, disc_fan.z)), d_steel * (1.0 - tunnel));
+			float k = 1.0 - METALLIC + METALLIC * f;
+			ALBEDO *= k;
+			METALLIC *= f / k;
+		}
+"""

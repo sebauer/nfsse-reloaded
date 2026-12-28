@@ -16,6 +16,7 @@ const REIMAGINED_ASSETS := "res://assets/reimagined"
 const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
 const TYRE := "res://assets/tyre"
+const DISC := "res://assets/disc"
 
 ## The car specs (PBS values) of car `id`.
 static func car_json(id: String) -> String:
