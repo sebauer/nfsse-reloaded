@@ -34,6 +34,7 @@ static var sides_on := true
 var wide_tex: Texture2D        # left part + dash + right part in one texture, so the joins filter like any other texel; null = none
 var side_w := 0.0              # width of each part (art pixels)
 var side_mirror := Rect2()     # the completed interior mirror (art pixels)
+var side_gear := Rect2()       # sides.json "gear": the framed field inside the gate picture (art pixels), empty = none
 var door := {}                 # sides.json "door_mirror" ({} = none): glass rect and outline, its camera's eye, yaw, pitch, fov
 var door_texture: Texture2D    # the picture in the door mirror's glass (a SubViewport of main.gd)
 var _door_uv := PackedVector2Array()       # the glass outline in the picture, left and right swapped
@@ -196,6 +197,7 @@ func _load_sides() -> void:
 	all.fix_alpha_edges()
 	var r: Array = d["mirror"]["rect"]
 	side_mirror = _corners(r); side_w = float(w)
+	side_gear = _corners(d["gear"]) if d.has("gear") else Rect2()
 	wide_tex = ImageTexture.create_from_image(all)
 	door = d.get("door_mirror", {})
 	_door_outline.clear(); _door_uv.clear()
@@ -300,6 +302,7 @@ func _draw() -> void:
 	_tach(); _speedo()
 	_shape(str((side["tach"] as Array)[f]), dash_mod); _shape(str((side["speedo"] as Array)[f]), dash_mod)
 	_gear_lever()
+	draw_set_transform(a.position, 0.0, Vector2(k, k))     # (the lever may have moved it)
 	_lights()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -383,7 +386,16 @@ func _gear_lever() -> void:
 	if c >= 14: knob = Vector2i(_pt(pts[from]))
 	elif c == 13: knob = Vector2i(int(_pt(pts[from]).x), pv.y)
 	elif c == 12: knob = Vector2i(int(_pt(pts[to]).x), pv.y)
-	_shape(str(g["gate"]), dash_mod)
+	if sides_shown() and side_gear.has_area():
+		# Reloaded: with the side art in the middle of the place the map has when it is on (hud.gd). Only the gate's
+		# framed field: the rest of its picture is the dashboard round the old place
+		var a := art_rect(); var k := a.size.x / ART_SIZE.x
+		var at := GameHud.MAP_BUF_AT + ((GameHud.MAP_BUF_SIZE - side_gear.size) * 0.5).floor() + Vector2(map_shift(), 0.0)
+		draw_set_transform(a.position + (at - side_gear.position) * k, 0.0, Vector2(k, k))
+		var s: Dictionary = (info["shapes"] as Dictionary)[g["gate"]]
+		draw_texture_rect_region(tex[g["gate"]], side_gear,
+				Rect2(side_gear.position - Vector2(float(s["x"]), float(s["y"])), side_gear.size), dash_mod)
+	else: _shape(str(g["gate"]), dash_mod)
 	var boot: Array = g["boot"]
 	if boot.size() == 3 and tex.has(str(g["knob"])):
 		# leather boot in three sizes and the knob, spread from the pivot to 3/4 of the way to the knob position

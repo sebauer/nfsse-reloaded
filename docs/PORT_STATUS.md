@@ -626,7 +626,9 @@ the code) and the cockpit archive:
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
 - Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
   from the EXE's table; the digital speedometer of the Corvette and the Warrior.
-- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change.
+- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change; none while the map is on, as in
+  the game. Reloaded: with side art that has `gear` (the framed field in the gate picture, art coordinates, corners
+  inclusive) it is shown where the map would be, at the window's right edge.
 - Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle. With side art the
   mirror is whole: same picture scale, the fov grows with the width (Viper 99 -> 198 columns: 70 -> 109 degrees),
   straight back stays in the middle.
