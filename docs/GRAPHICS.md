@@ -1165,7 +1165,7 @@ as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare).
 - Open: the HDRI's own sun only shares the scene sun's heading (the hero sky draws a sun at the scene sun's
   direction, where the sun glare stands too); the HDRI is graded by the Look like the horizon picture (its roll-off
   below 1 was tuned for the linear tonemapper). The car's clear coat mirrors the HDRI since 2026-12-18 (before: its
-  "Sky in coat" and "Coat limit" still read the horizon picture; see "Car materials", "What the paint reflects in the
+  "Coat limit" still read the horizon picture; see "Car materials", "What the paint reflects in the
   Reimagined").
 
 What it does:
@@ -2192,8 +2192,8 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   or, with "Reflect scenery" off, with the sky's radiance cubemap. Godot's reflectance there is f0 + (f90 − f0) ×
   the environment BRDF's Fresnel part with f90 = clamp(50 f0); the shader sets f0 = 0.04 × "Coat reflection" ×
   coat × reflection strength (SPECULAR = √(f0 / 0.16)): at 1 exactly Schlick 0.04 ... 1; the default 3 (F0 0.12)
-  is art-directed, and so are "Sky in coat" (the horizon picture added above the horizon line), "Horizon in coat" and
-  "Coat limit" (a soft knee on bright sky and scenery, 0.5 by default); the first two are 0 by default ("Probe at maximum" below, docs/LIGHTING.md 1.4).
+  is art-directed, and so is "Coat limit" (a soft knee on bright sky and scenery, 0.05 by default; "Probe at maximum" below,
+  docs/LIGHTING.md 1.4).
   The base colour × (1 − that reflectance). Until 2026-12-16 the coat was damped (f0 0.007, f90 0.35, `COAT_SKY_GAIN` 0.35 / 50) because a
   sunlit white surface and the LDR sky picture are both about 1.0; that strength (0.175 in the new units,
   `COAT_LAMP_GAIN`) is kept where the probe may mirror lamps: in tunnels (by the tunnel amount) and in "dark"
@@ -2215,20 +2215,23 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   the coat reflects the cubemap's colour below the horizon picture (its bottom colour, the sea on the coast
   tracks) at grazing angles on the lower sides; the probe shows the real ground.
 - Probe at maximum (2026-12-27, the owner's decision): the paint mirrors the "Reflect scenery" probe at `COAT_SKY_GAIN` 3 and
-  nothing painted: `SKY_BOOST` and `HORIZON_GAIN` are 0, `COAT_KNEE` is 0.05 (before: 1.15, 0.225, 0.9, 0.12). "Sky in coat" and
-  "Horizon in coat" draw the horizon picture, which knows no trees or hills. On AL2 seg 387 they were about four times
-  as strong on the bonnet as all real scenery in the reflection, and the car looked like chrome. The sliders, options and
-  the code stay; `--coatsky=1.15 --skyboost=0.225 --horizon=0.9 --coatknee=0.12` gives the old values (with `--roughness=0`).
+  nothing painted, with `COAT_KNEE` 0.05 (before: 1.15 and 0.12). The two painted sky terms it had on top until then ("Sky in coat",
+  "Horizon in coat") were removed: they drew the horizon picture, which knows no trees or hills, about four times as strong on the
+  bonnet as all real scenery in the reflection (AL2 seg 387), and the car looked like chrome.
   - The gain above 1 still goes in tunnels and dark scenes (`coat_gain()`), so there the coat is as before.
-  - The coat limit 0.05 (the owner's decision, 2026-12-27) holds down bright skies and clouds (CY1), in the paint and in the
-    painted sky of glass and lenses (`MAT_LOOK`, unchanged).
+  - The coat limit 0.05 (the owner's decision, 2026-12-27) holds down bright skies and clouds (CY1). Paint only: glass and
+    lenses are not limited.
   - The limit's estimate and the opponents' less blue sky (`sky_swap`) read the horizon picture as soft as the paint mirrors
     (`env_est_soft`, `ENV_SOFT` 1.5 rad per roughness: 12 directions, in the picture's mip levels). Read sharp, the picture's
     hills and clouds stood in the paint although its reflection was soft (ZR1, CY1 seg 60). At roughness 0 as before.
   - Cars without a probe of their own (opponents) mirror the player's within its box (`PROBE_SIZE`), outside it the sky alone.
-    Where the sky is blue, `sky_swap` ("Metallic base coat" below) draws most of what their paint mirrors above the horizon from the
-    sky picture, in the box too. Both at the same gain and through trees and hills.
-  - The numbers in the points below were measured with the painted sky on.
+    In the box they show the real trees and hills as the player's car does; outside it, where the sky is blue, `sky_swap`
+    ("Metallic base coat" below) draws most of what they mirror above the horizon from the sky picture, through trees and hills.
+  - Glass and lamp lenses follow the same day (the owner's decision): their painted sky (`MAT_LOOK` "sky") was removed, and
+    glass mirrors the probe at F0 0.10 (specular 0.79; before 0.058). A pane's two surfaces give about 0.08, the paint has 0.12.
+    The painted sky drew the white streaks along the window edges and lit the glass in deep shade. ZR1, mean / p99 brightness of the
+    glass (of 255): AL2 seg 387 51 / 133 -> 23 / 58, CY1 seg 60 79 / 119 -> 87 / 119, AL1 seg 925 (shade) 34 / 112 -> 8 / 22.
+  - The numbers in the points below were measured with the painted sky still in paint and glass.
 - What the paint reflects in Reimagined (checked 2026-12-18 with the inspection camera, CL1 `pch`, by tinting
   one source at a time and looking at close-ups of bonnet, door and boot). Godot's specular path (the coat's F0, the
   base's specular, glass, chrome) reflects the "Reflect scenery" probe and, outside it or with the probe off, the
@@ -2236,15 +2239,15 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   included): the HDRI tinted magenta turned the whole paint magenta, clouds and all. The probe renders the scenery
   within `PROBE_MAX_DISTANCE` (250 m), the Reimagined sea and landscape included where they are that near (tinted red:
   red bands on the side and the rear pillar towards the sea), and the sky beyond; the small things of
-  `ReimaginedMaterial.DETAIL_LAYER` (grass, scatter) not. But "Sky in coat" (the coat's extra sky, emission) and the
+  `ReimaginedMaterial.DETAIL_LAYER` (grass, scatter) not. But the painted sky (removed since) and the
   "Coat limit"'s estimate of the reflected radiance still mapped the game's horizon picture, which Reimagined
   does not draw (`CarMesh.sky_material` was set by `_set_horizon` and never replaced): the picture tinted green
   showed green on bonnet, wing and door (up to 20 ... 36 of 255), and the knee measured the darker picture instead of
   the HDRI. Fix: with the HDRI sky `main.gd` hands its material to `CarMesh.sky_material`; the body shader's
   `hdri_sky` samples the panorama exactly as `SKY_SHADER` (grade, exposure, contrast, the HDRI sun's cap, the deeper
   zenith blue, roll-off; not the drawn sun disc, the sun glint is the coat's sun), `sky_top` is the HDRI's zenith
-  blue (`ReimaginedMaterial.sky_zenith_color`: the median of samples at 50 ... 80° elevation away from the HDRI's sun, for
-  the level normalisation), `sky_horizon` its horizon (`haze_auto_color`); below the horizon the knee's estimate is
+  blue (`ReimaginedMaterial.sky_zenith_color`: the median of samples at 50 ... 80° elevation away from the HDRI's sun, now for
+  the metallic base's surroundings), `sky_horizon` its horizon (`haze_auto_color`); below the horizon the knee's estimate is
   the HDRI's horizon × `SKY_GROUND_EST` (0.4; the probe shows road and ground there). The green test shows nothing on
   the paint afterwards. The HDRI's sun is turned before the coats read it (signal order in `main.gd`), and the sun
   glare reads a painted sun row only from the horizon picture. Side effect: the knee now sees the brighter HDRI
@@ -2270,31 +2273,14 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   grey and every paint above about 0.06 is unchanged. The fill (and every later art-directed term of this round) is ×
   `boost_w` = `CarMesh.boost_weight()`: 0 in "dark" scenes, daylight ^ `COAT_BOOST_FADE_POW` in tunnels, so night
   scenes and tunnels keep the old look; the floor is the paint's colour and applies everywhere. Both looks.
-- Horizon in coat (2026-12-18, the Forza / GT paint signature; "Horizon in coat", `HORIZON_GAIN` 0.6 (0.9 since "Dark paints" below, 0 since "Probe at maximum" above),
-  `--horizon=<k>`, 0 ... 2): towards grazing angles the coat mirrors more than "Sky in coat"'s Fresnel gives (the
-  sides got darker towards grazing): weight `HORIZON_GAIN` × (1 − N·V) ^ `HORIZON_POW` (2, 4 since "Dark paints"; 0 head-on, so the bonnet
-  and roof seen from above keep "Sky in coat"'s tuning), above the horizon line the same shaped sky as "Sky in coat"
-  (× `sky_level`, × the coat limit), below it the ground: `GROUND_ALBEDO` (0.12, 0.03 since "Dark paints") × (the sun's luminance × the sine of
-  its elevation + the ambient), a grey road lit like the scene; the line between them is `SKY_EDGE` (crisp). So a
-  bright band runs along the upper doors and sills and the lower doors show the road; the grass hill the probe
-  mirrors at grazing angles (an olive band on pillars and the rear window that read as yellow trim) is no longer the
-  only reflection there. Emission on top of Godot's reflection, capped with "Sky in coat" at 1 − the coat's own
-  reflectance, × coat × reflection strength × `boost_w`; it shows no lamps (sky and a flat ground only).
-  Side faces only (coat fix, 2026-12-18): × (1 − smoothstep(`HORIZON_UP` 0.3, 0.65, the normal's world y)). The
-  line exists only where the reflection straddles the horizon; roof, boot lid and bonnet seen from the chase cam are
-  grazing too but mirror only sky, so the term made them a mirror of the horizon picture's clouds (and washed CY1's
-  boot cyan). Up-facing panels are back to "Sky in coat" alone, as calibrated before the term.
 - Dark paints (2026-12-18, the owner: a black Diablo 10 ... 20 m ahead on CL1 Reimagined, seg 1300, read as a uniform
   silver-grey "mirror blob", no dark paint and no form). Found with flag-only shots (inspection camera at 12 ... 15 m,
   each term switched off alone, the linear difference × 8): the coat on Godot's path (probe and sky) varies with the
-  shape (sky on the roof, the sunlit hill on the deck, road on the sides); "Horizon in coat" was a flat grey over the
-  whole rear face and every side face, because those faces mirror the road and the term added its ground colour
-  (`GROUND_ALBEDO` 0.12 × the scene's light) on top of the probe, which already shows the real road there, with a weight
-  (1 − N·V)² broad enough to reach face-on panels (0.15 at N·V 0.5); and the paint value floor 0.02 lifted the Diablo's
+  shape (sky on the roof, the sunlit hill on the deck, road on the sides); a painted road and sky at grazing angles (removed
+  since, "Probe at maximum" above) was a flat grey over the rear and side faces, on top of the probe, which already shows the real
+  road there; and the paint value floor 0.02 lifted the Diablo's
   and the Corvette's sides (median 0.009 linear) to about 0.022 and flattened their painted shading (0.005 ... 0.03)
-  into 0.02 ... 0.036. Car fill light, "Sky in coat" and the flakes add little there. Fix: `GROUND_ALBEDO` 0.03 (a dark
-  hint only; the probe shows the road), `HORIZON_POW` 4 with `HORIZON_GAIN` 0.9 (closer to Schlick's ^ 5: 0.37 at N·V 0.2,
-  was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), `PAINT_FLOOR` 0.01 (0.009 -> 0.013; paints above about 0.04 change
+  into 0.02 ... 0.036. Car fill light and the flakes add little there. Fix: `PAINT_FLOOR` 0.01 (0.009 -> 0.013; paints above about 0.04 change
   by less than 3 %). The black and dark green bodies are dark again with their shading, the reflections sit on the
   grazing faces (sky on roof and deck, the road on the sides) and glass and body separate. Unchanged by eye: DVIPER bonnet
   (mean difference 0.9 / 255), DVIPER side and chase, F512TR; classic AL1 the rear a little darker. What stays: where the
@@ -2328,10 +2314,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   `RUBBER_FILL` 0.15 of the car fill light; the rim fully neutral (`RIM_DESAT` 1) with `RIM_METALLIC` 0.6 /
   `RIM_ROUGHNESS` 0.25 (with the full desaturation the metal stays neutral grey, a real highlight, clear contrast
   to the black tyre). Glass and lamp
-  lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, sky, diffuse): glass 0.06 / 0.6 (F0
-  0.058) / sky 0.6 / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 0.4 / 1 (smooth like a
-  coat); "sky" adds the shaped coat sky above the horizon line as emission (Schlick F0 0.04 with `SKY_FRESNEL_POW`, ×
-  `sky_level`, × the coat limit), so windscreens show sky and clouds. The flakes' sparkle up close is in the paint's
+  lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, diffuse): glass 0.06 / 0.79 (F0
+  0.10; 0.6 until 2026-12-27) / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 1 (smooth like a
+  coat). Chrome has roughness 0.03 there since 2026-12-27 (polished, the owner's decision; before 0.3), specular and metallic as
+  before. It mirrors as much as its texel is bright, and the cars' chrome texels are dark (0.01 ... 0.04 linear, exhaust
+  tips), except TRAFFC's sill strips (0.6). The flakes' sparkle up close is in the paint's
   hue at full value (30 % white) × `FLAKE_SPARK` 0.25 instead of × the paint colour (on dark paints it was invisible).
   The car fill light reaches the tyres' outer faces too. All of it × `boost_w`; the lamp reflections (`LIGHT_GLSL`) and the tunnel look keep the old class and wheel values
   (`MAT_PARAMS`, the old rim mask), so no lamp gets brighter in any class.
@@ -2345,7 +2332,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     Fresnel). The sun's part is computed in `light()`, so it has the sun's shadows. The surroundings' part is the ambient
     (and the car fill light) the paint gets anyway, spread by direction (`metal_env`: sky overhead, horizon and ground, mean
     luminance 1, so it moves light instead of adding it), × 1 − `METAL_FLOP` 0.35 × (1 − N·V)³. The three
-    levels come from the coat's sky colours (`sky_top`, `sky_horizon`) and a road of `METAL_GROUND_ALBEDO` 0.08 in the
+    levels come from the sky's colours (`sky_top`, `sky_horizon`) and a road of `METAL_GROUND_ALBEDO` 0.08 in the
     scene's light, compressed (`METAL_ENV_CONTRAST` 0.6, `METAL_ENV_RANGE` 0.6 ... 2) and neutral (`METAL_ENV_SAT`
     0; the ambient has a colour already). With 0.18 as ground AL1's road was twice as bright as its sky picture and lit the
     car from below. The lobe replaces the flakes' coloured sheen; their sparkle up close stays.
@@ -2362,12 +2349,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     turns its code into a mesh shader, `_update_sky_dome` copies its uniforms 30 times a second). Every class mirrors it at
     its own roughness, and trees, buildings and bridges stay in front of it at full strength (the first version drew the
     sky over them in the paint). With the recolouring off it matches the real sky to 0.2 / 255 (glass and rims, CL1 Reimagined).
-    "Sky in coat", "Horizon in coat" and the glass's own sky term are desaturated likewise.
-  - The setting is the same for every car, so one probe serves the player's car and the opponents within it. Cars without a probe
-    of their own (opponents, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
+  - The setting is the same for every car, so one probe serves the player's car and the opponents within it. Cars that no
+    probe reaches (opponents outside its box, `in_dome`, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
     there scenery above the horizon is weaker. Rims and chrome (both wheel shaders) have `sky_swap_metal`: rough metal
     mirrors a wide, pale mean of the sky (with SDFGI its reflection), so it works with the sky's mean over the whole turn and takes off
-    only what is too blue; inside the player's probe (`dome_box`) it does nothing, that probe's sky is less blue already.
+    only what is too blue. Inside the player's probe neither does anything: that probe's sky is less blue already.
     The effect is small (AL1, the rim's upper edge, without -> with it: saturation 0.30 -> 0.30 with SDFGI, 0.41 -> 0.40
     without it; visible mainly on the edges that mirror the open sky, without SDFGI): most of the blue on an opponent's rim is the scene's blue
     ambient light on its diffuse share.
@@ -2383,8 +2369,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
 - Light in the shade (2026-12-27; "Light in the shade", `--carshade=<k>`, 0 ... 1, default `CAR_SHADE` 0.55, 1 = off). A car
   in deep shade was as bright as one on a sunlit road, because the car fill light and the surroundings' part of the
   metallic base are the same everywhere. Both are now × a factor (`CarMesh.shade_gain`) between the row's value where no sun
-  reaches the car's surroundings and 1 in the sun. "Sky in coat" and "Horizon in coat" (0 by default) go half of the way (`CAR_SHADE_SKY`
-  0.5); at full strength they left white streaks on roof and pillars next to a dark road. Godot's
+  reaches the car's surroundings and 1 in the sun. Godot's
   ambient and SDFGI are not touched; the mirrored road has its own factor ("Mirrored ground in the shade" below). By the strength of the metallic base; with
   `--metalbase=0` the light is as before.
   - The shade value (`src/car/car_shade.gd`) comes from a table per track: the share of sun at 4 places across the road
@@ -2419,7 +2404,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     F0' = (k R − b) / a. F0 × k alone leaves grazing angles nearly as bright. Metal (chrome, rims): ALBEDO and
     METALLIC that give F0' and keep the diffuse share.
   - Paint, glass, lenses, trim, chrome and wheels. "Coat limit" sees the darkened radiance; the base coat's share
-    (1 − the coat's reflectance) stays; "Horizon in coat"'s road takes the same factor.
+    (1 − the coat's reflectance) stays.
   - Part of "Light in the shade": full at the default 0.55 and below, fading to none at 1, and by the metallic base's strength.
     In tunnels the coat's own fade (`coat_gain()`) or this factor counts, whichever is smaller, never both; deep inside and in "dark" scenes
     the factor is 1, so mirrored lamps keep their strength.
@@ -2461,9 +2446,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   screenshots on CL1, AL1, CL3, both cars, chase near and far; again after the clear coat change on CL1), "Reflect
   scenery", "Reflections × k" slider (0 ... 2, scales specular, the clear coat, metallic and the sun glint),
   "Coat" (0 ... 1, the paint's clear coat strength), "Paint roughness" (0 ... 1, the sharpness of the paint's
-  reflection), "Coat reflection", "Sky in coat", "Coat limit", "Sun glint", "Metallic flakes", "Horizon in coat", "Car fill light", "Light in the shade", "Metallic base" and "Lamp reflections" (docs/LIGHTING.md
-  table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`, `--skyboost=<k>`,
-  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--horizon=<k>`, `--carfill=<k>`, `--carshade=<k>`, `--metalbase=<k>`, `--lampreflect=<k>`, `--matview`
+  reflection), "Coat reflection", "Coat limit", "Sun glint", "Metallic flakes", "Car fill light", "Light in the shade", "Metallic base" and "Lamp reflections" (docs/LIGHTING.md
+  table 2.4). Command line: `--nocarmat`, `--noscenery`, `--reflect=<k>`, `--coat=<k>`, `--roughness=<k>`, `--coatsky=<k>`,
+  `--coatknee=<k>`, `--sunglint=<k>`, `--flakes=<k>`, `--carfill=<k>`, `--carshade=<k>`, `--metalbase=<k>`, `--lampreflect=<k>`, `--matview`
   (the classes in flat colours: paint blue, glass cyan, trim orange, chrome white, rubber brown, light magenta).
 - Cost (M4 Pro, 1600×900, chase view, `--print-fps` = mean over frames 61 ... 900 of a `--shot` run, vsync off):
   car materials about +0.05 ... 0.1 ms (CL1 5.0 -> 5.1 ms, AL1 4.58 -> 4.63 ms), "Reflect scenery" about +0.5 ms
