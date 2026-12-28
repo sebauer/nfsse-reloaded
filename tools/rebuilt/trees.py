@@ -91,11 +91,11 @@ def cypress(i):
 
 def redwood(i):
     """A coast redwood: a fluted reddish trunk, no branch for the first fifteen metres, then drooping ones."""
-    rng = np.random.default_rng(80 + i); m = Mesh("rb_bark"); H, r0 = ((46.0, 1.25), (38.0, 0.85), (54.0, 1.65))[i]; n = (15, 12, 18)[i]; red = (0.200, 0.122, 0.082)
+    rng = np.random.default_rng(80 + i); m = Mesh("rb_redbark"); H, r0 = ((46.0, 1.25), (38.0, 0.85), (54.0, 1.65))[i]; n = (30, 24, 36)[i]; red = (0.235, 0.140, 0.095)
     ys = np.array([-0.6, 0.0, 0.7, 1.8, 4.0, 9.0, 17.0, 28.0, H * 0.82, H]); rr = r0 * np.array([1.75, 1.60, 1.33, 1.14, 1.0, 0.90, 0.75, 0.52, 0.22, 0.03]); an = np.arange(n) / n * 2 * PI; ph = rng.uniform(0, 6, 3)
     v, c = [], []
     for y, r in zip(ys, rr):
-        k = 1 + (0.10 + 0.10 * math.exp(-max(y, 0) / 2)) * np.sin(an * 5 + ph[0]) * 0.6 + 0.05 * np.sin(an * 3 + ph[1] + y * 0.05); v.append(np.stack([r * k * np.sin(an), np.full(n, y), r * k * np.cos(an)], 1)); g = 0.85 + 0.3 * rng.uniform(); c.append(np.tile([*(np.array(red) * g), 0.45 if y < 0.3 else 0.12], (n, 1)))
+        k = 1 + (0.10 + 0.10 * math.exp(-max(y, 0) / 2)) * np.sin(an * 5 + ph[0]) * 0.6 + 0.05 * np.sin(an * 3 + ph[1] + y * 0.05) + 0.030 * np.sin(an * (n // 3) + ph[2] + 0.12 * y); v.append(np.stack([r * k * np.sin(an), np.full(n, y), r * k * np.cos(an)], 1)); g = 0.85 + 0.3 * rng.uniform(); c.append(np.tile([*(np.array(red) * g), 0.45 if y < 0.3 else 0.12], (n, 1)))
         c[-1][:, :3] *= (1 + 0.35 * np.sin(an * 5 + ph[0]))[:, None]
     tr, uv = [], []; W = 2 * PI * r0 / n
     for a in range(len(ys) - 1):

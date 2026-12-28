@@ -17,7 +17,7 @@ OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 SETS = {"asphalt": ("Asphalt015", 1024), "slabs": ("PavingStones136", 1024), "paving": ("rectangular_paving", 1024),
         "granite": ("granite_tile_03", 1024), "stucco": ("white_stucco", 1024), "sand": ("Ground080", 1024),
         "sand_wet": ("damp_beach_sand", 1024), "lawn": ("Grass004", 1024), "mulch": ("yellow_flower_mulch", 1024), "roof_tiles": ("clay_roof_tiles_02", 1024),
-        "gravel": ("gravel_ground_01", 1024), "grime": ("dirty_concrete", 1024), "fabric": ("Fabric030", 512), "manhole": ("ManholeCover009", 512), "grate": ("Grate001", 512)}
+        "gravel": ("gravel_ground_01", 1024), "redbark": ("metasequoia_bark", 1024), "palmbark": ("palm_bark", 1024), "grime": ("dirty_concrete", 1024), "fabric": ("Fabric030", 512), "manhole": ("ManholeCover009", 512), "grate": ("Grate001", 512)}
 # sets of assets/reimagined the look uses as they are: their mean colours
 REIMAGINED = {k: f"{k}/{k}_diff_1k.jpg" for k in ("concrete_wall_008", "weathered_brown_planks", "steel", "marble_cliff_03", "ground037", "dry_ground_rocks")} | {"palm_tree_bark": "props/palm/textures/palm_tree_bark_diff_1k.jpg"}
 

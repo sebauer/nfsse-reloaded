@@ -47,5 +47,5 @@ void fragment() {
 	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = 0.62 + 0.03 * lod; SPECULAR = shine * (1.0 - occ);
 	AO = 1.0 - 0.8 * occ; AO_LIGHT_AFFECT = 0.35;
 	BACKLIGHT = col * vec3(1.0, 1.05, 0.5) * through * (1.0 - 0.7 * occ);
-	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest * 3.5;
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest * 6.0;
 }

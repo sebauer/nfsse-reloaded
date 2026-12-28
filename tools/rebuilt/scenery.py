@@ -707,7 +707,7 @@ class Scenery:
             return True
         streets = self.t["streets"]
         for ri, r in enumerate(self.t["scatter"]):
-            rng = np.random.default_rng(100 + ri); side = -1 if r["side"] == "l" else 1
+            ri = r.get("seed", ri); rng = np.random.default_rng(100 + ri); side = -1 if r["side"] == "l" else 1
             n0, n1 = r["nodes"]; a0, a1 = r["a"]; N = int(r["per_ha"] * (n1 - n0) * 6.0 * (a1 - a0) / 1e4 * 1.5)
             s = rng.uniform(n0, n1, N); a = rng.uniform(a0, a1, N)
             names, w = zip(*[(q, r["shapes"][g] / len(GROUPS.get(g, (g,)))) for g in r["shapes"] for q in GROUPS.get(g, (g,))]); w = np.array(w); pick = rng.choice(len(names), N, p=w / w.sum())
