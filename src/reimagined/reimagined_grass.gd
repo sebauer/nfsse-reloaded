@@ -171,7 +171,7 @@ void fragment() {
 	vec3 col = mix(fresh, dry, smoothstep(0.5, 0.85, dryness) * 0.8);
 	col *= mix(mix(0.8, 0.42, shade), 1.2, height_factor * height_factor * 0.5 + height_factor * 0.5);
 	ALBEDO = mix(col, ground, away);
-	ROUGHNESS = mix(1.0, 0.5, height_factor * (1.0 - away));
+	ROUGHNESS = min(mix(1.0, 0.5, height_factor * (1.0 - away)), 0.95);   // (above: the road's tag, RoadReflections)
 	SPECULAR = 0.3 * height_factor * (1.0 - away);
 	BACKLIGHT = blade_back * height_factor * (1.0 - away);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_ground, 0.0)).xyz);

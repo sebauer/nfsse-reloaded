@@ -199,8 +199,8 @@ void fragment() {
 		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land));
 	}
 #endif
-	// RoadReflections tags the road by roughness 0.99 in the normal-roughness buffer: keep the shore's blend off it
-	r = r > 0.98 ? 1.0 : min(r, 0.97);
+	// RoadReflections tags the road by roughness 0.96 ... 0.99 in the normal-roughness buffer: keep the shore's blend off it
+	r = r > 0.98 ? 1.0 : min(r, 0.95);
 	// towards the horizon: the sky picture's colour in this direction (where the plane ends, the sky goes on)
 	float far = smoothstep(fade.x, fade.y, dist);
 	vec3 vd = -to_cam / max(dist, 1e-3);

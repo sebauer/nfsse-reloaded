@@ -719,7 +719,7 @@ without `--reimagined` this one.
   the horizon; in the sea mist zones the picture carries the horizon fog, so there it goes towards the mist). With
   the haze colour itself (the skyline's mean: CL3 beige #beab80) the open sea turned beige where the game shows its
   painted blue sea, and the far water did not meet the picture (Godot's fog does not touch the sky).
-- The road reflections' roughness tag (0.99) is kept off the shore's blend (the water writes at most 0.97, the land
+- The road reflections' roughness tag (0.96 ... 0.99) is kept off the shore's blend (the water writes at most 0.95, the land
   part 1.0).
 - Per track: CL3's painted sea is a brighter blue under a golden sky, so CL3 has bluer `deep` / `shallow` and
   `reflect` 0.35 (× the sky's mirror picture: at the flat angles from the cliff road the golden sky's reflection
@@ -1137,15 +1137,11 @@ post_fx.gd, LIGHTING.md 1.11.7): that one is the picture's tone and applies with
 With the post effects (merged 2026-12-16; LIGHTING.md 1.11): Reimagined is drawn through the same post chain
 as the game's textures (MSAA 4x, SSAO, the Look's film curve, grade, sun glare). What was fitted:
 
-- **Road gloss.** The reflections of cars, lamps and tunnel lights on the road are postfx's screen-space road
-  reflections also on the Reimagined asphalt: the Reimagined material of a road strip (`TrackSurfaces.road_strips`, the
-  track material's meta "road") writes the same roughness tag (`RoadReflections.ROAD_TAG`) into the normal-roughness
-  buffer; the reflection there follows the asphalt's normal map (slightly broken up). The sheen of the sun and the
-  pool lights is the Reimagined shader's own highlight (`SPEC_CODE`, per pixel from the set's roughness and normal map),
-  not `TrackMaterial.ROAD_SPECULAR` (one roughness, the strip's flat normal): never both, so no double highlight. On
-  road strips the panel's "Road gloss" scales it (`road_gloss`; 1 = `SUN_SPEC` as before, 0 = matte), without the
-  track's base factor (`SUN_SPEC` is the calibration here). The shoulders and the terrain are not road strips: their
-  highlight is always × 1 and they get no reflections, as with the game's textures.
+- **Road gloss.** The broad sheen of the sky, a low sun and the lamps (LIGHTING.md 1.11.8) also lies on the Reimagined asphalt: the
+  Reimagined material of a road strip (`TrackSurfaces.road_strips`, the track material's meta "road") writes the same tag into the
+  normal-roughness buffer and takes the same glow in `light()` (`road_glow`, in `SPEC_CODE`), on the set's own roughness and normal map. Those are its
+  grain: the game road's stones are left out. The old highlight (`SUN_SPEC` × "Road gloss" × the track's base) remains only where
+  "road_sheen" is below 1. The shoulders and the terrain are not road strips: their highlight is always × 1 and they get no reflections.
 - **Alpha to coverage** on every cut-out of the look, as on the game's sprites (`PostFx.A2C_RENDER_MODE`,
   `ALPHA_EDGE` 0): the leaf and frond materials of the plant models, the impostor cards, banners and notice boards
   (`ReimaginedProps._a2c`, `IMPOSTOR_SHADER`), the chain-link mesh (`LINK_SHADER`, its `discard` became an alpha scissor

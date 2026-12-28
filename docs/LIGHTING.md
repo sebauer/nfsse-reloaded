@@ -1583,11 +1583,12 @@ Knobs (panel, all live, "(Modern only)" in Classic; table 2.8): "Look", "Film cu
 The mirror's environments get the same tonemapper, exposure, threshold and grade (`sync_mirror`), not the vignette.
 Cost: the vignette is one in-place compute pass (negligible); AgX costs the same as linear in Godot's tonemap pass.
 
-#### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16)
+#### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16; rough sheen and grain 2026-12-27)
 
-Reloaded only ("Mehr Lametta" part C). The road surface is no longer perfectly matte: a dry, rough asphalt with a
-faint sheen towards the sun and the lamps, and faint screen-space reflections of the cars, lamps, tunnel lights and
-walls. Dry on purpose (no mirror); the base for the later wet track (TODO "rain").
+Reloaded only, Classic and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
+towards grazing views, and its stones break that sheen up near the camera. The owner's words: a rough structure and yet a
+diffuse reflection. A first version of 2026-12-27 (edd66d6: roughness down to 0.12, a water film on CL3 T and in CY1's tunnel, traced
+outlines of rock, lamps and tail lights) looked wet and was dropped. TR4 keeps its flat road of 2026-12-17.
 
 **Which surfaces are road.** `TrackSurfaces.road_strips` (track_surfaces.gd, from the glb's terrain strips, cached per
 track): a strip (`terrain_chunk_<c>_<s>_...`, its `_over<k>` cut pieces included) is road where its centre lies between
@@ -1598,88 +1599,122 @@ road itself 35°). Result on the 16 tracks checked (all but AL22): strips 4 and 
 places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoulders, verges, walls and terrain never.
 `TrackMaterial.apply_to` gives those meshes the road variant of `TRACK_SHADER` (placeholders 2, 4 and the slot of
 `TRACK_LIGHT`, the shared `light()`; its own material per glb material, meta `track_mat_<V>_road`); the skid marks
-take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") keeps the
-tag and the reflections on its asphalt and puts its own highlight into the slot instead of `ROAD_SPECULAR`, scaled
-by "Road gloss" (`TrackMaterial.road_extra`).
+take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") shares the sheen, the tag and the
+reflections (`TrackMaterial.ROAD_FUNCS`); its asphalt's own roughness and normal map are the grain there, without the stones.
 
-**Gloss in `light()`** (sun, pool lights, the red rear light; not the headlights, 1.8):
+**Grain** (`road_grain_at`, changed 2026-12-28): a pattern of stones around 0, part of the surface. It varies the texture's brightness,
+× 1 + `ROAD_GRAIN` 0.27 × pattern (mean 1, standard deviation about 7 %, painted lines half), so it shows in every light: sun, shade and SDFGI's light,
+lamps, headlights, tail lights. The gloss varies only weakly with it, × `ROAD_GRAIN_GLOSS` 0.75 ... 1.25, in the highlight and in the reflections. (Until then it was in the
+gloss alone, × 0.2 ... 1.8: the red light behind the car, mostly gloss, showed pimples and the road beside it none.) No micro normal: a 2° sun
+would turn it into black and white. World-anchored, so it does not swim:
 
 ```
-spec  = GGX(roughness road_roughness() 0.55, F0 ROAD_F0 0.04, Schlick-GGX visibility) × cos × light × ATTENUATION
-        × ROAD_SPEC 0.3 × "Road gloss" × (sun 1, pool lights ROAD_LAMP 0.15)
-w     = min(ROAD_SPEC_WHITE 0.05, ROAD_SPEC_REL 0.5 × brightest channel of this light's diffuse × albedo)
-added = spec × w (1 - exp(-max(spec) / w)) / max(spec)          (soft knee per light, into SPECULAR_LIGHT)
+stones  ROAD_STONE_M 2.2 cm: each its own gloss, duller between them        (weight 1.0)
+noise   3 x = 6.6 cm, 8 x = 18 cm, 30 x = 66 cm                             (0.6, 0.3, 0.2)
 ```
 
-The relative cap keeps the darks dark: without it (first try, knee 0.25 and then 0.05 alone) the moon and the many
-pool lights of TR4 lifted the black asphalt from 3 / 255 to 32 / 255 and the whole road read grey; with it 3 -> 7.
-The diffuse is the same as on every other surface (`light()` uses roughness 1 there); `ROUGHNESS` of the road is
-`RoadReflections.ROAD_TAG` 0.99, which only marks it in Godot's normal-roughness buffer (stored as 126 / 255, every
-other surface of the game 127 or ≤ 121); `SPECULAR` stays 0, so the sky's radiance cubemap adds nothing (in tunnels it
-would show the open sky on the road).
+The road textures' texels are 9.4 cm long (along the road) and 2.0 cm wide (measured from the meshes' uv; CL, AL, CY; TR 9 ... 12 and 2.0 ... 2.5 cm).
+The stones are a quarter of a texel's length: coarser than real grit (about 1 cm), which suits the textures, finer than the texels.
+At 7.5 cm they read as cobbles, at 3 cm with hard edges as a mosaic. Every size fades out
+(`smoothstep(0.5, 1.4)` of pixel / size) before a pixel covers it: the stones some 4 ... 7 m from the chase camera at 900 rows, the noise by about 10, 17 and 32 m. Beyond, the road is evenly rough and has the texture's own colour, equally bright on average.
+
+**The tag.** The reflection pass sees no material, only depth and Godot's normal-roughness buffer. `ROUGHNESS` of the
+road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss
+from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Reimagined, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
+values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Reimagined, the water and the car paint
+are held at 0.95 or below. `StandardMaterial3D` props with a roughness texture cannot be held; the pass takes only surfaces less than about 45°
+from level (`LEVEL_MIN` 0.7) with a road neighbour. The tag survives MSAA (checked with 4x: the resolve picks one sample, it does not
+average). `SPECULAR` stays 0: Godot's own path would show SDFGI's coarse voxels instead of the sky.
+
+**Glow in `light()`** (`road_glow`; lamps, the red rear light, a high sun; not the headlights, 1.8). `LIGHT_SCENE` "road_sheen" (1; TR3 0.2, TR4 0)
+blends from the old term to it:
+
+```
+old   = GGX(0.55) × light × ROAD_SPEC 0.3 × "Road gloss" × track's base × (lamps ROAD_LAMP 0.15),
+        soft knee at min(ROAD_SPEC_WHITE 0.05, ROAD_SPEC_REL 0.5 × this light's diffuse × albedo)
+glow  = GGX(lamps ROAD_LAMP_ROUGHNESS 0.40, sun ROAD_ROUGHNESS 0.58) × light × ROAD_SHEEN_SPEC (sun 0.4, lamps 6) × "Road gloss" × grain
+        soft knee at ROAD_SHEEN_CAP 0.75 × this light's diffuse on a white surface × grain
+```
+
+(both × F0 0.04, Schlick-GGX visibility; × the square of the light's own specular, which holds the red rear light, 0.4, down.) The cap follows the light
+that lands on the road, not its texture: CY1's black tar glows under its lamps, a road no lamp reaches stays black. The lamps' lobe is
+tighter than the sky's: at 0.58 a tunnel's lamps ran into one even grey. TR3's dark road stands under strong, low wall lamps: at "road_sheen" 1 it turned yellow-grey, hence 0.2.
 
 **Reflections** (`RoadReflections`, road_reflections.gd, a CompositorEffect first on the main camera, after the
 transparent pass, before the sun glare and vignette, HDR before glow and tonemapper; resolved colour and depth
 under MSAA; `needs_normal_roughness`):
 
 ```
-trace (half resolution), per road pixel (tag 126 in the normal-roughness buffer):
+trace (1/4 resolution, DIV), per road pixel:
   P, N from depth and buffer normal; R = reflect(view, N); ray P -> P + R × reach (100 m, ends kept in front of the near plane)
   `steps` (24) screen-space steps, t² spacing (dense near), jittered per pixel and frame, perspective-correct depth;
   hit: the ray behind the depth buffer by less than THICK_M 0.25 m + THICK_K 0.02 × distance + this step's own depth
-  span (coarse far steps do not jump over a ceiling or a car), not within MIN_TRAVEL_M 0.3 m; 4 bisection steps
-  colour = picture at the hit, soft knee: c × white (1 - exp(-max(c) / white)) / max(c), white 1.0 (lamps, neon faint)
-  × Karis' analytic environment BRDF (F0 0.04, roughness 0.55: about 0.04 ... 0.2 from steep to grazing views)
-  × ROAD_REFL 3.0 × "Road gloss"   (art-directed: the physical 1 showed nothing outside grazing angles)
-  × fades: hit within EDGE_FADE 8 % of the picture's edge, the last 40 % of the reach, rays turned towards the camera
-  misses (the sky, off screen): nothing
-composite (full resolution, in place): on road pixels + the reflection blurred vertically (7 × 3 taps, radius
-  blur 6 × roughness / 0.5 half-resolution texels; road samples only): a rough road streaks reflections vertically
+  span, not within MIN_TRAVEL_M 0.3 m, not the road itself (flat rays graze it at a break of its slope); 6 bisection steps
+  hit colour = picture there (4 samples), soft knee WHITE 1
+  no hit = the ray's vanishing point in the picture, held at the picture's edge: sky there -> the baked sky in the
+     ray's true direction; something else there -> that colour (5 samples across, so it changes softly); × `sky`
+  a hit fades into "no hit" within EDGE_FADE 8 % of the picture's edge and over the last 40 % of the reach;
+  rays turned towards the camera fade out; + the path of a low sun
+blur (1/4 resolution), across, then along the picture's vertical, over road samples only: Gaussian, radius along
+  = picture height × (BLUR 0.004 + 0.42 × rough²) = 15 % at 0.58, across 0.35 × that
+composite (full resolution, in place): × Karis' analytic environment BRDF (F0 0.04), × ROAD_REFL 1 (physical), × "Road gloss",
+  × the grain, × the depth fog
 ```
+
+The blur is what makes it a sheen: the rock beside CL3 T's road is a broad warm veil, not an image; lamps and cars leave no outline.
+
+- **The sky** (`bake_sky`): the upper half of the radiance map, 128 × 32, read back once per load (and when the sky changes: another variant,
+  Reimagined's sky, the sun slider turning it), so both sky shaders keep their own orientation and energy. The painted day
+  skies are strongly saturated and would turn the road blue. A colour bluer than the track's ambient at half its saturation goes `SKY_CALM` 85 % of the way to
+  that hue at the same luminance, a warmer one stays, as SDFGI's sky tint (1.11.10) but per texel: sunsets stay warm.
+- **A low sun's path** (`sun_path`; full below 8° elevation, none above 20°, `SUN_LOW`; there `light()` with its shadow takes over): the sun's GGX highlight
+  (× `SUN_GAIN` 3, soft knee `SUN_WHITE` 3.5) is part of the reflection. In `light()` it was cut by the sun's shadow with a hard line down the lane (CL3 T seg 121:
+  `ATTENUATION` alone showed the line). The shadow is real, most likely a guard rail's at the bend 50 m ahead, but a 2° sun only grazes the
+  uphill road, so nothing but the highlight shows it. What hides the path now: the sun's own place in the picture (`sun_seen`, 5 depth samples: rock, a
+  tunnel's roof) and things close behind the road (the car), not a far rail. The diffuse sunlight and all shadows are untouched.
+- **Where the sky is hidden**: the picture itself tells. In a tunnel the vanishing point shows its roof, in AL3's
+  canyon the rock, in CY2's cutting the wall, so no sky lies on the road there, without a step at the portals or
+  where a ray leaves the picture. Outside the picture this is a guess from its edge.
+
+**Car paint.** The "Reflect scenery" probe draws the road's material. Sheen, grain and film are left out
+there (`ROAD_MAIN`: only cameras that draw `ReimaginedMaterial.DETAIL_LAYER`, which the probe does not) and in SDFGI's voxel
+pass: both get the road of 2026-12-17. The reflection pass runs on the main camera only.
 
 Why not Godot's own SSR (`Environment.ssr_enabled`): it works on every surface with roughness below 0.6, so it also
 took over the car paint's clear coat and the glass (part B, which ride on Godot's specular path): CL1 field start with
 it on, the Viper's rear panel darker by up to 123 / 255 (`workspaces/postfx/shots/lookC/godot_ssr_car_off_on.png`, left off, right on); and its strength cannot be
 set (fixed F0 0.04, faded only by the roughness). Ours touches the road only, has a strength and the lamp knee.
 
-**Wet track later.** `TrackMaterial.wetness` (0, no panel row yet) moves the roughness from `ROAD_ROUGHNESS` 0.55 to
-`ROAD_WET_ROUGHNESS` 0.12 (`road_roughness()`): the highlight sharpens, the reflections' environment BRDF rises at
-grazing angles (about 0.2 -> 0.6) and their blur narrows, so a wet road reflects much more with the same "Road gloss".
-A rain pass would set `wetness` (and maybe raise `ROAD_REFL`, add puddles) and call `set_road_gloss`.
+**Rain later.** "Road dampness" (`TrackMaterial.wetness`, 0 ... 1, default 0, no track sets it) lays a film of water on every road: roughness towards
+`ROAD_WET_ROUGHNESS` 0.12 (the blur follows it), no grain, the texture × (1 - `ROAD_WET_DARK` 0.3), the highlights' cap up to `ROAD_WET_WHITE` 0.6,
+lamps in the reflections up to `WHITE` 12 with `LAMP_GAIN` 4. A rain pass would drive it (and maybe add puddles) and call `set_road_gloss`.
 
-**Rear-view mirror: no reflections, on purpose.** The mirror's camera has no compositor (like the speed and motion
-blur): its picture is small and reversed, a screen-space trace there finds little (most of the road it shows is far
-and its reflections leave the small frame), and it keeps the mirror free of edge artefacts and cost. Its road still
-has the gloss's sheen (that is in the material).
+**Rear-view mirror: no reflections, on purpose.** The mirror's camera has no compositor: its picture is small and reversed, a screen-space trace
+there finds little, and it keeps the mirror free of edge artefacts and cost. Its road still has the lamps' glow and the grain (they are in the
+material), but no sky sheen and no sun path.
 
-**Interactions.** MSAA 4x: the effect reads the resolved colour and depth and Godot's normal-roughness buffer
-(`--ssrview` checked with MSAA 4x and with `--nomsaa`: both work). Look (AgX, exposure 1.25): the reflection is added in HDR
-before the tonemapper, so it rolls off like the rest; the lamp knee keeps a reflected lamp at about 1 × BRDF × 3, below
-the bloom threshold (1.3 × 1.25) except at the most grazing angles. Bloom: a reflected lamp blooms only if it passes
-that threshold. Car lamps: the headlights add
-no gloss on the road (their own term, 1.8); the red rear light adds a sheen × `ROAD_LAMP` and a faint red streak
-under the car through the reflections. Transparent things (smoke, the lamp glares) are in the reflected picture, and
-a reflection is added under smoke lying over the road (faint). Known limits: what is not on screen is not reflected
-(the sky never is: a dry road shows no sky sheen); thin far objects can drop out between steps (more steps help);
-the jitter can show as a faint grain on far reflections at 24 steps.
+**Interactions.** Look (AgX, exposure 1.25): the reflection is added in HDR before the tonemapper, so it rolls off like
+the rest. The headlights add no gloss on the road (their own term, 1.8). A reflection is added under smoke lying over the road (faint).
 
-Debug: `--ssrview` shows on the road the reflection alone × 4 (black: road, nothing reflected).
+**TR4** ("road_gloss" 0.0625, "road_refl" 0.1875, "road_sheen" 0): the old `light()` term, no sky, no grain; only the blur of its faint
+reflections is new. Seg 1008, road pixels against the original: mean absolute difference 0.2 ... 0.3 / 255 (two identical runs 0.02), mean brightness
+unchanged, its dark pixels 15.1 -> 15.2.
 
-Cost at the AL1 field start (as 1.11, 1600×900, `--fxbench=145,265`, four runs each): render GPU time 1.76 ms mean on
-(1.79 / 1.66 / 1.79 / 1.79), 1.73 off (`--roadgloss=0`: 1.73 / 1.75 / 1.70 / 1.73), 1.72 with 64 steps (1.65 / 1.79):
-about +0.03 ms, within the run-to-run spread; frame time unchanged.
+**Known limits.** Things outside the picture are not reflected (lamps through `light()` only). A tall thing just outside its edge
+does not hide the sky. A car standing in a shadow while the camera sees the low sun still has the path before it. Shoulders are no road strips and stay matte, so on
+tracks with a paved shoulder sheen and grain end at the line (seen on TR3 with a strong sheen). At the very bottom of the picture single stones can be made out as cells.
 
-Screenshots (2026-12-16, workspaces/postfx/shots/lookC/, before = `--roadgloss=0` = the look before this change):
-`vergleichC_CL1.jpg` (field start, seg 17), `vergleichC_TR3.jpg` (seg 150), `vergleichC_CY2.jpg` (tunnel seg 636),
-`vergleichC_TR4.jpg` (night seg 1008), each with a 1.5× crop `_crop.jpg`. Mean change of the frame: CL1 1.8, TR3 0.6,
-CY2 1.4, TR4 2.4 / 255.
+Debug: `--ssrview` shows on the road the reflection alone × 4, `--ssrview=gloss` the gloss read from the tag.
 
-Knobs (panel Lighting → "Road surface"; table 2.8): "Road gloss" (`--roadgloss=<k>`, 0 ... 2,
-default 1, 0 = matte and the effect off: exactly the old look) × the track's base: `LIGHT_SCENE` "road_gloss" (inherited
-by the variants), else `ROAD_GLOSS_BASE` 0.125; TR4 0.0625 (owner, 2026-12-17: a quarter of the 2026-12-16 values 0.5 / 0.25; on 2026-12-16 at 1 everywhere TR4's night road looked wet;
-the test images above were taken at an effective 1), "Road reflection steps" (`--ssrsteps=<n>`, 0 ... 64,
-default 24, 0 = no reflections, the sheen stays; `--nossr`), "Road reflection reach" (`--ssrreach=<m>`, 10 ... 150,
-default 100).
+Cost: CL3 T drive (150 km/h, 540 frames, two runs each, median GPU ms, original -> now): 2560×1440 native without AA 3.03 / 3.03 ->
+3.42 / 3.25, FSR 2 at 0.67 3.02 / 2.99 -> 3.46 / 3.14: about +0.3 ms, the two runs apart by 0.2 ... 0.3 (edd66d6 in the same session, one run: 3.38 / 3.26).
+
+Pictures and clips (2026-12-27): workspaces/road-surface/shots/ (`*_before_v1_after.png`, `*_unreal_new.png`, `CL3_T_road_close.png`,
+`*_before_v1_after.mp4`; v1 = edd66d6).
+
+Knobs (panel Lighting → "Road surface"; table 2.8, per track 3.7): "Road gloss" (`--roadgloss=<k>`), "Road sky reflection" (`--roadsky=<k>`),
+"Road grain" (`--roadgrain=<k>`), "Road dampness" (`--roadwet=<k>`), "Road reflection steps" (`--ssrsteps=<n>`, `--nossr`),
+"Road reflection reach" (`--ssrreach=<m>`).
 
 #### 1.11.9 Sun glare (sun_glare.gd, post_fx.gd `GL_*`, 2026-12-16)
 
@@ -2094,13 +2129,17 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Base saturation" | `LOOK_SATURATION`, `LOOK_SATURATION_MAX`, `look_saturation` | 1.2 | 0 ... 1.6 | Godot adjustment saturation under the track grade | × the track grade's saturation; not on the 2D dashboard | panel, `--basesat=<x>` | screenshot pair |
 | "Vignette" | `LOOK_VIGNETTE`, `LOOK_VIGNETTE_MAX`, `vignette_k`, vignette.gd `strength`, `INNER` | 0.3 (inner 0.3) | 0 ... 1 (0 = off) | corners × (1 - k), none inside 0.3 of the half diagonal | main camera only (not the mirror, dashboard, HUD) | panel, `--vignette=<k>` | screenshot |
 | Glare clamp (Modern) | `LOOK_EXP_MAX`, `exp_max` | 1.5 | > 1 | upper clamp of the eye adaptation in Modern (Classic `EXP_MAX` 1.35) | the curve rolls the glare off | constant | tunnel exit |
-| "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `ROAD_GLOSS_BASE`, `road_base`, `set_road_gloss`, `add_road_controls`; scene_light.gd `LIGHT_SCENE` "road_gloss" | 1.0 × the track's base (0.125; TR4 0.0625) | 0 ... 2 (0 = matte, reflections off: the old look) | × the road's sheen (`ROAD_SPEC`) and its reflections (`ROAD_REFL`) | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (Lighting → "Road surface"), `--roadgloss=<k>` | `vergleichC_*.jpg` |
-| Road sheen | `ROAD_ROUGHNESS`, `ROAD_F0`, `ROAD_SPEC`, `ROAD_LAMP`, `ROAD_SPEC_WHITE`, `ROAD_SPEC_REL`, `ROAD_SPECULAR` | 0.55, 0.04, 0.3, 0.15, 0.05, 0.5 | `ROAD_SPEC_REL` > 0 keeps the darks dark | GGX highlight of sun / pool lights / rear light, soft knee per light | headlights none (1.8); larger knee greys the night road (TR4) | constant | TR4 seg 1008 dark asphalt (3 -> 7 / 255) |
-| Road reflections | road_reflections.gd `ROAD_REFL` (track_material.gd), `THICK_M`, `THICK_K`, `EDGE_FADE`, `MIN_TRAVEL_M`, `white`, `blur` | 3.0, 0.25 m, 0.02, 8 %, 0.3 m, 1.0, 6 | - | strength (× Karis BRDF), hit tolerance, edge fade, self-hit guard, lamp knee, vertical blur | `--ssrview` shows them alone × 4 | constant | `--ssrview` screenshot |
+| "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `ROAD_GLOSS_BASE`, `road_base`, `set_road_gloss`, `add_road_controls`; `LIGHT_SCENE` "road_gloss" | 1.0; the base of the road without sheen 0.125 (TR4 0.0625) | 0 ... 2 (0 = matte, dry, reflections off) | × the road's sheen (`ROAD_SPEC` × base) and its reflections | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (Lighting → "Road surface"), `--roadgloss=<k>` | `*_before_after.png` |
+| "Road sky reflection" | `road_sky`, `ROAD_SKY_MAX`, RoadReflections `sky` | 1.0 × the track's "road_sheen" | 0 ... 2 (0 = none) | the sky, what hides it and a low sun's path, where a ray hits nothing | × the reflections' strength | panel, `--roadsky=<k>` | AL3 seg 612 (canyon: none) |
+| "Road grain" | `road_grain`, `ROAD_GRAIN`, `ROAD_GRAIN_GLOSS`, `ROAD_STONE_M`, `ROAD_STONE_MEAN`, `road_grain_at` | 1.0; 0.27 on the texture's brightness, × 0.75 ... 1.25 on the gloss; stones 2.2 cm (texel 9.4 × 2.0 cm); mean 0.341 | 0 ... 1 (0 = none, both parts) | stony structure of the road near the camera, in every light | other stone shapes need a new mean (the road's brightness); a wide gloss range = pimples in the red light behind the car; coarser = cobbles | panel, `--roadgrain=<k>`; strength, size: constants | `CY1_T_brake_close_before_after.png` |
+| "Road dampness" | `wetness`, `ROAD_WET_ROUGHNESS`, `ROAD_WET_DARK`, `ROAD_WET_WHITE`; RoadReflections `WHITE`.y, `LAMP_GAIN` | 0; 0.12, 0.3, 0.6; 12, 4 | 0 ... 1 | a film of water on every road, for the rain TODO | grip unchanged (looks only); the owner wants no track wet by default | panel, `--roadwet=<k>` | - |
+| Road sheen | `ROAD_ROUGHNESS`.y, `ROAD_LAMP_ROUGHNESS`, `ROAD_SHEEN_SPEC`, `ROAD_SHEEN_CAP`; `LIGHT_SCENE` "road_sheen" | 0.58, 0.40, sun 0.4 / lamps 6, 0.75; 1 (TR3 0.2, TR4 0) | roughness 0.45 ... 0.65; "road_sheen" 0 ... 1 | the broad glow of lamps and sun on the road | rougher lamps = even grey; a higher cap greys dark roads under lamps (TR3) | constants, table | CY1 seg 1120, TR3 seg 90 |
+| Low sun's path | road_reflections.gd `SUN_GAIN`, `SUN_WHITE`, `SUN_GRAZE`, `SUN_LOW` | 3, 3.5, 0.05, sine 0.14 ... 0.34 | - | its strength, knee, the least cosine on the road, the elevation where `light()` takes over | - | constants | CL3 T seg 121 |
+| Road without sheen (TR4, probe) | `ROAD_ROUGHNESS`.x, `ROAD_F0`, `ROAD_SPEC`, `ROAD_LAMP`, `ROAD_SPEC_WHITE`, `ROAD_SPEC_REL`, `ROAD_SPECULAR` | 0.55, 0.04, 0.3, 0.15, 0.05, 0.5 | `ROAD_SPEC_REL` > 0 keeps the darks dark | GGX highlight of sun / pool lights / rear light, soft knee per light | headlights none (1.8); larger knee greys the night road (TR4) | constant | TR4 seg 1008 dark asphalt (3 -> 7 / 255) |
+| Road reflections | `ROAD_REFL` (track_material.gd; `LIGHT_SCENE` "road_refl"), road_reflections.gd `DIV`, `BLUR`, `THICK_M`, `THICK_K`, `EDGE_FADE`, `MIN_TRAVEL_M`, `WHITE`.x, `SKY_CALM` | 1.0 (TR4 0.1875), 1 / 4, (0.004, 0.42, 0.35), 0.25 m, 0.02, 8 %, 0.3 m, 1, 0.85 | `ROAD_REFL` 1 = physical | strength (× Karis BRDF), resolution, blur along / across, hit tolerance, edge fade, self-hit guard, lamp knee, the day sky's desaturation | a narrower blur shows outlines (looks wet) | constant, table | `--ssrview` screenshot |
 | "Road reflection steps" | `ssr_steps`, `SSR_STEPS_DEFAULT`, `SSR_STEPS_MAX`, RoadReflections `steps` | 24 | 0 ... 64 (0 = off) | march steps per ray | 64: same GPU time within noise | panel, `--ssrsteps=<n>`, `--nossr` | thin reflections |
 | "Road reflection reach" | `ssr_reach`, `SSR_REACH_DEFAULT`, `_MIN`, `_MAX`, RoadReflections `reach` | 100 m | 10 ... 150 m | longest reflection ray | 60 m missed CY2's tunnel lamps | panel, `--ssrreach=<m>` | CY2 seg 636 |
-| Road wetness | `wetness`, `ROAD_WET_ROUGHNESS`, `road_roughness` | 0 (dry) | 0 ... 1 | roughness 0.55 -> 0.12: sharper sheen, stronger and sharper reflections | for the rain TODO; no panel row | code | - |
-| Road detection | track_surfaces.gd `road_strips`, `ROAD_MARGIN`, `ROAD_HEIGHT_TOL`, `ROAD_MIN_NY`; `RoadReflections.ROAD_TAG` | 0.5 m, 1 m, 0.9; tag 0.99 (126 / 255) | - | which strips are road; their tag in the normal-roughness buffer | a car roughness of 0.99 would be taken for road (the paint slider can reach it) | constant | `--ssrview` (only the road lit) |
+| Road detection | track_surfaces.gd `road_strips`, `ROAD_MARGIN`, `ROAD_HEIGHT_TOL`, `ROAD_MIN_NY`; RoadReflections `ROAD_TAG_8`, `TAG_STEPS`, `LEVEL_MIN` | 0.5 m, 1 m, 0.9; 126 ... 122 / 255 = gloss 0 ... 1, 0.7 | - | which strips are road; their tag in the normal-roughness buffer | no other material may write a roughness of 0.96 ... 0.99 (hold it at 0.95) | constant | `--ssrview=gloss` (only the road grey) |
 | "Sun glare" | `gl_k`, `GL_K`, `GL_K_MAX`, sun_glare.gd `strength`; scene_light.gd `LIGHT_SCENE` "glare" | 1.0 × the scene's (0 in dark scenes; evening preset 1, overcast 0, TR1 / TR2 T 0.6) | 0 ... 2 (0 = off, no cost) | × core, halo, veil and ghosts | × edge fade, tunnel darkness, visibility (1.11.9); main camera only | panel (Post FX → "Sun glare"), `--sunglare=<k>`, `--nosunglare` | `vergleichD_*.jpg` |
 | "Sun glare size" | `gl_size`, `GL_SIZE`, `_MIN`, `_MAX`, sun_glare.gd `size` | 1.0 | 0.5 ... 2 | × every radius (core, halo, veil, ghosts, occlusion disc) | larger: the occlusion disc grows too (a twig hides less) | panel, `--glaresize=<k>` | screenshot |
 | "Lens ghosts" | `gl_ghosts`, `GL_GHOSTS`, `GL_GHOSTS_MAX`, sun_glare.gd `ghosts`, `GHOSTS` | 1.0 | 0 ... 2 (0 = none) | × the four ghost discs | axis through the projection centre (`speed.centre`) | panel, `--glareghosts=<k>` | screenshot |
@@ -2118,7 +2157,7 @@ The painted sea of CL1 / CL3 and the mountain lake of AL2 / AL22 as water to the
 | "Sea" | `TrackWater.enabled`, main.gd panel Graphics → "Scenery & effects" | on | on / off | the sea strip as water and the plane to the horizon; off = the game's painted strip | reloads the track | panel, `--nosea` / `--sea` | headless start, screenshot pair |
 | Sea table | `SEA` {"<T>": `kind` ("lake": own mask and far colour, see below), `material` [glb names], `shore` [v0, v1], `deep`, `shallow`, `reflect`, `wave`, `foam`, `glitter`; "<T>/<V>" laid over it} | CL1 8/C000 0.47 ... 0.6; CL3 8/C000 + 7/C000 0.40 ... 0.52, bluer colours, reflect 0.35; CL1 T / CL3 T own colours (CL3 T reflect 1); AL2 / AL22 lake (`LAKE_AL2`, `LAKE_AL2_T`): 7/C000 + 8/C000, shore 0.51 ... 0.55, deep (0.03, 0.11, 0.13), shallow (0.06, 0.18, 0.17), wave 0.22, foam 0, reflect 0.65, far_mirror 0.75, haze_d 1500 m; T deep (0.03, 0.05, 0.06), shallow (0.07, 0.10, 0.09) | v 0 ... 1 | which strip becomes water, where its painted rocks begin; `wave` / `foam` / `glitter` override `WAVE` / `FOAM` / `GLITTER`; `far_mirror` (lake) = share of the mirrored horizon picture in the far colour over `deep`; `haze_d` (lake) = m the reflected far shore is hazed beyond the water point (the lake's own Fresnel reflection, no Godot sky reflection) | a track without an entry keeps its painted sea; a lake's faces that are not level stay land | table | `verify/variants.gd -- --track=CL1` / CL3 / AL2, screenshot |
 | Water colours | `DEEP`, `SHALLOW` (sRGB) | (0.03, 0.15, 0.24), (0.10, 0.40, 0.42) | colour | looking down; the shallows towards the shore | the Fresnel reflection of the sky dominates at flat angles | constant / table | screenshot |
-| Waves | `WAVE`, `ROUGH` | 0.5, 0.07 | ≥ 0; 0 ... 1 | wave steepness near the camera (flatter with distance); surface roughness (×3 from 200 to 1500 m) | roughness also widens the glitter; at most 0.97 (the road reflections' tag 0.99) | constant | screenshot |
+| Waves | `WAVE`, `ROUGH` | 0.5, 0.07 | ≥ 0; 0 ... 1 | wave steepness near the camera (flatter with distance); surface roughness (×3 from 200 to 1500 m) | roughness also widens the glitter; at most 0.95 (the road reflections' tag 0.96 ... 0.99) | constant | screenshot |
 | Foam | `FOAM` | 0.7 | 0 ... 1 | the fringe along the rocks | - | constant | screenshot |
 | Sun glitter | `GLITTER`; `CarMesh.COAT_SUN_ENERGY_MAX`, `COAT_SUN_KNEE`, `SUN_SPEC_MIN_ALPHA` | 0.5; 1.5, (1.5, 4.0), 0.0036 | ≥ 0 | the sun's path on the water: GGX (F0 0.02) as emission, sun brightness capped, peak knee'd, × `GLITTER` | Godot's light specular off on the water; follows the sun sliders (`coat_sun_changed`); not shadowed | constant | `--sunelev=8 --sunheading=115`, CL1 node 180 `--pan=-45` |
 | Far fade | `FADE` | 1100 ... 2700 m | m | water -> the horizon picture's colour in that direction (`sky_col`, HORIZON_SHADER's mapping and horizon fog) | `set_sky` after `_set_horizon`, on `coat_sun_changed` and in `_set_horizon_scale` (cockpit fov) | constant | screenshot to the horizon |
@@ -2553,7 +2592,19 @@ glows with no disc, the estimated spot lies inside them; CY2's glow is at both e
 and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures show no sun (day skies, TR4 night). The circuits' T pictures place the skyline with the 3D ring
 (`HORIZON_RING_LO`), the open roads with the picture's centre row (CL3 T: 0, the standard row 64 is used).
 
+### 3.7 Road surface per track
+
+`LIGHT_SCENE` fields, inherited by the variants (1.11.8). Not listed: the defaults. No track is wet.
+
+| Track | "road_sheen" | "road_refl" | "road_gloss" |
+|---|---|---|---|
+| default | 1 | 1.0 | 0.125 |
+| TR3 (T too) | 0.2 | | |
+| TR4 | 0 | 0.1875 | 0.0625 |
+
 ## 4. Known limits and open points
+- **Road surface (2026-12-27, 1.11.8):** the rough version is judged on CL3 T, CY1, TR3 and TR4 (CL1 Reimagined: one look) only; the other tracks
+  take the defaults unseen. Limits of the reflections: 1.11.8.
 - **Day light (2026-12-27, 1.1.3):** tuned on one or two spots per track. Long stretches in the
   shade (AL2's rock cuttings, CY2's walls) are much darker than before.
 - **Post extras (2026-12-15, 1.11):** The eye adaptation knows tunnels only (the run of tunnel node modes), not CL3's

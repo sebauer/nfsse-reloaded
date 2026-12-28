@@ -1958,7 +1958,7 @@ func apply_look() -> void:
 		var a := PackedVector4Array(); var ccr := PackedFloat32Array(); var col := PackedVector4Array()
 		for n in MAT_CLASSES:
 			var p: Array = MAT_PARAMS[n]
-			if n == "paint": a.append(Vector4(paint_roughness, p[1], p[2], coat_strength))
+			if n == "paint": a.append(Vector4(minf(paint_roughness, 0.95), p[1], p[2], coat_strength))   # (above 0.95: the road's tag, RoadReflections)
 			else: a.append(Vector4(p[0], p[1], p[2], p[3]))
 			ccr.append(p[4])
 			var c: Color = p[5]; col.append(Vector4(c.r, c.g, c.b, 1.0))

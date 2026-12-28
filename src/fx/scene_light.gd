@@ -68,6 +68,8 @@ const AMBIENT_ENERGY := 0.4
 ## "head" (Reloaded, car_lights.gd, default 1.0): × the headlight beams and lens glow in this scene (with "Headlight
 ## strength"), not the tail / brake glow. 0.5 on every T variant (dusk / overcast: full beams killed the mood; the
 ## author, 2026-12-06); the night tracks TR3, TR4, TR7 keep 1.
+## "road_sheen", "road_refl", "road_gloss" (Reloaded, track_material.gd ROAD_*, optional): the asphalt's broad sheen and grain (1 =
+## default, 0 = the flat night road of 2026-12-17: TR4), its reflections' strength, the sheen of the road without it.
 ## "head_roof" (Reloaded, car_lights.gd, optional): replaces "Beams under a roof" (CarLights.head_roof) in this scene:
 ## × the beams while the car is under a roof (CarLights.roof_factor). No scene sets it yet.
 ## "cockpit" (Reloaded, cockpit.gd, default Cockpit.COCKPIT_DARK 0.75 in a "dark" scene, else 1.0): × the sun / ambient
@@ -135,7 +137,8 @@ const LIGHT_SCENE := {
 		# Reloaded: the lighthouse (prop 762, node 1382) turns two beams (Lighthouse, docs/LIGHTING.md 1.10); subtle by day
 		"lighthouse": {"energy": 0.5, "spot_energy": 15.0, "flash": 2.0}},
 	"CY2": {"tunnel_ambient": 0.5},          # first guess, untuned: the big tunnel (592-767) darker, its lamps carry it
-	"TR3": {"ambient": 0.75, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
+	"TR3": {"road_sheen": 0.2,   # its dark road turned grey under the wall lamps with more
+		"ambient": 0.75, "haze": 0.004, "dark": true, "cockpit": 0.6,      # light guess, untuned; misty ("enchanted")
 		"sun_rot": Vector3(-12, -180, 0),    # sun rays from the cloud gap at the picture's right edge (mirrored: heading 180), 11 ... 12°
 		"sun": 3.684,                         # = 1.0 × sin 50° / sin 12°: level ground as bright as with the old 50° sun
 		# zone fog (2026-12-10, first guess from screenshots): misty down in the valley (forest 859-955 descending from
@@ -163,7 +166,7 @@ const LIGHT_SCENE := {
 		# the painted horizon in the mist too (horizon_fog_amount); T and R inherit it
 		"horizon_fog": {"dist": 350.0, "max": 0.6, "fall": 15.0}},
 	"TR5": {"sun_rot": Vector3(-22, 0, 0), "sun": 1.531},  # the sun disc at x = 0 (mirrored: whole at heading 0), centre 21.9°; sun × sin 35° / sin 22° (the old 35° light's level-ground brightness)
-	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
+	"TR4": {"ambient": 0.6, "sun": 1.0, "haze": 0.0025, "haze_color": Color(0.11, 0.12, 0.15), "dark": true, "cockpit": 0.3, "road_gloss": 0.0625, "road_refl": 0.1875, "road_sheen": 0.0},   # light guess, untuned; night city haze; road gloss: the owner found 0.5+ wet-looking
 	"TR7": {"dark": true, "cockpit": 0.65},
 	# T variants (docs/LIGHTING.md "Variants"): sun_rot from the brightest / warmest spot of the variant's horizon
 	# picture (heading = its x, elevation = its height above the skyline, clamped to 6 ... 20°), sun_color from that
