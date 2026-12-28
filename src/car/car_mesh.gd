@@ -292,7 +292,7 @@ const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
 ## The art-directed values of glass and lamp lenses on Godot's path (sky / probe and the sun's specular; × boost_w, so
 ## not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded 2026-12-18
 ## after the paint review (glass read as dark tinted plastic, tail lights as painted patches): roughness, specular,
-## sky (the shaped coat sky above the horizon line as emission, Schlick F0 0.04 with SKY_FRESNEL_POW, × sky_level),
+## sky (the painted sky, SKY_LEVEL ff., above the horizon line as emission, Schlick F0 0.04 with SKY_FRESNEL_POW),
 ## diffuse (× the albedo: glass shows the dark interior, not a lit tint). Glass: a little stronger Fresnel (F0 0.058)
 ## and smoother (a smaller sun highlight), the sky in it, half the diffuse; lenses: smooth like a coat.
 const MAT_LOOK := {
@@ -324,10 +324,9 @@ const MAT_PARAMS := {
 ## above 1 art-directed (2026-12-16, after the model of Forza / GT: their paint reflects far more than a real coat
 ## would on a low-poly body seen from the chase camera): at 2 the face-on panels (bonnet, roof, boot) mirror twice
 ## as much, grazing stays a mirror. "Probe at maximum" (2026-12-27, the owner's decision): the default is 3 (F0 0.12),
-## with the painted sky terms (SKY_BOOST, HORIZON_GAIN) at 0 and the limit (COAT_KNEE) at 0.05: the painted sky knows no trees or
-## hills and made the car look like chrome; the probe shows the real scenery. Before: 1.15 = F0 0.046 (the owner's "+15 %"
-## of the way from physical to d7b2906's 2, which was far too strong together with the painted sky). Until
-## 2026-12-16 the coat was damped to f0 0.007, f90 0.35 (gain 0.175 here) because a sunlit white surface and the LDR
+## with the limit (COAT_KNEE) at 0.05, and the paint mirrors only what that path sees: the painted sky it had on top until
+## then ("Sky in coat", "Horizon in coat") knew no trees or hills and made the car look like chrome. Before: 1.15 = F0 0.046.
+## Until 2026-12-16 the coat was damped to f0 0.007, f90 0.35 (gain 0.175 here) because a sunlit white surface and the LDR
 ## sky picture are both about 1.0. COAT_LAMP_GAIN keeps that old strength where the probe may mirror lamps (tunnel
 ## lamps, street lamps, neon: they must not get brighter in the paint): in a tunnel (by its amount, 1 - daylight) and
 ## in a "dark" scene (SceneLight LIGHT_SCENE "dark": TR3, TR4, TR7 and every T variant, CarMesh.sky.dark);
@@ -340,22 +339,17 @@ const COAT_F0 := 0.04
 const COAT_SKY_GAIN := 3.0
 const COAT_LAMP_GAIN := 0.175
 const COAT_BOOST_FADE_POW := 8.0
-## Sky in the coat (art-directed, Reloaded 2026-12-16; panel "Sky in coat", sky_boost, --skyboost=<k>, 0 ... 3, default
-## SKY_BOOST): the probe is 256 px and the chase view mostly mirrors road and grass, so on top of Godot's reflection
-## the coat can add the sky once more as emission (off by default since 2026-12-27, before 0.225: it knows no trees or
-## hills, so it shone through them and made the car look like chrome; COAT_SKY_GAIN "probe at maximum"): the track's horizon picture mapped as the sky (main.gd
-## HORIZON_SHADER via sky_material; above it the zenith fill colour sky_top), on the test ground a gradient from
-## sky_horizon to sky_top over SKY_GRADIENT (sin of the elevation). Only for reflection directions above the horizon:
-## it fades in over SKY_EDGE (sin of the elevation from SKY_EDGE.x to .y), a crisp horizon line across doors and
-## bonnet, the strongest cue of a glossy paint. Shaped for readability: contrast SKY_CONTRAST around the skyline
-## colour (clouds stand out), saturation SKY_SATURATION (reads as light, not as a brighter paint colour), level
-## SKY_LEVEL / zenith luminance clamped to SKY_LEVEL_RANGE (sky_level(): the deep blue AL / CL and the pale cyan CY
-## skies give about the same strength). Weight: Schlick with the coat's F0 (COAT_F0 × coat_gain()) and exponent
-## SKY_FRESNEL_POW (< 5: a wider bright edge than physical) × sky_boost, at most 1 - the coat's own reflectance,
-## × coat × reflection strength × daylight (refl_k: gone in tunnels), 0 in "dark" scenes. It never shows lamps (it is
-## a picture of the sky only), so it cannot carry lamp reflections. Not occluded: under a bridge it fades only by the
-## tunnel amount.
-const SKY_BOOST := 0.0
+## The painted sky (Reloaded 2026-12-16): the track's horizon picture mapped as the sky (main.gd HORIZON_SHADER via
+## sky_material; above it the zenith fill colour sky_top), on the test ground a gradient from sky_horizon to sky_top over
+## SKY_GRADIENT (sin of the elevation). It stands for the sky in the "Coat limit"'s estimate and in sky_swap; glass and lamp lenses
+## (MAT_LOOK sky) add it as emission on top of Godot's reflection, only for reflection directions above the horizon: it
+## fades in over SKY_EDGE (sin of the elevation from SKY_EDGE.x to .y), a crisp horizon line. There it is shaped for
+## readability (sky_shaped): contrast SKY_CONTRAST around the skyline colour (clouds stand out), saturation
+## SKY_SATURATION, level SKY_LEVEL / zenith luminance clamped to SKY_LEVEL_RANGE (sky_level(): the deep blue AL / CL and
+## the pale cyan CY skies give about the same strength). Weight: Schlick with F0 0.04 and exponent SKY_FRESNEL_POW (< 5: a
+## wider bright edge than physical) × MAT_LOOK's sky × reflection strength × boost_w (gone in tunnels and "dark" scenes),
+## × the coat limit's factor. It never shows lamps (it is a picture of the sky only). Not occluded: it knows no trees,
+## hills or bridges.
 const SKY_GRADIENT := 0.5
 const SKY_EDGE := Vector2(-0.01, 0.04)
 const SKY_FRESNEL_POW := 3.0
@@ -370,9 +364,8 @@ const SKY_SATURATION := 0.4
 ## so the radiance in the reflection direction is estimated from the sky as the probe sees it (env_est: the horizon
 ## picture as coat_sky, plus the sky's horizon fog; below the horizon the picture's bottom rows); with y its linear
 ## luminance and k the knee: y' = y up to k, above it k + (y - k) / (1 + (y - k) / k) (slope 1 at k, at most 2 k).
-## The coat's F0 on Godot's path and the "Sky in coat" term are × y' / y (the coat's own reflectance for the base
-## colour and the sky cap stays). Faded in by the daylight (the estimate is the sky: no effect deep in tunnels) and off
-## in "dark" scenes: there the coat and the lamp limit (COAT_LAMP_GAIN) are exactly as before; the factor is ≤ 1, so
+## The coat's F0 on Godot's path is × y' / y (the coat's own reflectance for the base colour stays).
+## Faded in by the daylight (the estimate is the sky: no effect deep in tunnels) and off in "dark" scenes: there the coat and the lamp limit (COAT_LAMP_GAIN) are exactly as before; the factor is ≤ 1, so
 ## it never brightens anything. Not on the sun glint, the flakes or the lamp term (LIGHT_GLSL). The knob is in units of
 ## the game's horizon picture (classic look); with Reimagined's HDRI sky the knee is × COAT_KNEE_HDRI (the knee
 ## normalised per sky source: the HDRI as its shader draws it is about 2 ... 2.5 × as bright as the horizon pictures,
@@ -388,12 +381,12 @@ const SKY_SATURATION := 0.4
 ## the horizon picture's clouds at near full strength (AL1 seg 20, chase cam).
 const COAT_KNEE := 0.05
 const COAT_KNEE_HDRI := 2.5
-## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the coat's
-## sky ("Sky in coat") and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
+## Reimagined (HDRI sky, reimagined_material.gd apply_sky; main.gd hands its material over as sky_material): the painted
+## sky of glass and lenses and the estimate of the "Coat limit" read the HDRI as the sky shader draws it (hdri_sky in
 ## BODY_LIT_SHADER: grade, exposure, contrast, the HDRI sun's cap, the deeper zenith blue, roll-off; not the drawn sun
 ## disc, the sun glint is the coat's sun), the same sky Godot's reflection path shows (the probe's sky and the
-## radiance cubemap), so the paint no longer mixes in the game's horizon picture, which Reimagined does not
-## draw. sky_top is then the HDRI's zenith blue (ReimaginedMaterial.sky_zenith_color, for sky_level), sky_horizon its
+## radiance cubemap), not the game's horizon picture, which Reimagined does not draw.
+## sky_top is then the HDRI's zenith blue (ReimaginedMaterial.sky_zenith_color, for sky_level), sky_horizon its
 ## horizon (haze_auto_color). Below the horizon the knee's estimate is the HDRI's horizon × SKY_GROUND_EST (the probe
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
@@ -462,12 +455,9 @@ const FILL_SUN := 0.4
 ## 1 = the same light in sun and shade): the car fill light and the surroundings' part of the metallic base (metal_amb) are
 ## the same everywhere, so a car in deep shade was about as bright as one on a sunlit road. Both are × shade_gain(): from
 ## car_shade where no sun reaches the car's surroundings (sun_share 0, CarShade) to 1 in the sun. By the strength of the
-## "Metallic base" (none with it off). The coat's two art-directed sky terms ("Sky in coat", "Horizon in coat") follow
-## CAR_SHADE_SKY of the way: at full strength they left white streaks on roof and pillars next to a dark road. Godot's
-## ambient / SDFGI are not touched; what the car mirrors of the ground has its own factor (GROUND_EDGE). In tunnels boost_w
-## fades the same light, so the smaller of the two counts, not their product (no double darkening at a portal).
+## "Metallic base" (none with it off). Godot's ambient / SDFGI are not touched; what the car mirrors of the ground has
+## its own factor (GROUND_EDGE). In tunnels boost_w fades the same light, so the smaller of the two counts, not their product (no double darkening at a portal).
 const CAR_SHADE := 0.55
-const CAR_SHADE_SKY := 0.5
 ## The mirrored ground in the shade (Reloaded 2026-12-27): the car's probe is rendered without sun shadows (with them the
 ## frame time and its worst frames were too high), so in the shade paint, glass, chrome and rims mirrored a sunlit road:
 ## sills and bumper corners glowed at grazing angles. What a surface mirrors from below the horizon is × ground_gain(): 1
@@ -511,7 +501,7 @@ const PAINT_FLOOR := 0.01
 ## saturation and × METAL_SKY_GAIN (the film curve shows a grey sky brighter than a blue one of the same luminance).
 ## The car's own probe renders the sky that way (sky_dome, METAL_SKY_LAYER), so all classes mirror it at their own
 ## roughness, behind the real scenery. Cars without their own probe (opponents, "Reflect scenery" off): sky_swap for paint,
-## glass and lenses, sky_swap_metal for rims and chrome. "Sky in coat", "Horizon in coat" and the glass's sky × METAL_SKY.w
+## glass and lenses, sky_swap_metal for rims and chrome. The painted sky of glass and lenses × METAL_SKY.w
 ## saturation too.
 ## All × boost_w (boost_weight(): off in "dark" scenes, faded in tunnels), the lamps' diffuse and reflections (LIGHT_GLSL)
 ## as without it.
@@ -529,32 +519,6 @@ const METAL_ENV_WEIGHTS := Vector3(0.3, 0.35, 0.35)
 const METAL_GROUND_ALBEDO := 0.08
 const METAL_SKY := Vector4(0.9, 0.05, 0.4, 0.3)
 const METAL_SKY_GAIN := 0.85
-## Horizon in the coat (Reloaded 2026-12-18, the Forza / GT paint signature; panel "Horizon in coat", horizon_gain,
-## --horizon=<k>, 0 ... 2, default HORIZON_GAIN): towards grazing angles the coat mirrors more than "Sky in coat"'s
-## Fresnel gives (the sides got darker towards grazing, not brighter): weight horizon_gain × (1 - N·V) ^ HORIZON_POW
-## (0 head-on, so bonnet and roof seen from above keep "Sky in coat"'s tuning), the same shaped sky as "Sky in coat"
-## above the horizon line (× sky_level, × the coat limit), below it the ground: GROUND_ALBEDO × (the sun's luminance ×
-## its elevation sine + the ambient), a grey road lit like the scene; the line between them is SKY_EDGE, crisp, so
-## a bright band runs along the upper doors and sills and the lower door shows the dark road. Emission, on top of
-## Godot's reflection (the probe), capped with "Sky in coat" at 1 - the coat's own reflectance; × coat × reflection
-## strength × boost_w (0 in "dark" scenes, faded in tunnels). Never shows lamps (sky and a flat ground only).
-## Side faces only: × (1 - smoothstep(HORIZON_UP.x, HORIZON_UP.y, the normal's world y)). The horizon line it draws
-## exists only where the reflection straddles the horizon (doors, sills, pillars, bumper sides); roof, boot lid and
-## bonnet seen from the chase cam are grazing too, but mirror only sky there, so the term turned them into a mirror
-## of the horizon picture's clouds (AL1 seg 20, 2026-12-18). Up-facing panels keep "Sky in coat"'s tuning.
-## Off by default since 2026-12-27 ("probe at maximum", COAT_SKY_GAIN), before 0.9: like "Sky in coat" it knows no trees or
-## hills and made the car look like chrome.
-## Dark paint fix (2026-12-18): on near-black paints the term was the "mirror blob". Its ground part (GROUND_ALBEDO
-## 0.12, a lit road grey) was a flat grey added on every side and rear face that looks down into the road,
-## on top of the probe, which already mirrors the real road there, and the weight (1 - N·V) ^ 2 was broad enough to
-## reach face-on panels (0.15 at N·V 0.5). Now the ground part is only a dark hint (GROUND_ALBEDO 0.03; the probe
-## shows the road) and the weight is sharper, closer to Schlick's ^ 5 (HORIZON_POW 4, HORIZON_GAIN 0.9: 0.37 at N·V
-## 0.2, was 0.38; 0.06 at 0.5, was 0.15; nothing face-on), so the band sits on the grazing edges and follows the shape. Bright
-## paints hardly change (their diffuse hides the term).
-const HORIZON_GAIN := 0.0
-const HORIZON_POW := 4.0
-const HORIZON_UP := Vector2(0.3, 0.65)
-const GROUND_ALBEDO := 0.03
 ## Wheels (TYRE_LIT_SHADER, see there).
 ## Tyre fix (2026-12-18, after the owner's review of the paint round: light grey, plastic-like tyres as bright as
 ## the asphalt, a whitish sidewall sheen, pale rims): the rubber is near-black (RUBBER_ALBEDO: its linear luminance
@@ -594,17 +558,15 @@ static var scenery := true              # "Reflect scenery"
 static var coat_strength: float = MAT_PARAMS.paint[3]       # "Coat" (--coat=<k>): the paint's clear coat 0 ... 1
 static var paint_roughness: float = MAT_PARAMS.paint[0]     # "Paint roughness" (--roughness=<k>): its base layer
 static var coat_sky_gain := COAT_SKY_GAIN   # "Coat reflection" (--coatsky=<k>): × the coat's F0, 0 ... 3 (1 = physical)
-static var sky_boost := SKY_BOOST           # "Sky in coat" (--skyboost=<k>): the coat's extra sky, 0 ... 3, 0 = off
 static var coat_knee := COAT_KNEE           # "Coat limit" (--coatknee=<k>): knee of the coat's reflection (horizon picture units; HDRI × COAT_KNEE_HDRI), 0 = off
-static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the coat's sky (main.gd _set_horizon: picture top)
-static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the coat's sky (the picture at its skyline)
-static var sky_material: ShaderMaterial     # the sky the coat's sky maps: main.gd HORIZON_SHADER or the Reimagined HDRI sky, null = gradient
+static var sky_top := Color(0.30, 0.45, 0.80)   # zenith colour of the painted sky (main.gd _set_horizon: picture top)
+static var sky_horizon := Color(0.70, 0.75, 0.80)   # horizon colour of the painted sky (the picture at its skyline)
+static var sky_material: ShaderMaterial     # the sky the painted sky maps: main.gd HORIZON_SHADER or the Reimagined HDRI sky, null = gradient
 static var sun_glint := 1.0                 # "Sun glint" (--sunglint=<k>): × the sun highlights after their knee (COAT_SUN_GLINT_KNEE, COAT_SUN_KNEE), 0 ... 3
 static var flakes := FLAKES_DEFAULT         # "Metallic flakes" (--flakes=<k>): 0 ... 1, 0 = off
 static var lamp_reflect := LAMP_REFLECT     # "Lamp reflections" (--lampreflect=<k>): × the lamp term, 0 ... 1
 static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): ambient once more on side / down faces, 0 ... 2
 static var car_shade := CAR_SHADE           # "Light in the shade" (--carshade=<k>): 0 ... 1, 1 = as in the sun
-static var horizon_gain := HORIZON_GAIN     # "Horizon in coat" (--horizon=<k>): grazing sky / ground in the coat, 0 ... 2
 static var metal_base := METAL_BASE_DEFAULT # "Metallic base" (--metalbase=<k>): 0 ... 1, 0 = off (METAL_*)
 static var sky := {}                    # the sun for the coat's glint (apply_sky): sun_dir, sun_col, dark, amb (ambient, linear)
 static var dome_at := Vector4.ZERO      # the centre of the player's probe, w = 1 while it shows the less blue sky (sky_swap_metal)
@@ -827,10 +789,11 @@ float metal_sky_w(vec3 c) { return metal_sky.x * smoothstep(metal_sky.y, metal_s
 vec3 metal_sky_col(vec3 c) { return metal_sky_gain * mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, metal_sky.w); }
 """
 
-## The sky the car's coat, glass and rims mirror, sampled in the shader (BODY_LIT_SHADER, TYRE_LIT_SHADER).
+## The sky picture sampled in the shader (BODY_LIT_SHADER, TYRE_LIT_SHADER): the painted sky of glass and lenses, the "Coat
+## limit"'s estimate, sky_swap.
 const COAT_SKY_GLSL := """
-uniform vec3 sky_top : source_color = vec3(0.3, 0.45, 0.8);   // zenith colour of the coat's sky
-uniform vec3 sky_hor : source_color = vec3(0.7, 0.75, 0.8);   // horizon colour of the coat's sky
+uniform vec3 sky_top : source_color = vec3(0.3, 0.45, 0.8);   // zenith colour of the painted sky
+uniform vec3 sky_hor : source_color = vec3(0.7, 0.75, 0.8);   // horizon colour of the painted sky
 uniform vec4 sky_shape = vec4(0.5, -0.01, 0.04, 3.0);         // SKY_GRADIENT, SKY_EDGE, SKY_FRESNEL_POW
 uniform sampler2D sky_pic : source_color, filter_linear_mipmap, repeat_enable;   // the horizon picture (main.gd HORIZON_SHADER)
 uniform bool sky_has_pic = false;
@@ -853,7 +816,7 @@ uniform vec3 sky_scap = vec3(1.0e4, 6.0, 40.0);
 uniform float sky_ground = 0.4;                   // SKY_GROUND_EST
 uniform float env_soft = 1.5;                     // ENV_SOFT
 // the HDRI sky in direction e as SKY_SHADER draws it (grade, exposure, contrast, the HDRI sun's cap, the deeper blue
-// towards the zenith, the roll-off), without the drawn sun disc (the coat's sun glint is the sun)
+// towards the zenith, the roll-off), without the drawn sun disc (the sun's highlights are terms of their own)
 vec3 hdri_sky(vec3 e) {
 	vec2 uv = vec2(atan(e.x, -e.z) / TAU + 0.5 + sky_hd.x, acos(clamp(e.y, -1.0, 1.0)) / PI);
 	vec3 c = pow(max(sky_grade * textureLod(sky_pano, uv, 0.0).rgb, vec3(0.0)) * sky_hd.y, vec3(sky_hd.w));
@@ -868,7 +831,7 @@ vec3 hdri_sky(vec3 e) {
 	if (m > sky_hd.z) c *= (sky_hd.z + (1.0 - sky_hd.z) * (1.0 - exp(-(m - sky_hd.z) / (1.0 - sky_hd.z)))) / m;
 	return c;
 }
-// the coat's sky in direction r: the HDRI sky (Reimagined; below the horizon its horizon row), the horizon picture
+// the painted sky in direction r: the HDRI sky (Reimagined; below the horizon its horizon row), the horizon picture
 // mapped as main.gd HORIZON_SHADER (above it the top colour), else a gradient horizon colour -> top colour; lod: the
 // picture's mip level (0 = sharp)
 vec3 coat_sky_lod(vec3 r, float lod) {
@@ -1011,7 +974,6 @@ uniform vec4 well_a[4];
 uniform float well_top[96];
 uniform float refl_p = 1.0;     // reflection strength for Godot's reflection path: × daylight without the probe
 uniform float coat_gain = 1.0;  // coat_gain(): × COAT_F0
-uniform float sky_boost = 0.0;  // "Sky in coat" (0 in dark scenes)
 """ + COAT_SKY_GLSL + """
 // COAT_KNEE: the factor that takes the reflected environment's luminance y through the soft knee (y up to the
 // knee k unchanged, above it k + (y - k) / (1 + (y - k) / k), at most 2 k), faded in by the weight w
@@ -1020,8 +982,8 @@ float knee_scale(float y, float k, float w) {
 	float d = y - k;
 	return mix(1.0, (k + d / (1.0 + d / k)) / y, w);
 }
-// the coat's sky in direction r shaped for readability: contrast around the skyline colour (clouds and skyline stand
-// out, SKY_CONTRAST), partly desaturated (SKY_SATURATION: reads as light, not as a brighter paint colour)
+// the painted sky of glass and lenses in direction r, shaped for readability: contrast around the skyline colour (clouds and skyline stand
+// out, SKY_CONTRAST), partly desaturated (SKY_SATURATION: reads as light, not as a colour of the glass)
 vec3 sky_shaped(vec3 r) {
 	vec3 skc = coat_sky(r);
 	float sl = dot(skc, vec3(0.2126, 0.7152, 0.0722));
@@ -1042,9 +1004,7 @@ uniform float boost_w = 0.0;                         // weight of the art-direct
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (× boost_w)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
 uniform float paint_floor = 0.01;                    // PAINT_FLOOR
-uniform vec3 graze = vec3(0.0, 4.0, 1.0);            // HORIZON_GAIN × boost_w, HORIZON_POW, sky_level()
-uniform vec2 graze_up = vec2(0.3, 0.65);             // HORIZON_UP
-uniform vec3 ground_col = vec3(0.03);                // GROUND_ALBEDO × the scene's light (linear)
+uniform float glass_sky = 1.0;                       // sky_level(): the level of the painted sky in glass and lenses
 varying vec3 mpos;
 void vertex() {
 	mpos = VERTEX;
@@ -1159,20 +1119,6 @@ void fragment() {
 			// sun glint (COAT_SUN_RADIANCE): the sun's image in the same coat, Schlick F0 0.04 at v·h; fades out
 			// in tunnels (refl_k)
 			float coat = a.w * refl_k;
-			// horizon in the coat (HORIZON_GAIN, art-directed): grazing sky above, ground below the line
-			float gz = graze.x * pow(1.0 - nv, graze.y) * (1.0 - smoothstep(graze_up.x, graze_up.y, cw_n.y));
-			if ((sky_boost > 0.0 || gz > 0.0) && coat > 0.0) {
-				// sky in the coat (SKY_BOOST, art-directed): the horizon picture above the horizon line
-				float f0s = 0.04 * coat_gain;
-				float fsk = f0s + (1.0 - f0s) * pow(1.0 - nv, sky_shape.w);
-				float up = cw_r.y;
-				vec3 skc = sky_shaped(cw_r);
-				if (mk > 0.0) skc = less_blue(skc, mk);
-				// at most what is left up to a full mirror (1 - fr): grazing edges cannot turn into chrome
-				float wsk = min(sky_boost * fsk + gz * graze.z, max(1.0 - fr, 0.0));
-				float hl = smoothstep(sky_shape.y, sky_shape.z, up);
-				EMISSION += coat * (wsk * hl * skc * ks + min(gz, max(1.0 - fr, 0.0)) * (1.0 - hl) * ground_col);
-			}
 			float nl = dot(cw_n, sun_dir);
 			if (nl > 0.0 && coat > 0.0) {
 				float th = acos(clamp(dot(cw_r, sun_dir), -1.0, 1.0));
@@ -1210,7 +1156,7 @@ void fragment() {
 			}
 		}
 		if (a.w <= 0.0 && e.z > 0.0 && boost_w > 0.0) {
-			// glass and lamp lenses: the shaped sky above the horizon line (MAT_LOOK sky), Schlick F0 0.04
+			// glass and lamp lenses: the painted sky above the horizon line (MAT_LOOK sky), Schlick F0 0.04
 			// with SKY_FRESNEL_POW, × sky_level and the coat limit's factor, on top of Godot's reflection
 			vec3 gw_n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 			vec3 gw_v = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
@@ -1227,7 +1173,7 @@ void fragment() {
 					EMISSION += add;
 				}
 			}
-			EMISSION += boost_w * refl_k * e.z * graze.z * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * gsk * gks;
+			EMISSION += boost_w * refl_k * e.z * glass_sky * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * gsk * gks;
 		}
 		if (boost_w > 0.0) {
 			// car fill light (CAR_FILL): the ambient once more on side and down-facing faces turned from the sun
@@ -2010,6 +1956,7 @@ func apply_sky() -> void:
 		m.set_shader_parameter("sky_shape", Vector4(SKY_GRADIENT, SKY_EDGE.x, SKY_EDGE.y, SKY_FRESNEL_POW))
 		m.set_shader_parameter("sky_contrast", SKY_CONTRAST)
 		m.set_shader_parameter("sky_sat", SKY_SATURATION)
+		m.set_shader_parameter("glass_sky", sky_level())
 		var sm := sky_material
 		var hd := sm != null and sm.get_shader_parameter("pano") != null     # Reimagined: the HDRI sky
 		m.set_shader_parameter("sky_hdri", hd)
@@ -2054,8 +2001,8 @@ static func coat_gain_at(w: float) -> float:
 	var phys := minf(coat_sky_gain, 1.0)
 	return lerpf(minf(phys, COAT_LAMP_GAIN), phys, w) + maxf(coat_sky_gain - 1.0, 0.0) * pow(w, COAT_BOOST_FADE_POW)
 
-## The coat's sky normalised (SKY_LEVEL): × SKY_LEVEL / the luminance (linear) of the zenith colour, clamped to
-## SKY_LEVEL_RANGE, so "Sky in coat" is about as strong under the deep blue skies (AL, CL: zenith 0.06 ... 0.09) as
+## The level of the painted sky in glass and lenses (SKY_LEVEL): × SKY_LEVEL / the luminance (linear) of the zenith colour, clamped to
+## SKY_LEVEL_RANGE, so it is about as strong under the deep blue skies (AL, CL: zenith 0.06 ... 0.09) as
 ## under the pale cyan city skies (CY: 0.6).
 static func sky_level() -> float:
 	var c := sky_top.srgb_to_linear()
@@ -2074,12 +2021,12 @@ static func coat_knee_level() -> float:
 	var hd := sm != null and sm.get_shader_parameter("pano") != null
 	return coat_knee * (COAT_KNEE_HDRI if hd else 1.0)
 
-## The ground "Horizon in coat" mirrors below the horizon line: GROUND_ALBEDO × (the sun's luminance × the sine of its
+## The road as the metallic base coat's lobe sees it (metal_env): METAL_GROUND_ALBEDO × (the sun × the sine of its
 ## elevation + the ambient), from CarMesh.sky (linear); a grey road lit like the scene.
 static func ground_colour() -> Vector3:
 	var sc: Vector3 = sky.get("sun_col", Vector3(0.8, 0.8, 0.8)); var sd: Vector3 = sky.get("sun_dir", Vector3.UP)
 	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
-	return (sc * maxf(sd.y, 0.0) + amb) * GROUND_ALBEDO
+	return (sc * maxf(sd.y, 0.0) + amb) * METAL_GROUND_ALBEDO
 
 ## What is left of a road's light where the sun does not reach it: the ambient's share of ambient + sun (luminance).
 static func ground_in_shade() -> float:
@@ -2099,7 +2046,7 @@ static func metal_env() -> Array[Vector3]:
 	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
 	var lw := Vector3(0.2126, 0.7152, 0.0722)
 	var t := sky_top.srgb_to_linear(); var h := sky_horizon.srgb_to_linear()
-	var c: Array[Vector3] = [Vector3(t.r, t.g, t.b), Vector3(h.r, h.g, h.b), ground_colour() * (METAL_GROUND_ALBEDO / GROUND_ALBEDO)]
+	var c: Array[Vector3] = [Vector3(t.r, t.g, t.b), Vector3(h.r, h.g, h.b), ground_colour()]
 	var mean := 0.0
 	for i in 3: mean += METAL_ENV_WEIGHTS[i] * maxf(c[i].dot(lw), 1e-4)
 	var sum := 0.0
@@ -2121,7 +2068,6 @@ func _set_coat_gain() -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_knee", kn)
 		(l[0] as ShaderMaterial).set_shader_parameter("boost_w", bw)
 		(l[0] as ShaderMaterial).set_shader_parameter("fill_shape", Vector3(FILL_SHAPE.x, FILL_SHAPE.y, FILL_SUN))
-		(l[0] as ShaderMaterial).set_shader_parameter("graze_up", HORIZON_UP)
 
 ## Whether this car's light follows sun and shade ("Light in the shade").
 func shade_on() -> bool:
@@ -2154,16 +2100,11 @@ func _set_shade_params() -> void:
 	shade_set = shade_gain(); ground_set = ground_gain()
 	var amb: Vector3 = sky.get("amb", Vector3(0.4, 0.4, 0.4))
 	var bw := boost_weight()
-	var ks := lerpf(1.0, shade_set, CAR_SHADE_SKY)
-	var sb := 0.0 if bool(sky.get("dark", false)) else sky_boost * sky_level() * ks
 	for l: Array in look:
 		var m := l[0] as ShaderMaterial
 		m.set_shader_parameter("fill_amb", amb * car_fill * bw * shade_set)
 		m.set_shader_parameter("metal_amb", amb * shade_set)
-		m.set_shader_parameter("sky_boost", sb)
-		m.set_shader_parameter("graze", Vector3(horizon_gain * bw * ks, HORIZON_POW, sky_level()))
 		m.set_shader_parameter("ground_shade", ground_set); m.set_shader_parameter("ground_edge", GROUND_EDGE)
-		m.set_shader_parameter("ground_col", ground_colour() * ground_set / maxf(ks, 1e-4))     # (graze has ks already)
 
 ## Daylight on the car (1 outside, 0 deep in a tunnel; main.gd _tunnel_light): fades the sky reflection out and
 ## the tunnel look (TUNNEL_LOOK) in. The ends 0 and 1 are always set exactly (outside: tunnel = 0, shaders as before).
