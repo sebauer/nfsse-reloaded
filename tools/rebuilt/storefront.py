@@ -185,3 +185,23 @@ def shops(sh, w, d, col, acc, names, seed, art=True):
     wall(back, -w / 2, w / 2, 0, H, "rb_stucco", b.col); b.top = H
     for u, k in ((-w / 2 + 0.9, "can"), (w / 2 - 0.8, "carton"), (w / 2 - 1.25, "carton")): things.add(m, k, front.p(u, 0.0, 0.42), rot_y(u), 0.95 if k == "can" else 0.9, (0.9, 0.9, 0.9), 0.8)
     return b
+
+
+def fittings(b, w, d, H, seed, floor=3.1, ground=3.6):
+    """What a few decades screw to a house ("fine": true on another type of the front row): downpipes, cables, air conditioners under the
+    side windows, meters, stickers of dirt below the sills, machines on the roof."""
+    m = b.m; rng = np.random.default_rng(7700 + seed); (front, _), (right, _), (left, _), _ = b.faces(w, d); R = lambda F: np.stack([F.r, [0, 1, 0], F.o], 1)
+    for F, L in ((front, w), (right, d), (left, d)):
+        for x in (-L / 2 + 0.18, L / 2 - 0.18):
+            if F is front or rng.uniform() < 0.5:
+                for y in np.arange(0.1, H - 0.9, 0.62): things.add(m, "downpipe", F.p(x, y, 0.09), R(F), 0.62, (0.85, 0.85, 0.84))
+                things.add(m, "gutter_outlet", F.p(x, H - 0.85, 0.11), R(F), 0.8, (0.8, 0.8, 0.8)); [F.box(x - 0.07, x + 0.07, y, y + 0.03, 0, 0.16, "rb_metal", ZINC) for y in np.arange(1.2, H - 1.0, 1.9)]
+        cable(F, [(x, ground - 0.12 + 0.03 * (i % 2), 0.02) for i, x in enumerate(np.linspace(-L / 2 + 0.2, L / 2 - 0.2, max(int(L / 3.2), 2)))], 0.011, 0.05)
+        moulding(F, -L / 2, L / 2, [(H, -0.32), (H + 0.07, -0.32), (H + 0.07, 0.05), (H + 0.055, 0.07), (H - 0.05, 0.07), (H - 0.05, 0.03)], "rb_metal", (0.10, 0.10, 0.10, 0.0))
+    for F in (right, left):
+        for k in range(4):
+            x, y = rng.uniform(-0.38, 0.38) * d, ground + floor * int(rng.integers(0, max(int((H - ground) / floor), 1))) + 0.12; things.add(m, "aircon_old" if k % 2 else "aircon", F.p(x, y, 0.30), R(F), 0.9, (0.82, 0.81, 0.78))
+            for q in (-0.3, 0.3): m.use("rb_metal").bar(F.p(x + q, y, 0), F.p(x + q, y, 0.5), 0.016, ZINC); m.use("rb_solid")
+            cable(F, [(x + 0.42, y + 0.3, 0.03), (x + 0.62, y + 0.3, 0.03), (x + 0.62, H - 0.2, 0.03)], 0.014, 0, (0.30, 0.29, 0.27, 0))
+        x = d * 0.36 * (1 if F is left else -1); things.add(m, "utility", F.p(x, 0.02, 0.24), R(F), 1.0, (0.78, 0.80, 0.78), 0.5); cable(F, [(x, 1.1, 0.03), (x, ground + 0.6, 0.03)], 0.022, 0, (0.26, 0.255, 0.24, 0))
+    for k in range(3): things.add(m, "aircon_old", (rng.uniform(-0.35, 0.35) * w, H - 0.55, rng.uniform(0.0, 0.32) * d), rot_y(rng.uniform(0, 6)), 1.6, (0.78, 0.77, 0.74), 0.2)

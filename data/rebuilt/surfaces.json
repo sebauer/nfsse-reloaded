@@ -20,7 +20,7 @@
   "wood":       {"set": "weathered_brown_planks", "size": 1.6, "tinted": 1, "bump": 0.9, "dirt": 0.2, "rough": 0.85, "spec": 0.35},
   "fabric":     {"set": "fabric", "size": 0.5, "tinted": 1, "bump": 0.5, "dirt": 0.25, "rough": 1.0, "spec": 0.15, "through": 0.45},
   "metal":      {"set": "steel", "ao_map": 0, "size": 0.8, "tinted": 1, "bump": 0.2, "dirt": 0.1, "rough": 0.55, "spec": 0.6, "metal": 0.0, "polish": 1},
-  "paint":      {"set": "steel", "ao_map": 0, "size": 0.9, "tinted": 1, "bump": 0.15, "dirt": 0.2, "rough": 0.75, "spec": 0.45},
+  "paint":      {"set": "steel", "ao_map": 0, "size": 0.9, "tinted": 1, "bump": 0.15, "dirt": 0.5, "rough": 0.75, "spec": 0.45},
   "redbark":    {"set": "redbark", "size": 1.9, "tinted": 1, "bump": 2.2, "dirt": 0.0, "mix": 0.35, "rough": 1.0, "spec": 0.12},
   "palm_bark":  {"set": "palmbark", "size": 0.75, "tinted": 1, "bump": 1.5, "dirt": 0.0, "rough": 1.0, "spec": 0.2, "twice": 1},
   "tile":       {"set": "granite", "size": 1.8, "tinted": 1, "bump": 0.3, "dirt": 0.45, "joints": [0.11, 0.11], "rough": 0.45, "spec": 0.5},

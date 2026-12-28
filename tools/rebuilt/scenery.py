@@ -342,6 +342,7 @@ class Scenery:
         elif kind == "apartments": b = cal.apartments(sh, w, d, fl, col, acc, i)
         elif kind == "spanish": b = cal.spanish(sh, w, d, fl, i)
         else: raise ValueError(kind)
+        if h.get("fine") and kind != "shops": storefront.fittings(b, w, d, b.top, i)
         p, yaw = self.place(b.m, n, -1, st + d / 2, dy=up); m = self.m(self.chunk(n)); s0, s1 = n - half, n + half
         for q in ((w / 4, -d / 4), (-w / 4, -d / 4), (w / 4, d / 4), (-w / 4, d / 4), (0, 0)): c = p + rot_y(yaw) @ np.array([q[0], 0, q[1]]); self.keepout.append((c[0], c[2], max(w, d) * 0.33))
         if hotel and h.get("name"): tm = Mesh("rb_metal"); sh.text(tm, self.text, h["name"], 1.7, (0, b.top + 1.05, d * 0.38), (0.60, 0.57, 0.50, 0), depth=0.18); m.merge(tm, p + (0, up, 0), yaw)

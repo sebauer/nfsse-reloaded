@@ -7,7 +7,8 @@ render_mode cull_disabled;
 #include "res://src/rebuilt/shaders/fade.gdshaderinc"
 #endif
 uniform sampler2D noise_tex : filter_linear_mipmap, repeat_enable;
-uniform float inside = 1.0;            // how light the rooms are
+uniform float inside = 0.55;            // how light the rooms are
+#include "res://src/rebuilt/shaders/street.gdshaderinc"
 varying vec3 wo;
 void vertex() {
 	wo = MODEL_MATRIX[3].xyz;
@@ -48,7 +49,8 @@ void fragment() {
 	float px = fwidth(q.x) * 85.0; fold = mix(fold, 0.80, clamp(px * 0.4, 0.0, 1.0));
 	float sheer = (1.0 - shop) * smoothstep(open - 0.01, open + 0.01, w) * step(r2, 0.72);
 	c = mix(c, mix(vec3(0.80, 0.78, 0.73), vec3(0.60, 0.53, 0.44), step(0.75, r3)) * fold * 0.42 * inside, sheer * 0.88);
-	ALBEDO = mix(vec3(0.02), vec3(0.30, 0.37, 0.40), coat); EMISSION = c * COLOR.rgb * mix(0.62, 0.16, coat); METALLIC = 0.85 * coat; SPECULAR = 0.95; ROUGHNESS = 0.035;
 	// every pane leans a hair: the reflections break from window to window
-	NORMAL = normalize(NORMAL + (vec3(r1, r2, r3) - 0.5) * 0.018);
+	vec3 N = normalize(NORMAL + (vec3(r1, r2, r3) - 0.5) * 0.03); float f = 0.05 + 0.95 * pow(1.0 - clamp(abs(dot(N, VIEW)), 0.0, 1.0), 4.0);
+	vec3 seen = street(normalize((INV_VIEW_MATRIX * vec4(reflect(-VIEW, N), 0.0)).xyz), noise_tex); f = mix(f, 0.38 + 0.62 * f, coat);
+	ALBEDO = vec3(0.02); EMISSION = c * COLOR.rgb * mix(0.55, 0.30, coat) * (1.0 - f) + seen * mix(vec3(1.0), vec3(0.72, 0.88, 0.95), coat) * f; SPECULAR = 0.35; ROUGHNESS = 0.06; NORMAL = N;
 }
