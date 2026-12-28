@@ -22,8 +22,9 @@ PX = 512
 SPRIGS = {
     "oak": ("tree_small_02", "", 0.36, "ssff", 3), "chamise": ("searsia_burchellii", "large", 0.42, "ssff", 5), "toyon": ("searsia_lucida", "_a_", 0.50, "ssf", 2),
     "sage": ("othonna_cerarioides", "_a", 0.34, "sf", 4), "rooibos": ("wild_rooibos_bush", "_a", 0.30, "sf", 1), "laurel": ("island_tree_01", "", 0.42, "sff", 8),
-    "bare": ("searsia_burchellii", "medium", 0.50, "s", 9)}
+    "bloom": ("leipoldtia_schultzei", "Large", 0.24, "ff", 11), "bare": ("searsia_burchellii", "medium", 0.50, "s", 9)}
 GRASS = {"straw": 3, "ears": 2}
+FANS = [("fan", 0.05, 0.0, 0), ("fan", 0.55, 0.35, 0), ("fan", 0.95, 0.9, 0), ("fan", 0.30, -0.5, 1), ("fandead", 1.3, 0.5, 2), ("fandead", 1.6, 1.1, 2)]          # leaves of the fan palm: cell, droop, how far it is turned from the eye, age
 
 
 def norm(a): return a / max(np.linalg.norm(a), 1e-9)
@@ -38,7 +39,8 @@ class Stage:
     def material(self, pics, reach):
         m = bpy.data.materials.new("m"); m.use_nodes = True; t = m.node_tree; t.nodes.clear(); N = t.nodes.new; L = t.links.new
         out = N("ShaderNodeOutputMaterial"); mix = N("ShaderNodeMixShader"); clear = N("ShaderNodeBsdfTransparent"); em = N("ShaderNodeEmission"); L(mix.outputs[0], out.inputs[0]); L(clear.outputs[0], mix.inputs[1]); L(em.outputs[0], mix.inputs[2])
-        d = N("ShaderNodeTexImage"); d.image = bpy.data.images.load(pics["diff"], check_existing=True)
+        if pics.get("diff"): d = N("ShaderNodeTexImage"); d.image = bpy.data.images.load(pics["diff"], check_existing=True)
+        else: d = N("ShaderNodeVertexColor"); d.layer_name = "Col"
         if pics.get("alpha"):
             a = N("ShaderNodeTexImage"); a.image = bpy.data.images.load(pics["alpha"], check_existing=True); a.image.colorspace_settings.name = "Non-Color"; g = N("ShaderNodeMath"); g.operation = "GREATER_THAN"; g.inputs[1].default_value = 0.45; L(a.outputs[0], g.inputs[0]); L(g.outputs[0], mix.inputs[0])
         else: mix.inputs[0].default_value = 1.0
@@ -54,7 +56,9 @@ class Stage:
         for pics, v, u, f in parts:
             if not len(f): continue
             me = bpy.data.meshes.new("p"); me.vertices.add(len(v)); me.vertices.foreach_set("co", v.astype(np.float32).ravel()); me.loops.add(len(f) * 3); me.loops.foreach_set("vertex_index", f.astype(np.int32).ravel()); me.polygons.add(len(f)); me.polygons.foreach_set("loop_start", np.arange(0, len(f) * 3, 3, dtype=np.int32)); me.update(calc_edges=True)
-            q = u[f.ravel()].copy(); q[:, 1] = 1 - q[:, 1]; me.uv_layers.new().data.foreach_set("uv", q.astype(np.float32).ravel()); m, n = self.material(pics, r * 0.55); me.materials.append(m); mats.append(n); o = bpy.data.objects.new("p", me); self.s.collection.objects.link(o); obs.append(o)
+            if u.shape[1] == 2: q = u[f.ravel()].copy(); q[:, 1] = 1 - q[:, 1]; me.uv_layers.new().data.foreach_set("uv", q.astype(np.float32).ravel())
+            else: me.color_attributes.new("Col", "FLOAT_COLOR", "POINT").data.foreach_set("color", u.astype(np.float32).ravel())
+            m, n = self.material(pics, r * 0.55); me.materials.append(m); mats.append(n); o = bpy.data.objects.new("p", me); self.s.collection.objects.link(o); obs.append(o)
         self.cam.data.ortho_scale = 2 * r; self.s.render.resolution_x = self.s.render.resolution_y = px
         for tag, i in (("diff", 2), ("nor", 3)):
             for n in mats: n[0].links.new(n[i].outputs[0], n[1].inputs[0])
@@ -100,6 +104,23 @@ def grass(st, name, n):
         st.draw(out, 0.5, os.path.join(OUT, f"{name}_{w}s")); print(name, w, flush=True)
 
 
+def fan(st, w, name, droop, turn, age):
+    """A leaf of the fan palm, modelled: about forty narrow folded segments, joined up to the middle, their free ends hanging. Its hub lies at
+    (0, -0.42) of the picture, which is 2 across."""
+    rng = np.random.default_rng(300 + w); n = 42; V, C, F = [], [], []; span = 2.75; green = np.array([(0.062, 0.098, 0.022), (0.120, 0.128, 0.030), (0.245, 0.175, 0.095)][age]); tip = np.array([(0.150, 0.155, 0.050), (0.300, 0.215, 0.090), (0.300, 0.225, 0.135)][age])
+    for i in range(n):
+        q = (i + 0.5) / n * 2 - 1; a = q * span * 0.5 + rng.normal(0, 0.015); L = (0.74 + 0.40 * math.cos(q * 1.25)) * rng.uniform(0.90, 1.08); half = span / n * 0.52; lean = rng.normal(0, 0.10 + 0.25 * (age == 2)); m = 11; tone = rng.uniform(0.75, 1.2); fold = 0.022 if age < 2 else 0.012; own = droop * rng.uniform(0.7, 1.4)
+        for k in range(m + 1):
+            t = k / m; r = 0.05 + (L - 0.05) * t; free = max(t - 0.46, 0) / 0.54; b = a + lean * free ** 1.4; wd = r * half * (1 if t < 0.5 else 1.0) if t < 0.52 else 0.55 * L * half * (1 - free) ** 0.75 + 0.002; z = 0.16 * r * (1 - abs(q)) - own * 0.55 * free ** 1.8 - 0.10 * droop * r * r - 0.25 * droop * abs(q) * r * r
+            d, s = np.array([math.sin(b), math.cos(b), 0]), np.array([math.cos(b), -math.sin(b), 0]); shrink = 1 - 0.28 * min(own, 1.3) * free ** 2
+            for e, h in ((-1, -fold * min(1, t * 4)), (0, fold * min(1, t * 4)), (1, -fold * min(1, t * 4))): V.append(d * r * shrink + s * e * wd + np.array([0, 0, z + h * (1 - free)])); c = (green * (1 - free ** 1.5) + tip * free ** 1.5) * tone * (1.18 if e == 0 else 0.92); C.append((*(c * rng.uniform(0.9, 1.1)), 1))
+        o = i * (m + 1) * 3
+        for k in range(m):
+            for e in (0, 1): x = o + k * 3 + e; F += [(x, x + 1, x + 4), (x, x + 4, x + 3)]
+    V, k = np.array(V), len(V); c, s = math.cos(turn), math.sin(turn); V = np.stack([V[:, 0], V[:, 1] * c + V[:, 2] * s, V[:, 2] * c - V[:, 1] * s], 1)
+    st.draw([({}, V - (0, 0.42, 0), np.array(C), np.array(F))], 1.0, os.path.join(OUT, f"{name}_{w}f")); print(name, w, flush=True)
+
+
 def mat(st, size=2.4):
     """Dry grass from straight above, a tile that repeats: matted blades with gaps where the soil shows."""
     q = [p for p in scan_read.load(os.path.join(SRC, "grass_medium_01")) if "_tiny" not in p[0]] + scan_read.load(os.path.join(SRC, "grass_medium_02")); rng = np.random.default_rng(77); out = {}
@@ -119,5 +140,7 @@ os.makedirs(OUT, exist_ok=True); stage = Stage()
 if not ONLY or "mat" in ONLY: mat(stage)
 for k in SPRIGS:
     if not ONLY or k in ONLY: sprig(stage, k)
+for i, q in enumerate(FANS):
+    if not ONLY or q[0] in ONLY: fan(stage, i, *q)
 for k, c in GRASS.items():
     if not ONLY or k in ONLY: grass(stage, k, c)

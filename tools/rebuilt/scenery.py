@@ -12,6 +12,7 @@ import flora
 import kit
 import roadside as us
 import sprigs
+import storefront
 import things
 import trees
 from meshlib import Mesh, rgb, rot_y, shade
@@ -329,6 +330,7 @@ class Scenery:
         """One entry of the front row: the building and what lies between it and the pavement."""
         up = 0.16; kind = h["type"]; w, d, st = h["w"], h.get("d", 18), h.get("set", 5.6); half = w / 12.0; sh = self.sh; col, acc = h.get("color", "white"), h.get("accent", "navy"); fl = h.get("floors", 1); hotel = kind in ("curve", "slab", "steps", "deco", "tower")
         if hotel: b = kit.Hotel(sh, {"accent": acc, "color": col, **h}, i)
+        elif kind == "shops" and h.get("fine"): b = storefront.shops(sh, w, d, col, acc, h["names"], i, h.get("mural", False))
         elif kind == "shops": b = cal.shops(sh, w, d, col, acc, h["names"], i, fl, h.get("style", "stucco"), art=h.get("mural", False))
         elif kind == "motel": b = cal.motel(sh, w, d, col, acc, h["name"], i)
         elif kind == "diner": b = cal.diner(sh, 19.0, 10.0, i)
@@ -769,7 +771,7 @@ class Scenery:
         for i in range(3): L[f"cobbles_{i}"] = one(things.cobbles(300 + i, 7 + 3 * i))
         for k, scale, sink in (("boulder", 1.0, 0.12), ("stone", 1.0, 0.08), ("branch_0", 1.5, 0.02), ("branch_1", 1.6, 0.02)): L[k] = one(things.one(k, scale, (1.12, 1.0, 0.86) if k in ("boulder", "stone") else (0.85, 0.82, 0.80), sink))
         for i in range(3): L[f"meadow_{i}"] = one(sprigs.straw(84 + i, ("straw", "ears", "straw")[i], 1.7, 0.95, 4, (0.95, 0.97, 0.95), 0.62))
-        for i in range(6): L[f"bed_{i}"] = one(fit.bed_plants(2.6, 1.0, 50 + i, i % 3 != 2))
+        for i in range(6): L[f"bed_{i}"] = one(sprigs.bed(2.6, 1.0, 50 + i, i % 3 != 2))
         for i in range(2): L[f"ice_{i}"] = one(trees.ice_plant(70 + i)); L[f"straw_{i}"] = one(sprigs.straw(74 + i, ("straw", "ears")[i])); L[f"news_{i}"] = one(us.news_box(((0.03, 0.10, 0.28, 0), (0.45, 0.10, 0.03, 0))[i]))
         L["dune_grass"] = one(trees.grass(78, (0.40, 0.38, 0.23), 0.9, 1.0, 4, 0.5)); L["grass_edge"] = one(flora.tuft(1)); L["planter"] = one(fit.planter()); L["planter_pot"] = one(fit.pot())
         for name, f in (("lamp", us.cobra), ("path_lamp", fit.path_lamp), ("bench", fit.bench), ("bin", fit.bin_), ("bollard", fit.bollard), ("guard_tower", fit.guard_tower), ("hydrant", us.hydrant), ("meter", us.meter), ("pole", us.pole), ("post", us.delineator), ("marker", us.object_marker), ("call_box", us.call_box), ("route", us.route),

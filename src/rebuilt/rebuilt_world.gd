@@ -241,10 +241,11 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if key == "flora": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("flora", k))
 		if key == "twigs": m.set_shader_parameter("diff", _texture("trees", "diff")); m.set_shader_parameter("cover", 0.20); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("shine", 0.12); m.set_shader_parameter("through", 0.60)
 		if thing: _set_textures(m, "", key.trim_prefix("thing_"))
+		if key == "print": m.set_shader_parameter("diff", _texture("prints", "diff"))
 		if key == "sprig": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("sprigs", k))
 		if key == "far": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("far", k))
 		if not q.is_empty():
-			_set_textures(m, "", str(q.set))
+			_set_textures(m, "", str(q.set)); m.set_shader_parameter("grime_diff", _texture("grime", "diff"))
 			for k in ["spots", "size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
 			m.set_shader_parameter("mix_big", float(q.get("mix", 0.0)))
 			if q.has("joints"): m.set_shader_parameter("joints", Vector2(q.joints[0], q.joints[1]))

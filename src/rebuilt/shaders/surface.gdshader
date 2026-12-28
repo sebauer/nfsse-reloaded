@@ -14,6 +14,7 @@ uniform float size = 2.0;
 uniform float tinted = 1.0;
 uniform float bump = 1.0;
 uniform float dirt = 0.4;
+uniform sampler2D grime_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;     // stained concrete: the pattern of the dirt
 uniform float mix_big = 0.0;
 uniform float rough = 1.0;
 uniform float spec = 0.4;
@@ -58,6 +59,10 @@ void fragment() {
 	float streak = smoothstep(0.52, 0.80, texture(noise_tex, vec2(run / 2.1, wp.y / 34.0)).b) * (1.0 - smoothstep(0.3, 0.6, up)) * smoothstep(0.35, 0.6, n2.r);
 	col *= mix(vec3(1.0), vec3(0.70, 0.67, 0.62), dirt * clamp(blotch * 0.55 + streak * 0.55, 0.0, 1.0));
 	col *= 1.0 + 0.10 * dirt * (n2.b - 0.5);
+	// what rain and hands leave: stains of a real wall, thickest where the mesh says so (COLOR.a: foot, corners, under copings)
+	vec2 gp = up > 0.6 ? wp.xz : vec2(run, -wp.y); vec3 gr = mix(texture(grime_diff, gp / 3.7).rgb, texture(grime_diff, gp.yx / vec2(-5.3, 5.3) + 0.4).rgb, smoothstep(0.42, 0.58, n1.b));
+	float st = clamp(dot(gr, vec3(0.333)) / 0.23, 0.0, 1.35), wall = 1.0 - smoothstep(0.3, 0.6, up); float shut = clamp(COLOR.a, 0.0, 1.0);
+	col *= mix(1.0, 0.45 + 0.55 * st, dirt * (0.55 + 0.45 * wall)); col = mix(col, col * vec3(0.52, 0.47, 0.41), clamp(shut * 1.3 - 0.25 * st + 0.10, 0.0, 1.0) * step(0.02, shut) * wall * min(dirt * 1.5, 1.0));
 	}
 	if (spots > 0.0) {
 		vec3 n3 = texture(noise_tex, wp.xz / 1.35).rgb; col *= 1.0 - spots * (0.30 * smoothstep(0.66, 0.72, n3.g) + 0.22 * smoothstep(0.60, 0.80, n3.r * 0.5 + n1.b * 0.5) + 0.18 * smoothstep(0.55, 0.75, n2.r));

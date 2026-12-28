@@ -59,6 +59,10 @@ class Crown:
         else: n = unit(out + r.normal(0, lean, 3)); a = r.uniform(0, 2 * PI); t = unit(np.cross((0.013, 1, 0.02), n)); b = np.cross(n, t); up = b * math.cos(a) + t * math.sin(a); side = np.cross(up, n); at = np.asarray(p, float)
         self.q.append((name, c, at, up, side * (1 if r.uniform() < 0.5 else -1), size, np.asarray(col, float) * r.uniform(0.90, 1.10) * (1 + r.uniform(-0.04, 0.05, 3)), out))
 
+    def leaf(self, name, i, hub, up, face, size, col, out):
+        """A single leaf of the fan palm: its hub at `hub`, the blade along `up`, its upper side towards `face`."""
+        up = unit(up); side = unit(np.cross(up, unit(face))); self.q.append((name, i, np.asarray(hub, float) + up * 0.42 * size / 2, up, side, size, np.asarray(col, float) * self.rng.uniform(0.86, 1.14), unit(out)))
+
     def mesh(self, m, mid, dense=1.0, dome=0.75, floor=None):
         """Into `m`; the light falls on the cards as on a crown round `mid`, mixed (`dome`) with the way each card grows."""
         V, U, G, C = [], [], [], []
@@ -130,6 +134,32 @@ def fig(i):
         o = ball(k, N) + rng.normal(0, 0.06, 3); lump = 1 + 0.10 * math.sin(o[0] * 5 + i) * math.sin(o[1] * 4 + 1) * math.cos(o[2] * 5); s = rng.uniform(0.75, 1.05); inner = 0.72 if k % 4 == 0 else rng.uniform(0.86, 1.0)
         C.add("laurel" if i == 0 or k % 3 else "oak", "f" if k % 3 else "s", mid + o * (R, R * 0.86, R) * lump * inner - (o * s * 0.4 if k % 3 == 0 else 0), unit(o), s, (0.78, 0.95, 0.95))
     return C.mesh(m, mid, 1.0, 0.8)
+
+
+def fan_palm(h, seed):
+    """Washingtonia: a very slim trunk, a small ball of stiff fans whose tips hang, a short skirt of dead leaves under it."""
+    from flora import tint, trunk
+    rng = np.random.default_rng(seed); m = Mesh("rb_palm_bark"); top, d = trunk(m, h, rng.uniform(0.2, 1.0) * h * 0.07, 0.185, 0.125, 14, seed, 0.9, 14, (0.60, 0.63, 0.68)); C = Crown(seed + 400); n = 36; top = top + d * 0.1
+    for i in range(n):
+        q = (i + 0.5) / n; az = i * 2.39996 + rng.normal(0, 0.12); el = 1.40 - 2.15 * q ** 0.95 + rng.normal(0, 0.12); o = np.array([math.sin(az), 0, math.cos(az)]); f = o * math.cos(el) + np.array([0, math.sin(el), 0]); L = rng.uniform(0.62, 0.95) * (0.8 + 0.3 * q); base = top + d * (0.30 - 0.45 * q); hub = base + f * L - np.array([0, 0.10 * L * L, 0]); b = el - rng.uniform(0.15, 0.45) - 0.25 * q
+        up = o * math.cos(b) + np.array([0, math.sin(b), 0]); face = np.array([0, math.cos(b), 0]) - o * math.sin(b); s = rng.uniform(1.25, 1.55); cellno = 3 if q > 0.86 else (int(rng.choice([0, 0, 1])) if q < 0.45 else int(rng.choice([0, 1, 1, 2]))); m.tube([base, (base + hub) / 2 + (0, 0.05, 0), hub], [0.030, 0.022, 0.016], tint(0.42, 0.50, 0.20, 0.3), 4, True, False)
+        C.leaf("fan", cellno, hub, up, face, s, (1.10, 1.02, 1.05) if q < 0.8 else (1.15, 0.98, 0.9), f + (0, 0.35, 0))
+    k = int(rng.integers(26, 44)); deep = rng.uniform(0.7, 2.2)
+    for i in range(k):
+        q = (i + 0.5) / k; az = i * 2.39996 + rng.normal(0, 0.2); o = np.array([math.sin(az), 0, math.cos(az)]); hang = rng.uniform(0.10, 0.45) * (1.2 - 0.5 * q); up = o * math.sin(hang) - np.array([0, math.cos(hang), 0]); hub = top - d * (0.12 + deep * q) + o * (0.30 - 0.10 * q); C.leaf("fandead", int(rng.integers(2)), hub, up, o + (0, 0.3, 0), rng.uniform(0.95, 1.35), np.array([0.80, 0.74, 0.70]) * (1 - 0.35 * q), o)
+    return C.mesh(m, top - (0, 0.9, 0), 1.0, 0.45)
+
+
+def bed(L, w, seed, flowers=True):
+    """What grows in a raised bed: clipped low shrubs with gaps, a flowering mat that hangs over the edge."""
+    C = Crown(seed); r = C.rng; m = Mesh("rb_sprig"); x = -L / 2 + 0.3; k = 0
+    while x < L / 2 - 0.2:
+        R = r.uniform(0.30, 0.50); h = r.uniform(0.35, 0.70); z0 = r.uniform(-0.18, 0.18) * w; kind = ("laurel", "sage", "toyon")[int(r.integers(3))]; col = {"laurel": (0.85, 1.0, 1.0), "sage": (1.8, 1.7, 1.9), "toyon": (0.9, 1.0, 0.9)}[kind]; n = 22
+        for j in range(n): o = ball(j, n); o[1] = abs(o[1]) if o[1] > -0.3 else 0.1; C.add(kind, "f" if j % 3 else "s", (x + o[0] * R, 0.05 + h * 0.5 + o[1] * h * 0.5, z0 + o[2] * R * 0.9), o + (0, 0.4, 0), r.uniform(0.36, 0.55), col)
+        x += R * 1.5; k += 1
+    if flowers:
+        for j in range(int(L * 9)): a = r.uniform(-L / 2, L / 2); z = r.uniform(-0.5, 0.5) * w; C.add("bloom", "f", (a, r.uniform(0.10, 0.30), z), (r.normal(0, 0.3), 1, z / w * 1.4), r.uniform(0.32, 0.46), (0.95, 0.90, 0.88))
+    return C.mesh(m, np.array([0, -0.4, 0]), 0.6, 0.4, 0.0)
 
 
 def hedge(i, L=2.0, w=0.80, h=0.95):

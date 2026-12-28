@@ -10,7 +10,7 @@ import numpy as np
 
 from flora import blossom_bush, card as flora_card, palm, tint
 from meshlib import Mesh
-from sprigs import chaparral, fig, live_oak
+from sprigs import chaparral, fan_palm, fig, live_oak
 
 PI = math.pi
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "rebuilt")
@@ -164,7 +164,7 @@ def shapes():
         if wide: q[name] = ((tall, 0, wide, 512), make); tall += wide
         else: q[name] = ((square % 8 * 256, 512 + square // 8 * 256, 256, 256), make); square += 1
     for i in range(3): add(f"redwood_{i}", lambda i=i: redwood(i), 256)
-    for i, h in enumerate(PALMS): add(f"palm_fan_{i}", lambda i=i, h=h: palm("fan", h, 10 * i + 3), 128)
+    for i, h in enumerate(PALMS): add(f"palm_fan_{i}", lambda i=i, h=h: fan_palm(h, 10 * i + 3), 128)
     for i in range(2): add(f"gum_{i}", lambda i=i: gum(i), 256)
     for i in range(3): add(f"oak_{i}", lambda i=i: live_oak(i), False)
     for i in range(5): add(f"scrub_{i}", lambda i=i: chaparral(i), False)
