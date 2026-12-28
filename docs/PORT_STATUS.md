@@ -607,13 +607,25 @@ the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
   colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- Side art (Reloaded, optional per car, so far only made for the DVIPER; panel Lighting → Cockpit "Cockpit side art",
+  default on, `--cockpitsides=off`): on a window wider than 4:3 the picture goes on to the left and right, the
+  original stays complete and unchanged in the middle; the strips start beyond the side art. The files are not
+  included in the repository and not built from the disc: `gamedata/cars/dash_sides/<CAR>/sides.json` with `width`
+  (columns per side; 288 fills 2.5:1), `height` (480), `left` and `right` (RGBA PNGs of `width` x 480 with the
+  columns x < 0 and x >= 640 only, alpha 0 = window) and `mirror.rect` (the completed interior mirror, art
+  coordinates, corners inclusive, x may exceed 639); an empty `.gdignore` in `dash_sides/` keeps the editor from
+  importing them. `cockpit.gd` joins them with the dash picture in memory, so the joins are filtered like any other
+  place, and tints all of it with the cockpit light. Without files, with the switch off or on a 4:3 window nothing
+  changes.
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
 - Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
   from the EXE's table; the digital speedometer of the Corvette and the Warrior.
 - Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change.
-- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle.
+- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle. With side art the
+  mirror is whole: same picture scale, the fov grows with the width (Viper 99 -> 198 columns: 70 -> 109 degrees),
+  straight back stays in the middle.
 - A car change loads its dashboard.
 
 Approximated or missing:

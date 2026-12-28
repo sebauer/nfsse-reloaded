@@ -3132,6 +3132,7 @@ func _update_mirror() -> void:
 	var r := cockpit.mirror_rect()
 	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
 	if mirror_vp.size != sz: mirror_vp.size = sz
+	mirror_cam.fov = cockpit.mirror_fov(MIRROR_FOV_DEG)      # wider with the completed mirror of the side art
 	mirror_cam.transform = Transform3D(cam.basis * Basis(Vector3.UP, PI), cam.position)
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null

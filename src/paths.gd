@@ -4,6 +4,7 @@ extends RefCounted
 
 # exported from the game disc by build_assets.py (EA data, ignored by git)
 const CARS := "res://gamedata/cars"
+const DASH_SIDES := CARS + "/dash_sides"              # own art beside the cockpit pictures (cockpit.gd); may be missing
 const CAR_GLBS := CARS + "/reloaded"                  # own car models, not from the disc (car_glb.gd); may be missing
 const TRACKS := "res://gamedata/tracks"
 const ANALYSIS := "res://gamedata/analysis"           # output of the analysis tools
