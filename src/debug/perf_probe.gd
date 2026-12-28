@@ -24,7 +24,7 @@ const WARM := 90                 # frames before the first state (shader compile
 ## name -> what it switches off
 const PARTS := ["grass", "scatter", "scatter far cards", "props", "props far cards", "rails", "ocean", "horizon",
 	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all reimagined objects", "sun shadows",
-	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "road reflections", "sun glare", "bloom", "car probe",
+	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "sdfgi", "road reflections", "sun glare", "bloom", "car probe",
 	"track shading"]
 
 var main: Node
@@ -257,6 +257,10 @@ func _off(part: String) -> void:
 				cm._set_probe(false)
 				_undo.append(func() -> void:
 					if is_instance_valid(cm): cm._set_probe(true))
+		"sdfgi":                     # (nothing with --nosdfgi) back on, it needs about 30 frames to settle = SETTLE
+			if env.sdfgi_enabled:
+				env.sdfgi_enabled = false
+				_undo.append(func() -> void: env.sdfgi_enabled = true)
 		"track shading":             # every mesh of the track's model drawn with one plain material
 			if _flat == null:
 				_flat = StandardMaterial3D.new(); _flat.albedo_color = Color(0.4, 0.4, 0.4); _flat.roughness = 1.0

@@ -1007,9 +1007,19 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   `CarLights.OTHER_SHADOW_DIST` of the camera. The positional
   shadow atlas got a finer last quadrant for it (docs/LIGHTING.md 1.5). Maps: the HUD map and the F4 debug map draw
   every car in its race slot's colour (car k = map slot k).
-- Cost (headless, `verify/full_field.gd`, 8 cars, 2026-12-11, Windows Ryzen 9850X3D): physics + AI + collisions 6.2 ms
-  per tick on AL1 and 6.5 ms on TR1 (worst second 9.2 / 8.6 ms per tick), of it the tactics' decisions 3.5 ms (about
-  2.5 decisions per tick at 1.4 ms each); at 60 FPS that is about 13 ms per drawn frame (2 ticks). Load: the 7 drivers'
+- Cost (headless, `verify/field_trace.gd`, 8 cars, 2026-12-27, Windows Ryzen 9850X3D): physics + AI + collisions 2.9 ms
+  per tick on AL1 and 3.1 ms on TR1 (before the tables below: 6.1 / 6.0), of it the tactics' decisions about 1 ms (2.4
+  per tick at 0.4 ms each; before: 3.1 ms). The game runs 30 ticks per second: at 60 FPS one tick every second frame.
+  In the game (windowed, 5120x1440, Classic, no VSync, before -> after in the same session): AL1 144 -> 165 FPS, a frame
+  with a tick 12.7 -> 9.6 ms, one without 5.4 -> 5.3 ms; CL1 T 116 -> 138 FPS, 14.4 -> 10.5 ms and 6.6 -> 6.4 ms; the
+  first 10 s of the race on AL1 (6 opponents within 100 m) 137 -> 160 FPS, 13.3 -> 10.1 ms and 5.6 -> 5.4 ms. All times on
+  the PC vary by up to 1.6 x between phases (cause not known): compare only runs made in turn.
+- Tables: what the AI needs per node is computed once, the road's (`AiDriver.RoadTab`, in `TrackRoad.ai_tab`) for all
+  drivers, the line's and the profiles' per driver at the end of `_load_profiles` (`_tables`; `line_tab` again when
+  `offset` changes); a car's place on the road once per move for all AIs (`AiTactics.View`). They hold the very values of
+  the expressions they replace, 64-bit where those were. `verify/field_trace.gd` proves it: every car on every tick
+  against a trace of the old code; run it after every change that is meant to be only faster.
+- Load: the 7 drivers'
   calibration, line and profiles about 26 s on AL1 the first time (per car 0.4 s calibration, 1.1 ... 1.5 s line +
   profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
   curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car

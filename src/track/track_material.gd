@@ -48,11 +48,13 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, r
 uniform vec4 albedo_col : source_color = vec4(1.0);
 uniform vec3 uv_scale = vec3(1.0);
 uniform vec3 uv_offset = vec3(0.0);
+uniform vec3 gi_rest = vec3(0.0);   // SDFGI only (sdfgi.gd _apply_rest): the weak light the terrain gives off in its voxels, never drawn
 %s
 varying vec3 world_n;
 void vertex() {
 	UV = UV * uv_scale.xy + uv_offset.xy;
 	world_n = MODEL_NORMAL_MATRIX * NORMAL;
+	if (PROJECTION_MATRIX[3][3] > 0.5) NORMAL = -NORMAL;   // orthogonal = SDFGI's voxel pass (sdfgi.gd): it takes the lit side of a voxel from here, and the glb's normals point inwards
 }
 void fragment() {
 	// v held inside the texture's first and last texel centre of the mip level in use (the u axis still repeats): every
@@ -71,6 +73,8 @@ void fragment() {
 	vec3 n = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 	NORMAL = dot(n, VIEW) < 0.0 ? -n : n;
 	%s
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION += gi_rest;   // SDFGI's voxel pass
+	// end of fragment() (sdfgi.gd VOXEL_CODE goes here in the copies for SDFGI)
 }
 %s
 """
@@ -84,7 +88,7 @@ float schlick5(float u) { float m = 1.0 - u; float m2 = m * m; return m2 * m2 * 
 void light() {
 	if (LIGHT_IS_DIRECTIONAL || abs(SPECULAR_AMOUNT - HEAD_MARK) > 1e-4) {
 		// sun, pool lights, the red rear light: Godot 4.7's light_compute (scene_forward_lights_inc.glsl) for
-		// diffuse_burley with size A = 0 (sun angle <= 0.39 deg: A <= 2.3e-5); specular_schlick_ggx gives exactly 0
+		// diffuse_burley with size A = 0 (the sun has no disc size); specular_schlick_ggx gives exactly 0
 		// here (SPECULAR 0, METALLIC 0: f0 = f90 = 0), so there is no specular term
 		float ndl = min(dot(NORMAL, LIGHT), 1.0);
 		float cndv = max(dot(NORMAL, VIEW), 1e-4);

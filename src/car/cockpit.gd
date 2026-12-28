@@ -434,21 +434,25 @@ static func probe_light(n: Vector3, amb: Color, sun: Color, to_sun: Vector3) -> 
 	var c := amb + sun * maxf(n.dot(to_sun), 0.0); c.a = 1.0
 	return c
 
-## Daylight reference of track `track` for the probe normal `n`: probe_light under the track's STANDARD LIGHT_SCENE
-## entry at default sliders (ambient, sun, colours, sun_rot; brightness, low-sun floor and shadow contrast as
+## Daylight reference of track `track` for the probe normal `n`: probe_light under the track's STANDARD scene
+## light at default sliders (ambient, sun, colours, sun_rot; brightness, low-sun floor and shadow contrast as
 ## SceneLight.apply does them). The light the dashboard art is taken to be painted for: the measurement divided by it is
 ## 1 in open sun on the standard variant whatever the car's heading, below 1 in shadow, tunnels, evening and night.
-## Its luminance, at least 0.05.
-static func probe_ref(track: String, n: Vector3) -> float:
-	var ls := SceneLight.light_scene(track)
+## Its luminance, at least 0.05. The day tracks' standard and R variant `v` take their day light
+## (SceneLight.DAY_SCENE); the T variants and the night track TR4 the LIGHT_SCENE entry alone, the day
+## they were measured against.
+static func probe_ref(track: String, n: Vector3, v: String = "") -> float:
+	var day := SceneLight.day_on(track, v) and not bool(SceneLight.light_scene(track, v).get("dark", false))
+	var ls := SceneLight.light_scene(track, "", day)
 	var rot: Vector3 = ls.get("sun_rot", SceneLight.SUN_ROTATION_DEG)
 	var to_sun := Basis.from_euler(rot * (PI / 180.0)).z.normalized()
 	var sin_el := to_sun.y
-	var l := SceneLight.scene_light(track, 1.0) * SceneLight.scene_brightness(track, 1.0)
+	var l := SceneLight.entry_light(ls, 1.0) * float(ls.get("brightness", 1.0))
 	l = SceneLight.shadow_floor(l, sin_el, SceneLight.SHADOW_MIN_DEFAULT * float(ls.get("shadow_min", 1.0)))
-	l = SceneLight.contrast_light(l, sin_el, SceneLight.scene_contrast(track, 0.0))
+	l = SceneLight.contrast_light(l, sin_el, clampf(float(ls.get("contrast", 0.0)), -1.0, 1.0))
 	var amb: Color = ls.get("ambient_color", SceneLight.AMBIENT_COLOR)
 	var sc: Color = ls.get("sun_color", Color.WHITE)
+	if day: amb = amb.srgb_to_linear(); sc = sc.srgb_to_linear()     # as the probe's picture shows them (white: the same)
 	return maxf(_lum(probe_light(n, amb * l.x, sc * l.y, to_sun)), 0.05)
 
 ## Factor of a scene on the sun / ambient part of the cockpit light: LIGHT_SCENE "cockpit" of track and variant, else
@@ -481,7 +485,7 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	var snap := _light_snap or dt <= 0.0 or dt > 0.5
 	_light_snap = false
 	var n := probe_root.global_transform.basis.z.normalized() if probe_root != null else probe_normal(cam)
-	var ref := probe_ref(sl.track_name, n)
+	var ref := probe_ref(sl.track_name, n, sl.variant)
 	if not on: _meas_ok = false
 	elif _rd == null and _probe_due and _probe_frames >= 2:
 		# no RenderingDevice (Compatibility renderer): read the picture at once (stalls until the GPU is done)
@@ -495,8 +499,9 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 		lamp_c = Color.BLACK
 		# fallback: the same quad unshadowed in the current scene light (no shadows, no lamps)
 		var to_sun := sl.sun.global_transform.basis.z.normalized() if sl.sun.is_inside_tree() else sl.sun.basis.z.normalized()
-		sun_c = probe_light(n, sl.env.ambient_light_color * sl.env.ambient_light_energy,
-				sl.sun.light_color * sl.sun.light_energy, to_sun)
+		var ac := sl.env.ambient_light_color; var sc := sl.sun.light_color
+		if SceneLight.day_on(sl.track_name, sl.variant): ac = ac.srgb_to_linear(); sc = sc.srgb_to_linear()
+		sun_c = probe_light(n, ac * sl.env.ambient_light_energy, sc * sl.sun.light_energy, to_sun)
 	var scene := sun_c / ref
 	var smx := maxf(scene.r, maxf(scene.g, scene.b))
 	if smx > 1.0: scene = scene / smx                   # at most the daylight reference ("Brightness" > 1)
