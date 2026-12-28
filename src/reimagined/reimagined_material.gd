@@ -115,7 +115,6 @@ uniform vec4 sh_k = vec4(1.0);        // ... grass growing in, tyre tracks, loos
 uniform vec3 sh_grass : source_color = vec3(0.45, 0.42, 0.2);   // ... the colour of the grass growing in
 #ifdef ROAD_STRIP
 %s
-uniform float road_wet_spec = 0.0;
 #endif
 varying float m_rough;              // fragment() -> light(): the surface's roughness
 varying vec3 world_n;
@@ -326,18 +325,18 @@ void fragment() {
 	ALBEDO = col;
 	m_rough = rough;
 #ifdef ROAD_STRIP
-	// as on the game's road (TrackMaterial ROAD_FRAGMENT): smooth patches, a film where the track is damp; the
-	// set's own roughness on top. ROUGHNESS is the tag for RoadReflections (the sky's reflection hardly differs)
-	road_film = 0.0;
+	// as on the game's road (TrackMaterial ROAD_FRAGMENT), without its stones: the set's own roughness (0.05 around its mean
+	// 0.524) and normal map are the grain here. ROUGHNESS is the tag for RoadReflections (the sky's reflection hardly differs)
+	road_s = 0.0; road_film = 0.0; road_g = 1.0;
+	float rg = 0.5;
 	if (ROAD_MAIN) {
-		float rl = clamp(2.0 * dot(col, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-		float rp = road_patch(world_p.xz);
-		road_film = road_film_at(world_p.xz, rp);
-		float rs = max(road_vary * (0.25 + 0.75 * rp) * (1.0 - rl), min(1.5 * road_film, 1.0));
-		m_rough = mix(rough - (TAG_ROUGH.x - ROAD_SMOOTH) * rs, ROAD_WET_ROUGH + ROAD_WET_PAINT * rl, road_film);
-		ALBEDO *= 1.0 - ROAD_WET_DARK * road_film;
+		road_s = road_sheen; road_film = road_damp;
+		rg = clamp(road_gloss_at(world_p.xz, 0.0) - 3.0 * road_grain * (rough - 0.524), 0.0, 1.0);
+		road_g = mix(GRAIN.x, GRAIN.y, rg);
+		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
+		ALBEDO *= 1.0 - WET_DARK * road_film;
 	}
-	ROUGHNESS = road_tag(m_rough, FRAGCOORD.xy);
+	ROUGHNESS = road_tag(rg, FRAGCOORD.xy);
 #else
 	ROUGHNESS = min(rough, 0.95);           // 0.96 ... 0.99 is the road's tag (RoadReflections)
 #endif
@@ -416,7 +415,7 @@ void sky() {
 ## the headlights keep their own term without one).
 const SPEC_CODE := """
 #ifdef ROAD_STRIP
-		float spec_k = LIGHT_IS_DIRECTIONAL ? sun_spec * road_gloss * (1.0 - smoothstep(0.0, 0.3, road_film)) : mix(sun_spec * road_gloss, road_wet_spec * ROAD_WET_LAMP * SPECULAR_AMOUNT * SPECULAR_AMOUNT, road_film)   /* the sun: RoadReflections sun_path */;
+		float spec_k = sun_spec * road_gloss * (1.0 - road_s);
 #else
 		float spec_k = sun_spec;
 #endif
@@ -428,6 +427,15 @@ const SPEC_CODE := """
 			float vis = 0.25 / ((cndl * (1.0 - sk) + sk) * (cndv * (1.0 - sk) + sk));
 			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (spec_k * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
 		}
+#ifdef ROAD_STRIP
+		if (road_s > 0.0 && cndl > 0.0) {        // the broad glow of the game's road, on this surface's roughness and normal
+			float ra = LIGHT_IS_DIRECTIONAL ? m_rough : min(m_rough, LAMP_ROUGH + (m_rough - 0.6)); ra *= ra; float ra2 = ra * ra;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
+			float rd = ndh * ndh * (ra2 - 1.0) + 1.0; float rk = 0.5 * ra;
+			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
+			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
+		}
+#endif
 """
 
 ## Render layer of the look's small things near the camera (grass, the scatter's bush and rock models): drawn by
@@ -734,7 +742,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	var strip := tm.has_meta("road")           # a road strip of TrackMaterial: tagged for the road reflections
 	if strip: defs += "#define ROAD_STRIP\n"
 	if not shaders.has(defs):
-		var sh := Shader.new(); sh.code = SHADER.replace("ROAD_MAIN", TrackMaterial.ROAD_MAIN) % [defs, TrackMaterial.road_wet_consts() + TrackMaterial.road_funcs() if strip else "", light]
+		var sh := Shader.new(); sh.code = SHADER.replace("ROAD_MAIN", TrackMaterial.ROAD_MAIN) % [defs, TrackMaterial.road_funcs() if strip else "", light]
 		shaders[defs] = sh
 	var m := ShaderMaterial.new(); m.shader = shaders[defs]; m.resource_name = tm.resource_name
 	for p in ["albedo_tex", "albedo_col", "uv_scale", "uv_offset"]: m.set_shader_parameter(p, tm.get_shader_parameter(p))

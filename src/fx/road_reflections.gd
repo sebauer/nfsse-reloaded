@@ -1,6 +1,6 @@
 ## Road reflections (Reloaded only): screen-space reflections on the road surface alone (the strips TrackSurfaces
 ## road_strips finds; their track material writes a roughness tag, ROAD_TAG_8, into Godot's normal-roughness buffer,
-## TrackMaterial ROAD_*). A CompositorEffect on the main camera (plain RenderingDevice, three compute passes), after the
+## TrackMaterial ROAD_*). A CompositorEffect on the main camera (plain RenderingDevice, four compute passes), after the
 ## transparent pass (HDR, before the sun glare, vignette, glow and tonemapper). TrackMaterial owns the
 ## strength (panel "Road gloss"), PostFx puts it first in the camera's compositor. Every knob:
 ## docs/LIGHTING.md 1.11.8.
@@ -9,57 +9,58 @@
 ## also replaced the car paint's clear coat and the glass (they ride on Godot's specular path, part B of 2026-12-16)
 ## by its own 4 % Fresnel reflection (CL1 field start: the rear panel darker, up to 123 / 255), and its strength
 ## cannot be set (fixed F0 0.04, only the roughness fades it). This one touches the road only, its strength is a
-## knob, the lamps in it go through a soft knee and it costs one trace at half resolution.
+## knob, the lamps in it go through a soft knee and it costs one trace at quarter resolution.
 ##
-## Pass 1 (trace, half resolution): per road pixel the view-space position (depth) and normal (normal-roughness
+## Asphalt is rough: it shows no picture of what stands beside it, only a broad sheen (the owner, 2026-12-27: a sharper version looked wet).
+## Pass 1 (trace, quarter resolution): per road pixel the view-space position (depth) and normal (normal-roughness
 ## buffer), the reflected ray marched in screen space (perspective-correct depth, `steps` steps jittered per pixel,
 ## 6 bisection steps on a hit) up to `reach` m; a hit is where the ray passes behind the depth buffer by less than
-## THICK_M + THICK_K × distance (thin enough not to smear across occluders). The hit colour (the picture so far, HDR)
-## goes through a soft knee (WHITE: on a rough road lamps and neon stay faint). A ray without a hit reflects what its
-## vanishing point in the picture shows (`sky`): the sky (bake_sky, blurred for the roughness) or what keeps it out; a hit
-## near the picture's edge (EDGE_FADE) or the end of the reach fades into that. Alpha > 0 on road pixels = how far
-## behind the road the reflected thing is (0 ... 1), for the blur.
-## Pass 2 (blur, half resolution) and 3 (composite, full resolution, in place): the reflection smeared along the
-## picture's vertical (a rough road smears reflections into vertical streaks) over road samples only, × the Fresnel of a
-## rough dielectric (Karis' analytic environment BRDF, F0 0.04, the pixel's own roughness out of the tag) × `strength`.
+## THICK_M + THICK_K × distance. The hit colour (the picture so far, HDR) goes through a soft knee (WHITE). A ray without a hit
+## reflects what its vanishing point in the picture shows (`sky`): the sky (bake_sky, blurred for the roughness) or what
+## keeps it out; a hit near the picture's edge (EDGE_FADE) or the end of the reach fades into that. A low sun adds its path (sun_path).
+## Pass 2, 3 (blur, quarter resolution): wide, across and then along the picture's vertical, over road samples only (BLUR).
+## Pass 4 (composite, full resolution, in place): × the Fresnel of a rough dielectric (Karis' analytic environment BRDF,
+## F0 0.04) × `strength` × the road's gloss at that pixel (its grain, out of the tag).
 class_name RoadReflections
 extends CompositorEffect
 
 ## The road's tag in the normal-roughness buffer. Godot stores roughness × 127 / 255 in 8 bits; the road strips
-## (TrackMaterial road_code) write one of the values 126 ... 122 (roughness 0.992 ... 0.961), which nothing else on the
+## (TrackMaterial road_tag) write one of the values 126 ... 122 (roughness 0.992 ... 0.961), which nothing else on the
 ## track uses: every other surface has 127 (roughness 1: track, props, particles, marks) or at most 121 (0.95: the cars,
-## Reimagined's ground, held there). The five values are the road's own roughness at that pixel: TAG_ROUGH.x at 126, .y at
-## 122, dithered in between by the material, averaged over the neighbours here. A surface that is not level
-## (LEVEL_MIN) is no road whatever it wrote (a prop's roughness texture).
+## Reimagined's ground, held there). The five values are the gloss at that pixel, 0 ... 1 (TrackMaterial road_gloss_at: the
+## grain; 0.5 = the mean), dithered in between by the material, averaged over the neighbours here. A surface that is not
+## level (LEVEL_MIN) is no road whatever it wrote (a prop's roughness texture).
 const ROAD_TAG_8 := 126.0
 const TAG_STEPS := 4.0
-const TAG_ROUGH := Vector2(0.55, 0.10)
 const LEVEL_MIN := 0.7         # cos of the steepest road (TR4's hills: 0.82)
 const THICK_M := 0.25          # m: a hit's depth tolerance at the camera ...
 const THICK_K := 0.02          # ... plus this share of the ray's distance (far surfaces are coarse in depth)
 const EDGE_FADE := 0.08        # share of the picture width / height over which hits fade out towards its edge
 const MIN_TRAVEL_M := 0.3      # hits nearer to the start are the road itself (self-intersection), ignored
-const WHITE := Vector2(1.0, 12.0)  # soft knee of a reflected colour (at most about this, linear HDR): dry road, damp road
-const LAMP_GAIN := 4.0         # on a damp road what is brighter than white (the painted lamps) counts more: 1 + this × (brightness - 1)
-const DAMP := Vector2(0.33, 0.22)  # roughness: dry ... damp (strength -> strength_damp, WHITE, LAMP_GAIN)
-const BLUR := Vector2(0.004, 0.30) # vertical blur radius, share of the picture's height: x + y × roughness² (× how far the reflected thing is behind the road)
-const SUN_GAIN := 1.0          # the sun's path on a damp road (sun_path): x its highlight ...
-const SUN_WHITE := 2.0         # ... its soft knee (the reflected radiance, before the Fresnel term) ...
+const DIV := 4                 # the trace's and the blur's resolution: 1 / DIV
+const WHITE := Vector2(1.0, 12.0)  # soft knee of a reflected colour (at most about this, linear HDR): dry road, wet road
+const LAMP_GAIN := 4.0         # on a wet road what is brighter than white (the painted lamps) counts more: 1 + this × (brightness - 1)
+const BLUR := Vector3(0.004, 0.42, 0.35)   # blur radius along the picture's vertical, share of its height: x + y × roughness²; z: × that across
+const SUN_GAIN := 3.0          # a low sun's path (sun_path): × its highlight ...
+const SUN_WHITE := 3.5         # ... its soft knee (the reflected radiance, before the Fresnel term) ...
 const SUN_GRAZE := 0.05        # ... and the least cosine of the sun on the road: a 2 degree sun only grazes it, there each node's slope would switch the path on and off
+const SUN_LOW := Vector2(0.14, 0.34)   # sine of the sun's elevation (8 ... 20 degrees): below, its path comes from here, above from light() with its shadow
 const SKY_SIZE := Vector2i(128, 32)    # the baked sky: headings × elevations 0 ... 90°
 const SKY_WAIT := 6            # frames from a new sky to its read-back (its radiance map must have been drawn), and between the tries
 const SKY_TRIES := 10
 const SKY_CALM := 0.85         # how far a sky colour bluer than the ambient goes to the ambient's hue (as SDFGI's sky tint)
 
-var strength := 0.0            # × the reflection on dry road (TrackMaterial: "Road gloss"; 0 = off, no cost) ...
-var strength_damp := 0.0       # ... and on damp road
+var strength := 0.0            # × the reflection (TrackMaterial: "Road gloss"; 0 = off, no cost)
+var rough := 0.55              # the road's roughness (TrackMaterial ROAD_ROUGHNESS)
+var wet := 0.0                 # 0 dry ... 1 wet ("Road dampness"): WHITE, LAMP_GAIN
+var gloss := Vector2(1.0, 1.0) # × the reflection at the tag's gloss 0 and 1 (TrackMaterial ROAD_GRAIN)
 var sky := 0.0                 # × what a ray without a hit reflects: the sky, or what stands before it ("Road sky reflection")
 var steps := 24                # march steps per ray ("Road reflection steps")
 var reach := 100.0             # m, the longest ray ("Road reflection reach")
 var haze := 0.0                # per m: the depth fog over the road weakens the reflection too (update)
 var sun_dir := Vector3.UP      # towards the sun as drawn (world) and its light (linear colour x energy, held at 2): update
 var sun_col := Vector3.ZERO
-var debug_view := 0            # --ssrview: 1 = on the road the reflection alone × 4 (dark magenta: nothing reflected), 2 (--ssrview=rough) = its roughness
+var debug_view := 0            # --ssrview: 1 = on the road the reflection alone × 4 (dark magenta: nothing reflected), 2 (--ssrview=gloss) = the gloss out of the tag
 
 const PARAMS := """
 layout(set = 0, binding = 0, std140) uniform Params {
@@ -68,34 +69,19 @@ layout(set = 0, binding = 0, std140) uniform Params {
 	vec4 p0;       // strength, reach, steps, thick_m
 	vec4 p1;       // thick_k, edge fade, sky, haze
 	vec4 p2;       // frame jitter, min travel, near, debug view
-	vec4 white;    // WHITE, BLUR
-	vec4 tag;      // ROAD_TAG_8, TAG_STEPS, TAG_ROUGH
-	vec4 damp;     // DAMP, LAMP_GAIN, strength_damp
+	vec4 road;     // roughness, wet, gloss at the tag's 0 and 1
+	vec4 tag;      // ROAD_TAG_8, TAG_STEPS, WHITE at this wetness, LAMP_GAIN x wet
+	vec4 blur;     // the blur's radius across, along (texels of the small buffers), 0, 0
 	vec4 sun;      // view space, towards the sun; SUN_GAIN
 	vec4 sun_col;  // SUN_WHITE
 	mat4 to_world; // view -> world directions
 } p;
 
-bool is_road(vec4 nr, out float rough) {
+bool is_road(vec4 nr, out float gloss) {
 	float w = (nr.a > 0.5 ? 1.0 - nr.a : nr.a) * 255.0;    // dynamic objects store 1 - value
 	float l = p.tag.x - floor(w + 0.5);
-	rough = mix(p.tag.z, p.tag.w, clamp(l / p.tag.y, 0.0, 1.0));
+	gloss = clamp(l / p.tag.y, 0.0, 1.0);
 	return l > -0.5 && l < p.tag.y + 0.5 && abs(dot((p.to_world * vec4(normalize(nr.xyz * 2.0 - 1.0), 0.0)).xyz, vec3(0.0, 1.0, 0.0))) > LEVEL_MIN;
-}
-// the dithered tag averaged over the n road pixels around px (its own roughness: r0)
-float mean_rough(sampler2D nr_tex, ivec2 px, float r0, out float n) {
-	n = 1.0;
-	for (int i = 0; i < 8; i++) {
-		int k = i + (i >= 4 ? 1 : 0);
-		float r;
-		if (is_road(texelFetch(nr_tex, clamp(px + ivec2(k % 3 - 1, k / 3 - 1), ivec2(0), ivec2(p.proj1.zw) - 1), 0), r)) { r0 += r; n += 1.0; }
-	}
-	return r0 / n;
-}
-float damp_at(float rough) { return 1.0 - smoothstep(p.damp.y, p.damp.x, rough); }
-// blur radius in half-resolution texels; s = the share of the way eye -> road -> reflected thing behind the road
-float blur_radius(float rough, float s) {
-	return 0.5 * p.proj1.w * (p.white.z + p.white.w * rough * rough) * s;
 }
 """
 
@@ -118,15 +104,19 @@ float scene_z(vec2 uv) {      // view-space z (negative) of the depth buffer; th
 vec2 project(vec3 v) {
 	return vec2((p.proj0.x * v.x + p.proj0.z * v.z) / -v.z, (p.proj0.y * v.y + p.proj0.w * v.z) / -v.z) * 0.5 + 0.5;
 }
-vec3 knee(vec3 c, float damp) {                  // lamps stay faint on a dry road
-	float white = mix(p.white.x, p.white.y, damp);
-	c *= 1.0 + p.damp.z * damp * max(max(max(c.r, c.g), c.b) - 1.0, 0.0);
+vec3 knee(vec3 c) {                              // lamps stay faint on a dry road (their glow there: light())
+	c *= 1.0 + p.tag.w * max(max(max(c.r, c.g), c.b) - 1.0, 0.0);
 	float l = max(max(c.r, c.g), c.b);
-	return l > 1e-5 ? c * (white * (1.0 - exp(-l / white)) / l) : c;
+	return l > 1e-5 ? c * (p.tag.z * (1.0 - exp(-l / p.tag.z)) / l) : c;
+}
+vec3 picture(vec2 uv) {                          // four samples: the small buffer would miss thin bright things
+	vec2 o = 1.5 / p.proj1.zw;
+	return 0.25 * (knee(textureLod(color_tex, uv + o, 0.0).rgb) + knee(textureLod(color_tex, uv - o, 0.0).rgb)
+		+ knee(textureLod(color_tex, uv + vec2(o.x, -o.y), 0.0).rgb) + knee(textureLod(color_tex, uv + vec2(-o.x, o.y), 0.0).rgb));
 }
 // the baked sky in world direction d, blurred for the roughness: the wide lobe of a rough road reaches further up
-vec3 sky_colour(vec3 d, float rough) {
-	float a = rough * rough;
+vec3 sky_colour(vec3 d) {
+	float a = p.road.x * p.road.x;
 	float el = asin(clamp(d.y, 0.0, 1.0));
 	float u = atan(d.x, d.z) / (2.0 * PI);
 	vec3 c = vec3(0.0);
@@ -147,31 +137,13 @@ float sun_seen() {
 	}
 	return smoothstep(0.0, 0.8, o);
 }
-// the road's normal around P averaged along the view direction, 12 m each way: the road is flat between its nodes and the
-// buffer's normals come in steps of 0.45 degrees, both of which showed as cross lines in a damp road's reflections
-vec3 smooth_normal(vec3 P, vec3 N, vec3 V) {
-	vec3 F = normalize(V - N * dot(V, N)), sum = N;
-	for (int i = -4; i <= 4; i++) {
-		vec3 Q = P + F * (3.0 * float(i));
-		if (i == 0 || Q.z > -1.0) continue;
-		vec2 q = project(Q);
-		if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, vec2(1.0)))) continue;
-		vec4 t = textureLod(nr_tex, q, 0.0);
-		float r;
-		if (is_road(t, r)) { vec3 n = normalize(t.xyz * 2.0 - 1.0); sum += dot(n, N) < 0.0 ? -n : n; }
-	}
-	return normalize(sum);
-}
-float sun_ggx(vec3 N, vec3 V, float rough) {
+// a low sun's path: the GGX highlight of light(), without its shadow
+vec3 sun_path(vec3 N, vec3 V) {
 	vec3 H = normalize(p.sun.xyz - V);
-	float a = rough * rough, a2 = a * a, nh = clamp(dot(N, H), 0.0, 1.0);
+	float a = p.road.x * p.road.x, a2 = a * a, nh = clamp(dot(N, H), 0.0, 1.0);
 	float d = nh * nh * (a2 - 1.0) + 1.0;
 	float nl = max(dot(N, p.sun.xyz), SUN_GRAZE), nv = max(dot(N, -V), 1e-3), k = 0.5 * a;
-	return p.sun.w * a2 / (d * d) * 0.25 * nl / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
-}
-// the sun's path on a damp road: the GGX highlight of light(), without its shadow
-vec3 sun_path(vec3 N, vec3 V, float rough) {
-	float g = sun_ggx(N, V, rough);
+	float g = p.sun.w * a2 / (d * d) * 0.25 * nl / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
 	if (g < 0.01) return vec3(0.0);
 	vec3 c = p.sun_col.rgb * g;
 	float l = max(max(c.r, c.g), c.b);
@@ -184,19 +156,15 @@ void main() {
 	if (px.x >= osz.x || px.y >= osz.y) return;
 	vec2 uv = (vec2(px) + 0.5) / vec2(osz);
 	vec4 nr = textureLod(nr_tex, uv, 0.0);
-	float rough;
+	float gloss;
 	float d = textureLod(depth_tex, uv, 0.0).r;
-	if (d <= 0.0 || !is_road(nr, rough)) { imageStore(refl_img, px, vec4(0.0)); return; }
-	float n9;
-	rough = mean_rough(nr_tex, ivec2(uv * p.proj1.zw), rough, n9);
+	if (d <= 0.0 || !is_road(nr, gloss)) { imageStore(refl_img, px, vec4(0.0)); return; }
 	float z = -p.proj1.y / (d + p.proj1.x);
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec3 P = vec3(-z * (ndc.x + p.proj0.z) / p.proj0.x, -z * (ndc.y + p.proj0.w) / p.proj0.y, z);
 	vec3 N = normalize(nr.xyz * 2.0 - 1.0);
 	vec3 V = normalize(P);
 	if (dot(N, V) > 0.0) N = -N;
-	float damp = damp_at(rough);
-	if (damp > 0.0) N = normalize(mix(N, smooth_normal(P, N, V), damp));
 	vec3 R = reflect(V, N);
 	float toward = 1.0 - smoothstep(0.0, 0.6, R.z);              // rays turned towards the camera
 	float len = p.p0.y;
@@ -221,11 +189,11 @@ void main() {
 		for (int i = -2; i <= 2; i++) {
 			vec2 q = clamp(c0 + vec2(float(i) * 0.012, 0.0), lo, hi);
 			if (textureLod(depth_tex, q, 0.0).r <= 0.0) open += 0.2;
-			else { thing += knee(textureLod(color_tex, q, 0.0).rgb, damp); w += 1.0; }
+			else { thing += knee(textureLod(color_tex, q, 0.0).rgb); w += 1.0; }
 		}
-		miss = mix(thing / w, sky_colour(normalize((p.to_world * vec4(R, 0.0)).xyz), rough), open) * p.p1.z;
+		miss = mix(thing / w, sky_colour(normalize((p.to_world * vec4(R, 0.0)).xyz)), open) * p.p1.z;
 	}
-	vec3 sun = damp > 0.0 && p.sun.z < -0.02 ? sun_path(N, V, rough) * (damp * p.p1.z) : vec3(0.0);
+	vec3 sun = p.sun.w > 0.0 && p.sun.z < -0.02 ? sun_path(N, V) * p.p1.z : vec3(0.0);
 
 	vec3 Q = P + R * len;
 	vec2 s1 = project(Q);
@@ -244,9 +212,9 @@ void main() {
 		// a hit: the ray went behind the surface within this step (the step's own depth span counts, so coarse far
 		// steps do not jump over a ceiling or a car) or by less than the thickness
 		if (behind > 0.0 && t * len > p.p2.y && behind < p.p0.w + p.p1.x * -zr + abs(zr - zr_prev)) {
-			// on a damp road not the road itself: at a break of its slope the flat rays graze it, a dark line across
-			float r;
-			if (damp <= 0.0 || !is_road(textureLod(nr_tex, su, 0.0), r)) { t_hit = t; break; }
+			// not the road itself: at a break of its slope the flat rays graze it, a dark line across
+			float g;
+			if (!is_road(textureLod(nr_tex, su, 0.0), g)) { t_hit = t; break; }
 		}
 		t_prev = t; zr_prev = zr;
 	}
@@ -258,42 +226,40 @@ void main() {
 		if (scene_z(su) - 1.0 / mix(k0, k1, m) > 0.0) b = m; else a = m;
 	}
 	vec2 hu = mix(s0, s1, b);
-	vec3 c = knee(textureLod(color_tex, hu, 0.0).rgb, damp);
+	vec3 c = picture(hu);
 	vec2 e = min(hu, 1.0 - hu) / p.p1.y;
 	float fade = smoothstep(0.0, 1.0, min(e.x, e.y));
 	fade *= 1.0 - smoothstep(0.6, 1.0, b);                       // towards the end of the reach
 	float zh = 1.0 / mix(k0, k1, b);
 	float h = length(vec3(-zh * (hu.x * 2.0 - 1.0 + p.proj0.z) / p.proj0.x, -zh * (hu.y * 2.0 - 1.0 + p.proj0.w) / p.proj0.y, zh) - P);
-	float s = clamp(h / (h + length(P)), 0.02, 1.0);             // near things (the car's tail) stay sharper than far ones
-	sun *= mix(1.0, smoothstep(0.4, 0.6, s), fade);              // a car close by hides the sun's path, a far guard rail does not
-	imageStore(refl_img, px, vec4((mix(miss, c, fade) + sun) * toward, mix(1.0, s, fade)));
+		sun *= mix(1.0, smoothstep(0.4, 0.6, h / (h + length(P))), fade);              // a car close by hides the sun's path, a far guard rail does not
+	imageStore(refl_img, px, vec4((mix(miss, c, fade) + sun) * toward, 1.0));
 }
 """
 
-## Half resolution, vertical: fills the gaps between the composite's widely spaced samples.
+## Quarter resolution, a Gaussian across, then along the picture's vertical, over road samples only (alpha = their share).
 const BLUR_SHADER := """
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 PARAMS
 layout(set = 0, binding = 1) uniform sampler2D refl_tex;
-layout(set = 0, binding = 2) uniform sampler2D nr_tex;
-layout(rgba16f, set = 0, binding = 3) uniform restrict writeonly image2D out_img;
+layout(rgba16f, set = 0, binding = 2) uniform restrict writeonly image2D out_img;
+layout(push_constant, std430) uniform Dir { vec4 dir; } q;
 void main() {
 	ivec2 px = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 sz = imageSize(out_img);
 	if (px.x >= sz.x || px.y >= sz.y) return;
-	vec4 c = texelFetch(refl_tex, px, 0);
-	float rough;
-	if (c.a <= 0.01 || !is_road(textureLod(nr_tex, (vec2(px) + 0.5) / vec2(sz), 0.0), rough)) { imageStore(out_img, px, vec4(0.0)); return; }
-	float st = blur_radius(rough, c.a) / 3.0 / 7.0;     // seven taps over one of the composite's steps
-	vec4 acc = c; float ws = 1.0;
-	for (int i = -3; i <= 3; i++) {
-		int o = int(round(float(i) * st));
-		if (o == 0) continue;
-		vec4 r = texelFetch(refl_tex, clamp(px + ivec2(0, o), ivec2(0), sz - 1), 0);
-		if (r.a > 0.01) { acc += r; ws += 1.0; }
+	float rad = dot(q.dir.xy, p.blur.xy);
+	int n = int(clamp(ceil(rad / 1.5), 1.0, 24.0));
+	vec2 st = q.dir.xy * rad / float(n) / vec2(sz), uv = (vec2(px) + 0.5) / vec2(sz);
+	vec4 acc = vec4(0.0); float ws = 0.0;
+	for (int i = -n; i <= n; i++) {
+		float g = exp(-2.0 * float(i * i) / float(n * n));
+		vec2 u = uv + st * float(i);
+		if (any(lessThan(u, vec2(0.0))) || any(greaterThan(u, vec2(1.0)))) continue;
+		acc += textureLod(refl_tex, u, 0.0) * g; ws += g;
 	}
-	imageStore(out_img, px, acc / ws);
+	imageStore(out_img, px, acc / max(ws, 1e-4));
 }
 """
 
@@ -319,33 +285,26 @@ void main() {
 	if (px.x >= sz.x || px.y >= sz.y) return;
 	vec4 nr = texelFetch(nr_tex, px, 0);
 	float d = texelFetch(depth_tex, px, 0).r;
-	float rough;
-	if (d <= 0.0 || !is_road(nr, rough)) return;
-	float n9;
-	rough = mean_rough(nr_tex, px, rough, n9);
-	if (n9 < 2.5) return;                         // a stray texel of a prop's roughness texture
-	if (p.p2.w > 1.5) { imageStore(color_img, px, vec4(vec3(rough), 1.0)); return; }
-	vec2 uv = (vec2(px) + 0.5) / vec2(sz), ts = 2.0 / vec2(sz);     // ts: one half-resolution texel
-	float s = 0.0, sw = 0.0;
+	float gloss;
+	if (d <= 0.0 || !is_road(nr, gloss)) return;
+	float n = 1.0;                                // the dithered tag, averaged over the four neighbours, itself twice
+	const ivec2 O[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+	gloss *= 2.0;
 	for (int i = 0; i < 4; i++) {
-		float a = textureLod(refl_tex, uv + (vec2(i % 2, i / 2) - 0.5) * ts, 0.0).a;
-		if (a > 0.01) { s += a; sw += 1.0; }
+		float g;
+		if (is_road(texelFetch(nr_tex, clamp(px + O[i], ivec2(0), sz - 1), 0), g)) { gloss += g; n += 1.0; }
 	}
-	float rad = blur_radius(rough, sw > 0.0 ? s / sw : 0.0) / 3.0;
-	vec3 acc = vec3(0.0); float ws = 0.0;
-	for (int y = -3; y <= 3; y++) {
-		for (int x = -1; x <= 1; x++) {
-			vec4 r = textureLod(refl_tex, uv + vec2(float(x) * max(0.75, 0.3 * rad), float(y) * rad) * ts, 0.0);
-			float g = exp(-0.5 * (float(y * y) / 4.0 + float(x * x))) * min(r.a * 50.0, 1.0);
-			acc += r.rgb * g; ws += g;
-		}
-	}
-	if (ws <= 1e-4) return;
+	if (n < 1.5) return;                          // a stray texel of a prop's roughness texture
+	gloss /= n + 1.0;
+	if (p.p2.w > 1.5) { imageStore(color_img, px, vec4(vec3(gloss), 1.0)); return; }
+	vec2 uv = (vec2(px) + 0.5) / vec2(sz);
+	vec4 r = textureLod(refl_tex, uv, 0.0);
+	if (r.a <= 1e-4) return;
 	float z = -p.proj1.y / (d + p.proj1.x);
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec3 P = vec3(-z * (ndc.x + p.proj0.z) / p.proj0.x, -z * (ndc.y + p.proj0.w) / p.proj0.y, z);
 	float nv = clamp(abs(dot(normalize(nr.xyz * 2.0 - 1.0), normalize(P))), 0.0, 1.0);
-	vec3 add = acc / ws * env_brdf(0.04, rough, nv) * mix(p.p0.x, p.damp.w, damp_at(rough)) * exp(-p.p1.w * length(P));
+	vec3 add = r.rgb / r.a * env_brdf(0.04, p.road.x, nv) * p.p0.x * mix(p.road.z, p.road.w, gloss) * exp(-p.p1.w * length(P));
 	if (p.p2.w > 0.5) { imageStore(color_img, px, vec4(max(add * 4.0, vec3(0.01, 0.0, 0.01)), 1.0)); return; }
 	vec4 c = imageLoad(color_img, px);
 	imageStore(color_img, px, vec4(c.rgb + add, c.a));
@@ -457,13 +416,14 @@ static func _uniform(type: RenderingDevice.UniformType, binding: int, ids: Array
 	for id in ids: u.add_id(id)
 	return u
 
-func _pass(i: int, inputs: Array, out: RID, size: Vector2i) -> void:
+func _pass(i: int, inputs: Array, out: RID, size: Vector2i, dir := Vector2.ZERO) -> void:
 	var us: Array[RDUniform] = [_uniform(RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER, 0, [_ubo])]
 	for t: Array in inputs: us.append(_uniform(RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, us.size(), [t[0], t[1]]))
 	us.append(_uniform(RenderingDevice.UNIFORM_TYPE_IMAGE, us.size(), [out]))
 	var cl := _rd.compute_list_begin()
 	_rd.compute_list_bind_compute_pipeline(cl, _pipes[i])
 	_rd.compute_list_bind_uniform_set(cl, UniformSetCacheRD.get_cache(_shaders[i], 0, us), 0)
+	if dir != Vector2.ZERO: _rd.compute_list_set_push_constant(cl, PackedFloat32Array([dir.x, dir.y, 0.0, 0.0]).to_byte_array(), 16)
 	@warning_ignore("integer_division")
 	_rd.compute_list_dispatch(cl, (size.x - 1) / 8 + 1, (size.y - 1) / 8 + 1, 1)
 	_rd.compute_list_end()
@@ -479,11 +439,12 @@ func _render_callback(type: int, render_data: RenderData) -> void:
 		return
 	var proj := render_data.get_render_scene_data().get_cam_projection()
 	var b := render_data.get_render_scene_data().get_cam_transform().basis
+	var rad := (BLUR.x + BLUR.y * rough * rough) * size.y / DIV
 	var sv := sun_dir * b                # into view space (b is orthonormal)
 	var sky_t := _sky_tex
 	var sky_rd := RenderingServer.texture_get_rd_texture(sky_t.get_rid()) if sky_t != null else RID()
 	@warning_ignore("integer_division")
-	var hs := Vector2i(maxi((size.x + 1) / 2, 1), maxi((size.y + 1) / 2, 1))
+	var hs := Vector2i(maxi((size.x + DIV - 1) / DIV, 1), maxi((size.y + DIV - 1) / DIV, 1))
 	_frame = (_frame + 1) % 64
 	for view in rsb.get_view_count():
 		var color := rsb.get_color_layer(view)
@@ -505,13 +466,14 @@ func _render_callback(type: int, render_data: RenderData) -> void:
 				strength, reach, float(steps), THICK_M,
 				THICK_K, EDGE_FADE, sky if sky_rd.is_valid() else 0.0, haze,
 				float(_frame) * 7.0, MIN_TRAVEL_M, absf(near), float(debug_view),
-				WHITE.x, WHITE.y, BLUR.x, BLUR.y,
-				ROAD_TAG_8, TAG_STEPS, TAG_ROUGH.x, TAG_ROUGH.y,
-				DAMP.x, DAMP.y, LAMP_GAIN, strength_damp,
-				sv.x, sv.y, sv.z, SUN_GAIN, sun_col.x, sun_col.y, sun_col.z, SUN_WHITE,
+				rough, wet, gloss.x, gloss.y,
+				ROAD_TAG_8, TAG_STEPS, lerpf(WHITE.x, WHITE.y, wet), LAMP_GAIN * wet,
+				rad * BLUR.z, rad, 0.0, 0.0,
+				sv.x, sv.y, sv.z, SUN_GAIN * (1.0 - smoothstep(SUN_LOW.x, SUN_LOW.y, sun_dir.y)), sun_col.x, sun_col.y, sun_col.z, SUN_WHITE,
 				b.x.x, b.x.y, b.x.z, 0.0, b.y.x, b.y.y, b.y.z, 0.0, b.z.x, b.z.y, b.z.z, 0.0, 0.0, 0.0, 0.0, 1.0]).to_byte_array()
 		if not _ubo.is_valid(): _ubo = _rd.uniform_buffer_create(pc.size(), pc)
 		else: _rd.buffer_update(_ubo, 0, pc.size(), pc)
 		_pass(0, [[_lin, color], [_near, depth], [_near, nr], [_sky_smp, sky_rd if sky_rd.is_valid() else color]], refl, hs)
-		_pass(1, [[_near, refl], [_near, nr]], blurred, hs)
-		_pass(2, [[_lin, blurred], [_near, nr], [_near, depth]], color, size)
+		_pass(1, [[_lin, refl]], blurred, hs, Vector2(1, 0))
+		_pass(1, [[_lin, blurred]], refl, hs, Vector2(0, 1))
+		_pass(2, [[_lin, refl], [_near, nr], [_near, depth]], color, size)
