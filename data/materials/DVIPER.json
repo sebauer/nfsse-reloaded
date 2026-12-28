@@ -1,6 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "DVIPER",
+ "paint": "solid",
  "source": "heuristic (car_materials.py suggest) + hand corrections (regions) + editor",
  "paint_hue_deg": 245.0,
  "textures": {

@@ -1,6 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "LDIABL",
+ "paint": "solid",
  "source": "heuristic (car_materials.py suggest), paint by default + hand corrections (grid: only the lights kept; regions) + editor",
  "paint_hue_deg": null,
  "textures": {

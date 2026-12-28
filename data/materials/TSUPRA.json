@@ -1,6 +1,7 @@
 {
  "format": "nfsse-car-materials/1",
  "car": "TSUPRA",
+ "paint": "solid",
  "source": "heuristic (car_materials.py suggest), not corrected by hand + editor",
  "paint_hue_deg": 5.0,
  "textures": {

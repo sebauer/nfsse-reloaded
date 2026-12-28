@@ -2337,7 +2337,10 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     One strength for all paints was a grey veil on the black Diablo and invisible on silver.
   - The overall brightness stays: mean luminance of the sunlit fender from 1.2 m +0.5 % (silver NSX) ... +2.8 % (original CZR1),
     black Diablo +1.3 %, unchanged from the chase camera.
-  - `flake_on` (a uniform per material, 1) = 0 takes the flakes off for a solid paint; the metallic base coat stays.
+  - Solid paints have no flakes (`flake_on`, a uniform per material, 0 instead of 1); the metallic base coat stays. An
+    original car is marked by the top-level field `"paint": "solid"` in `data/materials/<CAR>.json` (TSUPRA, DVIPER, LDIABL);
+    without it the paint is metallic, any other value is a warning and metallic. The fine maps do not depend on it, and the
+    material map editor keeps it. GLB cars do not read it, their materials carry their own mark ("Own car models (GLB)").
 - Metallic base coat (2026-12-27, every car; "Metallic base", `--metalbase=<k>`, 0 ... 1,
   default 1, 0 = the paint above, unchanged). Why: without its reflections the body was one evenly
   lit colour (plain Lambert under a nearly uniform ambient: bonnet, fenders and sides about equally bright), and the up-facing
