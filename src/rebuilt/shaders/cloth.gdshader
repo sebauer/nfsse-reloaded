@@ -1,5 +1,5 @@
 shader_type spatial;
-// Rebuilt: the painted cloth banners at the start and the finish (tools/rebuilt/banner.py). COLOR.a = how freely this point moves in the wind.
+// Rebuilt: the painted cloth banner at the finish (tools/rebuilt/banner.py). COLOR.a = how freely this point moves in the wind.
 render_mode cull_disabled;
 #ifdef FADED
 #include "res://src/rebuilt/shaders/fade.gdshaderinc"

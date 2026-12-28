@@ -40,7 +40,7 @@ Check after a build: `godot --headless --path . -s res://verify/rebuilt_world.gd
 `tools/rebuilt/`: `course.py` (the road JSON, extended straight on beyond both ends), `landform.py` (one height function of
 the whole land, terrain points, ground colours), `meshlib.py` and `shapes.py` (every shape, from primitives), `lettering.py` (names and
 signs as meshes from three free fonts),
-`sprigs.py` (oaks, chaparral, fan palms, figs, hedges, beds, dry grass, lawn), `flora.py` (date palm, small bushes), `trees.py` (redwoods, cypresses ... and the far pictures), `things.py` (scanned stones and technical things), `storefront.py` (shops at close range), `banner.py` (the cloth banners), `kit.py` (building
+`sprigs.py` (oaks, chaparral, fan palms, figs, hedges, beds, dry grass, lawn), `flora.py` (date palm, small bushes), `trees.py` (redwoods, cypresses ... and the far pictures), `things.py` (scanned stones and technical things), `storefront.py` (shops at close range), `banner.py` (the cloth banner), `kit.py` (building
 kit, hotels), `california.py` (shops, motel, diner, flats, bungalows, beach houses), `roadside.py` (US signs, signals, poles, billboards,
 hydrants), `fittings.py` (benches, beds, lifeguard towers, umbrellas ...), `scenery.py` (what stands where), `output.py` (Blender, GLB), `build_world.py` (the run). `src/rebuilt/rebuilt_world.gd` loads
 the result; its shaders are in `src/rebuilt/shaders/`.
@@ -66,7 +66,7 @@ joints ...), `surface.gdshader` draws them all. uv = metres on the surface, the 
 | `surface` | stucco, concrete, stone, kerb, slabs, paving, granite, asphalt, path, lawn, mulch, roof, shingle, siding, brick, tile, wood, fabric, metal, paint, rock, bark, redbark, palm_bark, leafy |
 | `sprig` | cards with pieces of photoscanned plants (`rb_sprig`): sharp near, from about 25 m on its half-covered points become a fine dither that FSR 2 evens out, so gaps stay gaps; a card seen from its edge thins out |
 | `thing` | scanned stones and technical things, each with its own pictures (`rb_thing_<set>`) |
-| `cloth` | the banners; COLOR.a = how freely a point moves in the wind (level only, so nothing ever hangs lower than the mesh) |
+| `cloth` | the banner; COLOR.a = how freely a point moves in the wind (level only, so nothing ever hangs lower than the mesh) |
 | `print`, `shopglass` | murals, posters and the goods in real rooms; the glass before them |
 | `flora` | leaf cards from two atlases (`rb_flora`, `rb_twigs`); colour = a factor (stored at half its value), crown normals, wind, coverage kept in the distance |
 | `glass` | windows with a room worked out behind the pane, curtains; alpha 1 = lobby or shop, 0.5 = coated glass that mostly mirrors. What windows mirror is made up (`street.gdshaderinc`: pavement, a dark band of palms and sea wall, sky): no reflection probe stands in the streets |
@@ -119,9 +119,12 @@ The first version looked like a cartoon although its colours were not too strong
 For another stretch: a `fine` entry for its nodes, `scatter` rows as at the start (straw every 0.4 m up to 16 m from the wall, `meadow` beyond, shrubs, stones), `"fine": true` on a house of
 `front` (`shops` of one storey: storefront.shops; any other type: `storefront.fittings` on top of it). The sprigs, the light, the dirt and the shoulder apply to the whole track already.
 
-**Banners.** Start and finish are what street racers would hang up themselves: a cloth of sewn lengths, painted with a wide brush, on a rope through eyelets that is tied round whatever
-stands there. START (`landmarks.start_banner`, needs a utility pole at its node) hangs between that pole and a palm outside the walls. CHECKPOINT and its two palms replace the game's own three
-objects at 1741 at their places and can be knocked over like them (`Scenery.finish_banner`, road.knocked). The lowest cloth is at least 5.9 m over the road (`banner.CLEAR`, asserted).
+**The banner at the finish** is what street racers would hang up themselves: a cloth of sewn lengths, painted with a wide brush, on a rope through eyelets that is tied to what stands
+there, two redwoods of the forest's edge. `Scenery.finish_banner` plants these two and three neighbours (`landmarks.finish_banner`) before the scatter, which leaves them room; `banner.girth` takes the outline of the
+trunk at the rope's height from the tree's own mesh. The cloth with its ropes replaces the game's banner (prop 814) at its place and can be knocked down like it (road.knocked); the game's two
+palms beside it (815, 816) are plain delineators here. The lowest cloth is at least 5.9 m over the road (`banner.CLEAR`, asserted). There is no banner at the start, as in the original.
+
+**Before placing anything:** why would it stand here in the real world, and who would have hung or built it?
 
 **SDFGI** (docs/LIGHTING.md 1.11.10): `solid_nodes()` lets land, road, houses and redwoods into its voxels, not the far land, the sea and the small things. Trunks and crowns are so dark that hardly
 anything came back from them; as the tracks' terrain does, all of them give a weak light back there (`gi_rest`), crowns six times as much, because light comes through them. Without it the
@@ -180,7 +183,7 @@ so is the route mark (a number over a wave). The course is a horseshoe around a 
 | 560-960 | coast road | Pacific Coast Highway | Beach houses on piles, shut towards the road (garage, door, high windows), open towards the surf; scrubby hills on the other side; poles and wires, W-beam rail, ice plant; a surfers' parking lot on the cape (796-810), a fish shack, an avenue of blue gums (862-956) |
 | 960-1140 | dunes | Pismo Beach | Pale dunes with slat fences, beach grass and mats of ice plant; the lagoon; the hill with the wind turbines |
 | 1140-1620 | cliffs | Big Sur | Grey-brown rock straight beside the road, steep slopes of sage and chaparral down to rocks and surf, cypresses bent inland by the wind, sea stacks; rock arch (1276), rock shed (1484-1514) |
-| 1620-1740 | climb | Bixby Creek Bridge | A pale open-spandrel arch of concrete with tall slender columns over a ravine (1649-1667), a rail with openings; pines and the first redwoods; the CHECKPOINT banner between two palms (1741) |
+| 1620-1740 | climb | Bixby Creek Bridge | A pale open-spandrel arch of concrete with tall slender columns over a ravine (1649-1667), a rail with openings; pines and the first redwoods; the CHECKPOINT banner between two trees (1741) |
 | 1740-1920 | hilltop | Avenue of the Giants | Coast redwoods close to the road: huge fluted red-brown trunks, bare for the first fifteen metres, ferns below; three clearings with a view of the bay, observatory on the last hill |
 
 The game ends a race at node 1739 (FINISH_BEFORE_END), so the banner at 1741 is the checkpoint and the finish; the

@@ -2,7 +2,7 @@
 window. Everything is drawn here, every name is invented:
 
   python tools/rebuilt/make_prints.py          -> assets/rebuilt/prints/prints_diff.webp, prints.json (name: x, y, w, h in pixels),
-                                                  assets/rebuilt/banners/banners_diff.webp (the cloths of the start and the finish, one above the other)"""
+                                                  assets/rebuilt/banners/banners_diff.webp (the cloth at the finish)"""
 import json
 import math
 import os
@@ -94,9 +94,9 @@ def sticker(txt, w, h, back, ink, kind="road", ring=None):
 def arc(cx, cy, rx, ry, a0, a1, n=16): return [(cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a))) for a in np.linspace(a0, a1, n)]
 
 
-# our own capitals as strokes of a wide brush: x, y in letter heights, y down
-GLYPHS = {"S": [arc(0.33, 0.26, 0.28, 0.25, -35, -270) + arc(0.33, 0.74, 0.29, 0.25, -90, 140)], "T": [[(-0.02, 0.03), (0.70, 0.0)], [(0.34, 0.02), (0.36, 1.0)]], "A": [[(0.0, 1.0), (0.33, 0.0)], [(0.33, 0.0), (0.70, 1.02)], [(0.12, 0.66), (0.58, 0.63)]],
-          "R": [[(0.05, 0.0), (0.03, 1.0)], [(0.03, 0.03)] + arc(0.32, 0.27, 0.27, 0.25, -80, 90) + [(0.06, 0.54)], [(0.28, 0.54), (0.66, 1.02)]], "C": [arc(0.36, 0.50, 0.33, 0.49, -48, -312, 24)], "H": [[(0.03, 0.0), (0.05, 1.0)], [(0.60, 0.0), (0.58, 1.02)], [(0.05, 0.52), (0.60, 0.48)]],
+# our own capitals (those of the word) as strokes of a wide brush: x, y in letter heights, y down
+GLYPHS = {"T": [[(-0.02, 0.03), (0.70, 0.0)], [(0.34, 0.02), (0.36, 1.0)]], 
+          "C": [arc(0.36, 0.50, 0.33, 0.49, -48, -312, 24)], "H": [[(0.03, 0.0), (0.05, 1.0)], [(0.60, 0.0), (0.58, 1.02)], [(0.05, 0.52), (0.60, 0.48)]],
           "E": [[(0.05, 0.0), (0.03, 1.0)], [(0.04, 0.03), (0.56, 0.0)], [(0.04, 0.50), (0.48, 0.48)], [(0.03, 0.98), (0.58, 0.96)]], "K": [[(0.05, 0.0), (0.03, 1.0)], [(0.60, 0.0), (0.07, 0.56)], [(0.22, 0.44), (0.64, 1.02)]], "P": [[(0.05, 0.0), (0.04, 1.02)], [(0.04, 0.03)] + arc(0.32, 0.29, 0.28, 0.27, -80, 90) + [(0.06, 0.57)]],
           "O": [arc(0.36, 0.50, 0.34, 0.49, -100, 265, 30)], "I": [[(0.06, 0.0), (0.05, 1.0)]], "N": [[(0.03, 1.0), (0.05, 0.0)], [(0.05, 0.0), (0.58, 1.0)], [(0.58, 1.0), (0.60, 0.0)]]}
 
@@ -127,14 +127,14 @@ def banner(txt, cloth, ink, seed, metres, gap, wide, w=2048, h=512):
     for i in range(12):                                                                   # eyelets, on the rope of banner.strung
         cx = min(max(w * i / 11, 20), w - 20); g.ellipse([cx - 15, 14 - 11, cx + 15, 14 + 11], fill=255); d.ellipse([cx - 7, 14 - 5, cx + 7, 14 + 5], fill=255)
     for i in range(1, len(txt)):                                                          # the half-moons, below the letters (between them they read as hyphens), their flaps hanging
-        if (i + seed) % (1 if len(txt) < 7 else 2): continue
+        if (i + seed) % 2: continue
         cx, cy, s = x0 + at[i] - gap * sx * 0.5, h * (0.885 if i % 2 else 0.865), 30; d.chord([cx - s, cy - s * 0.62, cx + s, cy + s * 0.62], 0, 180, fill=255); g.arc([cx - s - 4, cy - s * 0.62 - 4, cx + s + 4, cy + s * 0.62 + 5], 0, 180, fill=120, width=5)
     l = np.asarray(lit, float)[..., None] / 255; a = a * (1 - l * 0.6) + np.array((0.30, 0.27, 0.21)) * l * 0.6; al = np.where(np.asarray(im) > 128, 0.0, al)
     ragged = 5 + 4 * noise(h, w, 26, seed + 9, 3); al = np.where(edge * 1.0 < ragged * 0.5, 0.0, al); return np.concatenate([np.clip(a, 0, 1), al[..., None]], 2)
 
 
 def main():
-    two = np.concatenate([banner("START", (0.205, 0.262, 0.335), (0.87, 0.83, 0.72), 3, 9.0, 0.50, 1.22), banner("CHECKPOINT", (0.16, 0.42, 0.42), (0.86, 0.83, 0.74), 8, 11.3, 0.20, 0.95)]); os.makedirs(os.path.join(ROOT, "banners"), exist_ok=True); Image.fromarray((two * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(ROOT, "banners", "banners_diff.webp"), quality=88, method=6, exact=True)
+    cloth = banner("CHECKPOINT", (0.16, 0.42, 0.42), (0.86, 0.83, 0.74), 8, 11.3, 0.20, 0.95); os.makedirs(os.path.join(ROOT, "banners"), exist_ok=True); Image.fromarray((cloth * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(ROOT, "banners", "banners_diff.webp"), quality=88, method=6, exact=True)
     out = np.ones((H, W, 3)); meta = {}
 
     def put(name, a, x, y): h, w = a.shape[:2]; out[y:y + h, x:x + w] = a; meta[name] = [x, y, w, h]

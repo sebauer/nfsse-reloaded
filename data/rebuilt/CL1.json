@@ -148,7 +148,9 @@
 
   "landmarks": {
     "portal_start": {"node": -40}, "portal_end": {"node": 1936},
-    "start_banner": {"node": 38},
+    "finish_banner": {"trees": [{"side": "l", "node": 1741.15, "redwood": 0, "scale": 1.02, "yaw": 0.7, "a": 0.9, "tone": 0.98, "room": 3.6, "rope": 9.25}, {"side": "r", "node": 1740.75, "redwood": 1, "scale": 1.22, "yaw": 2.9, "a": 0.6, "tone": 1.05, "room": 3.4, "rope": 9.0},
+      {"side": "r", "node": 1740.1, "redwood": 2, "scale": 0.86, "yaw": 4.4, "a": 9.5, "tone": 0.94, "room": 3.6}, {"side": "r", "node": 1741.8, "redwood": 0, "scale": 0.88, "yaw": 1.6, "a": 2.6, "tone": 1.02, "room": 3.4}, {"side": "l", "node": 1740.2, "redwood": 1, "scale": 0.95, "yaw": 5.2, "a": 4.4, "tone": 1.04, "room": 3.2}]},
+    "_finish_banner": "redwoods planted by hand where the cloth hangs: a = m between the wall's edge and the foot, room = m the scatter keeps clear of it, rope = height of the rope over the road (the two it is tied to)",
     "welcome": {"node": 243},
     "pier": {"node": 393, "from": 32, "to": 300},
     "tower": {"node": 484, "lat": 118, "floors": 11},
