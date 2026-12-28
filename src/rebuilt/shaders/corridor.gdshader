@@ -11,6 +11,8 @@ uniform sampler2D sand_diff : source_color, filter_linear_mipmap_anisotropic, re
 uniform sampler2D sand_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grit_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D grit_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mat_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;         // dry grass from above, its alpha = how closed it is
+uniform sampler2D mat_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D conc_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D lid_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D grate_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -20,6 +22,7 @@ uniform vec3 slab_mean;
 uniform vec3 sand_mean;
 uniform vec3 grit_mean;
 uniform vec3 conc_mean;
+uniform vec3 mat_mean;
 uniform vec3 asphalt = vec3(0.138, 0.135, 0.131);       // linear
 uniform vec3 paint = vec3(0.66, 0.65, 0.61);
 uniform vec3 yellow = vec3(0.62, 0.36, 0.045);
@@ -54,12 +57,19 @@ void fragment() {
 	vec3 side, side_b = vec3(0.0, 0.0, 1.0);
 	// --- beside the asphalt ---
 	if (pave < 0.999) {
-		vec3 gt = texture(grit_diff, p / 2.3).rgb / grit_mean, st = texture(sand_diff, p / 2.7).rgb / sand_mean;
-		vec3 g = COLOR.rgb * mix(vec3(1.0), gt, 0.6) * (0.80 + 0.22 * n.r + 0.20 * m.g);
-		side = mix(vec3(0.36, 0.30, 0.225) * gt * (0.85 + 0.3 * n.g), g, smoothstep(0.35, 1.9, d + (n.b - 0.5) * 1.6));
+		// decomposed granite: two lays, tyres have pressed a darker track, loose stones lie at the asphalt; from the middle on dry grass creeps in
+		float two = smoothstep(0.40, 0.60, n.g * 0.6 + m.r * 0.4);
+		vec3 gt = mix(texture(grit_diff, p / 1.9).rgb, texture(grit_diff, vec2(s, -x) / 2.7 + 0.4).rgb, two) / grit_mean, st = texture(sand_diff, p / 2.7).rgb / sand_mean;
+		vec3 dust = mix(vec3(0.30, 0.245, 0.185), COLOR.rgb * 0.72, 0.40);
+		side = dust * gt * (0.70 + 0.30 * n.r + 0.30 * m.g);
+		side *= 1.0 - 0.26 * smoothstep(0.45, 0.75, l.r * 0.7 + 0.3 * n.b) * smoothstep(0.1, 0.6, d) * (1.0 - smoothstep(1.6, 2.6, d));                  // where cars pull over
+		side = mix(side, vec3(0.20, 0.185, 0.165) * mix(vec3(1.0), gt, 0.9) * (0.8 + 0.5 * f.g), 0.75 * (1.0 - smoothstep(0.0, 0.75, d + (f.b - 0.5) * 0.9 + (n.b - 0.5) * 0.6)));       // crumbs of the asphalt
+		vec4 mt = mix(texture(mat_diff, p / 2.4), texture(mat_diff, vec2(-s, x) / 3.1 + 0.3), two);
+		float turf = smoothstep(0.42, 0.66, mt.a * 0.35 + 0.42 * smoothstep(1.0, 3.6, d) + (n.b - 0.5) * 0.55 + (m.b - 0.5) * 0.5 + 0.10) * (1.0 - is_sand) * (1.0 - is_wood);
+		vec3 g = COLOR.rgb * mt.rgb / mat_mean * (0.60 + 0.28 * n.r + 0.26 * m.g); side = mix(side, g, turf);
 		side = mix(side, mix(sand * st * (0.9 + 0.2 * n.g), g, smoothstep(1.2, 3.0, d)), is_sand);
 		side = mix(side, mix(needles * gt * (0.7 + 0.6 * n.g), g, smoothstep(0.8, 2.6, d + (n.b - 0.5) * 2.0)), is_wood);
-		side_b = mix(texture(grit_nor, p / 2.3).xyz, texture(sand_nor, p / 2.7).xyz, is_sand) * 2.0 - 1.0;
+		side_b = mix(mix(texture(grit_nor, p / 1.9).xyz, texture(mat_nor, p / 2.4).xyz, turf), texture(sand_nor, p / 2.7).xyz, is_sand) * 2.0 - 1.0;
 	}
 	if (pave > 0.001) {
 		vec2 q = p / 2.4; vec3 sl = texture(slab_diff, q).rgb / slab_mean; vec2 cell = floor(q * 4.0);
@@ -125,7 +135,7 @@ void fragment() {
 	float pt = max(centre, white) * stay; rough = mix(rough, 0.62, pt); bump.xy *= 1.0 - 0.6 * pt;
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;
 	// --- together ---
-	float ragged = (n.g - 0.5) * 0.35 * (1.0 - pave) + (f.r - 0.5) * 0.03;
+	float ragged = ((n.g - 0.5) * 0.22 + (f.g - 0.5) * 0.14 + (texture(noise_tex, p / 0.23).r - 0.5) * 0.07) * (1.0 - pave) + (f.r - 0.5) * 0.03;
 	float on = clamp((-d + ragged) / max(wx, 0.03) + 0.5, 0.0, 1.0); on = max(on, mouth);
 	ALBEDO = mix(side, col, on); ROUGHNESS = mix(0.92, rough, on); SPECULAR = mix(0.22, spec, on);
 	vec3 b = mix(side_b, bump, on); float far = clamp(1.0 - max(wx, ws * 0.25) * 6.0, 0.0, 1.0);

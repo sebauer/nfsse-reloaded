@@ -15,7 +15,7 @@ extends RefCounted
 const NO_COMPRESSION := 64
 const SHADERS := "res://src/rebuilt/shaders/"
 ## Texture sets of the shaders that are not a plain surface: shader -> name in the shader -> set.
-const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "dry_ground_rocks", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
+const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "gravel", "mat": "straw_mat", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "soil": "dry_ground_rocks", "mat": "straw_mat"}}
 const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
 const LOD := {"oak": 130.0, "scrub": 70.0, "street_": 110.0, "sycamore": 130.0, "pepper": 120.0, "pine": 150.0, "cypress": 150.0, "gum": 170.0, "redwood": 80.0, "palm_": 150.0,
@@ -241,7 +241,7 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if key == "flora": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("flora", k))
 		if key == "twigs": m.set_shader_parameter("diff", _texture("trees", "diff")); m.set_shader_parameter("cover", 0.20); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("shine", 0.12); m.set_shader_parameter("through", 0.60)
 		if key == "sprig": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("sprigs", k))
-		if key == "far": m.set_shader_parameter("diff", _texture("far", "diff"))
+		if key == "far": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("far", k))
 		if not q.is_empty():
 			_set_textures(m, "", str(q.set))
 			for k in ["spots", "size", "tinted", "bump", "dirt", "rough", "spec", "through", "twice", "ao_map"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))

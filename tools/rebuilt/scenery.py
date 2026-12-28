@@ -137,8 +137,7 @@ class Scenery:
                 w = [(0.07, 0.42), (-0.01, 0.47), (-0.01, 0.52), (0.07, 0.565), (-0.01, 0.61), (-0.01, 0.66), (0.07, 0.71)]
                 self.run(n0, n1, side, 0.24, w, us.GALV, mat="rb_metal"); self.posts(n0, n1, 0.32, side, 0.50, (0.17, 0.76, 0.20), us.WOOD, "rb_wood"); self.posts(n0, n1, 0.32, side, 0.36, (0.13, 0.70, 0.15), us.WOOD, "rb_wood", 0.42)
             elif k == "fence":                                            # a ranch fence of split rails
-                self.posts(n0, n1, 0.42, side, 0.6, (0.14, 1.22, 0.14), (0.30, 0.265, 0.215, 0), "rb_wood")
-                for y in (0.38, 0.80): self.run(n0, n1, side, 0.52, [(-0.03, y), (0.04, y), (0.04, y + 0.13), (-0.03, y + 0.13)], (0.34, 0.30, 0.245, 0), closed=True, mat="rb_wood")
+                self.ranch_fence(n0, n1, side)
             elif k == "wire":                                             # wooden posts with three wires along the pastures
                 self.posts(n0, n1, 0.6, side, 1.6, (0.08, 1.15, 0.08), (0.16, 0.13, 0.10, 0), "rb_wood")
                 for y in (0.45, 0.78, 1.10): self.run(n0, n1, side, 1.6, [(-0.008, y), (0.008, y), (0.0, y + 0.014)], (0.10, 0.10, 0.10, 0), closed=True, mat="rb_metal")
@@ -158,12 +157,36 @@ class Scenery:
                 w = us.CONC; self.run(n0, n1, side, 0.0, [(0.0, 0.0), (0.0, 0.18), (0.34, 0.18), (0.55, -0.35), (0.55, -1.7)], w, mat="rb_concrete"); self.run(n0, n1, side, 0.05, [(0.0, 0.80), (0.0, 1.02), (0.28, 1.02), (0.28, 0.80)], w, closed=True, mat="rb_concrete")
                 self.posts(n0, n1, 0.125, side, 0.18, (0.16, 0.84, 0.26), w, "rb_concrete", -0.05); self.posts(n0, n1, 1.0, side, 0.18, (0.34, 1.14, 0.55), w, "rb_concrete", -0.05)
 
+    def ranch_fence(self, n0, n1, side, a=0.6, every=2.55):
+        """Split rails between posts, no two alike: each post leans and stands at its own height, each rail sags to its own ends;
+        grey weathered wood, darker at the foot; here and there a rail has slipped."""
+        rng = np.random.default_rng(int(n0 * 7 + side + 900)); s = np.arange(n0, n1, every / 6.0); p, o = self.at(s, side, a + rng.normal(0, 0.03, len(s))); y = np.minimum(self.ground(p[:, [0, 2]]), p[:, 1] + 0.1); last = None
+
+        def stick(m, q0, q1, w, h, col, foot=0.0):
+            """A squared, slightly uneven piece of timber from q0 to q1, the grain along it, its arrises broken."""
+            d = q1 - q0; L = float(np.linalg.norm(d)); d = d / L; up = np.array([0, 1.0, 0]) if abs(d[1]) < 0.8 else np.array([o[0][0], 0, o[0][2]]); sd = np.cross(d, up); sd /= np.linalg.norm(sd); up = np.cross(sd, d); n = 5; e = min(w, h) * 0.22; V, U, C = [], [], []; u0 = rng.uniform(0, 5)
+            ring = [(-w / 2 + e, -h / 2), (w / 2 - e, -h / 2), (w / 2, -h / 2 + e), (w / 2, h / 2 - e), (w / 2 - e, h / 2), (-w / 2 + e, h / 2), (-w / 2, h / 2 - e), (-w / 2, -h / 2 + e)]; run = [0, w, w * 1.2, w + h, w + h * 1.2, 2 * w + h, 2.2 * w + h, 2 * (w + h)]
+            for i in range(n):
+                t = i / (n - 1); k = 1 + rng.uniform(-0.10, 0.10); at = q0 + d * L * t + sd * rng.normal(0, 0.006) + up * (rng.normal(0, 0.006) - 0.02 * math.sin(PI * t) * (L > 2))
+                for (x, z), r in zip(ring, run): V.append(at + sd * x * k + up * z * k); U.append((u0 + L * t, r)); C.append((*(np.array(col) * (1 - 0.45 * foot * (1 - min(t * 3, 1)))), 0.55 * foot * (1 - min(t * 2.5, 1))))
+            tr = [q for i in range(n - 1) for k in range(8) for q in ((i * 8 + k, i * 8 + (k + 1) % 8, i * 8 + 8 + (k + 1) % 8), (i * 8 + k, i * 8 + 8 + (k + 1) % 8, i * 8 + 8 + k))]; uv = np.array(U)
+            m.add(V, [(t[0], t[2], t[1]) for t in tr], np.array(C), False, uv=uv, mat="rb_wood")
+            for i in (0, n - 1): m.add([V[i * 8 + k] for k in range(8)], [(0, k, k + 1) for k in range(1, 7)], (*(np.array(col) * 0.8), 0), False, uv=np.array(ring) * 0.3 + 0.1, mat="rb_wood")
+        for i in range(len(s)):
+            m = self.m(self.chunk(s[i])); g = rng.uniform(0.78, 1.12); grey = np.array([0.27, 0.245, 0.215]) * g; top = np.array([rng.normal(0, 0.035), 1.18 + rng.uniform(-0.07, 0.09), rng.normal(0, 0.035)]); foot = np.array([p[i, 0], y[i] - 0.25, p[i, 2]]); head = np.array([p[i, 0], p[i, 1], p[i, 2]]) + top; stick(m, foot, head, rng.uniform(0.13, 0.17), rng.uniform(0.12, 0.16), grey, 1.0)
+            if last is not None:
+                for h in (0.42, 0.84):
+                    if rng.uniform() < 0.03: continue
+                    slip = -0.32 if rng.uniform() < 0.04 else 0.0; q0 = np.array([p[i - 1, 0], p[i - 1, 1] + h + rng.normal(0, 0.03), p[i - 1, 2]]); q1 = np.array([p[i, 0], p[i, 1] + h + slip + rng.normal(0, 0.03), p[i, 2]]); d = (q1 - q0) / np.linalg.norm(q1 - q0); off = -np.array([o[i][0], 0, o[i][2]]) * rng.uniform(0.075, 0.10); g = rng.uniform(0.75, 1.15)
+                    stick(m, q0 + off - d * rng.uniform(0.05, 0.16), q1 + off + d * rng.uniform(0.05, 0.16), rng.uniform(0.045, 0.06), rng.uniform(0.12, 0.16), np.array([0.285, 0.26, 0.23]) * g)
+            last = i
+
     def posts(self, n0, n1, every, side, a, size, col, mat="rb_solid", low=None):
         """Posts beside the road from the ground (`low`: from this height over the edge) to size[1] over the edge."""
         s = np.arange(n0, n1 + 1e-6, every); p, _ = self.at(s, side, a)
         y = np.minimum(self.ground(p[:, [0, 2]]), p[:, 1]) - 0.3 if low is None else p[:, 1] + low
         for q, yy, sk in zip(p, y, s):
-            m = self.m(self.chunk(sk)); m.use(mat).box(q[0], yy, q[2], size[0], q[1] - yy + size[1], size[2], col, yaw=self.yaw_road(sk)); m.use("rb_solid")
+            m = self.m(self.chunk(sk)); m.use(mat).box(q[0], yy, q[2], size[0], q[1] - yy + size[1], size[2], col, yaw=self.yaw_road(sk)); m.u[-1] = m.u[-1][..., ::-1] if mat == "rb_wood" else m.u[-1]; m.use("rb_solid")          # (the grain runs up a wooden post)
 
     # --- promenade and town ---
     def promenade(self):
