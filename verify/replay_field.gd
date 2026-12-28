@@ -14,7 +14,7 @@ extends SceneTree
 # removals within VIEW_DIST of the player; the player's horn / flash (traffic yields) are not in the log.
 #   Godot --headless --path . -s res://verify/replay_field.gd -- <log.csv> [--to=<tick>] [--trace=<o>,<t0>,<t1>] [--near=<m>]
 
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 const POS_TOL := 0.01
 
 var cols := {}
@@ -44,7 +44,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 	if starts.is_empty():
 		print("replay_field: no fresh race start in the log"); return 2
 	var trk := str(setup.get("track", ""))
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+	var road := TrackRoad.load_json(GamePaths.road_json(trk))
 	var pcar := str(setup.get("player_car", ""))
 	var kv0: Dictionary = starts.values()[0].kv
 	AiDriver.lazy_default = kv0.get("lazy", "1") == "1"
@@ -56,7 +56,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 	AiDriver.rb_power_behind = float(kv0.get("rb_power_behind", AiDriver.RB_POWER_BEHIND))
 	var n_op := int(setup.get("opponents", "0"))
 	var player := CarModel.new()
-	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % pcar)))
+	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
 	player.set_track(road); player.driver = true
 	player.reset()
 	if n_op >= 2: Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 1 + n_op)
@@ -69,7 +69,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 		o.player = player; o.rubber = st.kv.rubber == "1"; o.defend = st.kv.defend == "1"
 		o.slot = Opponent.FIELD_SLOTS[k + 1] if n_op >= 2 else TrackRoad.GRID_OPPONENT_SLOT
 		o.racers = 1 + n_op if n_op >= 2 else 2
-		o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % o.car_id)))
+		o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(o.car_id))))
 		o.set_road(road)
 		var g := Main.drivelog_unb64(str(st.kv.grid))
 		var gs := road.start(TrackRoad.grid_node(o.slot, o.racers), road.grid_lateral(o.slot, TrackRoad.grid_node(o.slot, o.racers)))

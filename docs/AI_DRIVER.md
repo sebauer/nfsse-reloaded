@@ -731,7 +731,7 @@ and the planned speeds, never a speed write. The tactics plan with the same spee
   profile was planned for.
 - Live knobs (2026-12-07): the static `AiDriver.rb_dead`, `rb_full`, `rb_tau`, `rb_grip_behind`, `rb_power_behind`,
   `rb_strength_ahead`, `rb_speed_ahead` (defaults the `RB_*` constants, `AiDriver.rb_reset()`), shared by every
-  driver, and the opponent's `strength`. main.gd's game panel, section "Opponent / rubber band": a slider each, "Reset
+  driver, and the opponent's `strength`. main.gd's game panel, tab Driving ("Opponents": the strength; "Advanced: rubber band": the knobs): a slider each, "Reset
   to defaults", a status line. Strength and the three profile knobs rebuild the profiles (`AiDriver.rebuild_profiles`:
   the car drives on, the line is the same) once the slider is released or after 0.4 s without a change; a new value
   costs a build (cached afterwards): AL1 about 1 s for a new grip / power / ahead strength, 3 s for a new strength (the
@@ -1021,9 +1021,19 @@ duel / time trial as before (checked: a duel drive log recorded with the code be
   `CarLights.OTHER_SHADOW_DIST` of the camera. The positional
   shadow atlas got a finer last quadrant for it (docs/LIGHTING.md 1.5). Maps: the HUD map and the F4 debug map draw
   every car in its race slot's colour (car k = map slot k).
-- Cost (headless, `verify/full_field.gd`, 8 cars, 2026-12-11, Windows Ryzen 9850X3D): physics + AI + collisions 6.2 ms
-  per tick on AL1 and 6.5 ms on TR1 (worst second 9.2 / 8.6 ms per tick), of it the tactics' decisions 3.5 ms (about
-  2.5 decisions per tick at 1.4 ms each); at 60 FPS that is about 13 ms per drawn frame (2 ticks). Load: the 7 drivers'
+- Cost (headless, `verify/field_trace.gd`, 8 cars, 2026-12-27, Windows Ryzen 9850X3D): physics + AI + collisions 2.9 ms
+  per tick on AL1 and 3.1 ms on TR1 (before the tables below: 6.1 / 6.0), of it the tactics' decisions about 1 ms (2.4
+  per tick at 0.4 ms each; before: 3.1 ms). The game runs 30 ticks per second: at 60 FPS one tick every second frame.
+  In the game (windowed, 5120x1440, Classic, no VSync, before -> after in the same session): AL1 144 -> 165 FPS, a frame
+  with a tick 12.7 -> 9.6 ms, one without 5.4 -> 5.3 ms; CL1 T 116 -> 138 FPS, 14.4 -> 10.5 ms and 6.6 -> 6.4 ms; the
+  first 10 s of the race on AL1 (6 opponents within 100 m) 137 -> 160 FPS, 13.3 -> 10.1 ms and 5.6 -> 5.4 ms. All times on
+  the PC vary by up to 1.6 x between phases (cause not known): compare only runs made in turn.
+- Tables: what the AI needs per node is computed once, the road's (`AiDriver.RoadTab`, in `TrackRoad.ai_tab`) for all
+  drivers, the line's and the profiles' per driver at the end of `_load_profiles` (`_tables`; `line_tab` again when
+  `offset` changes); a car's place on the road once per move for all AIs (`AiTactics.View`). They hold the very values of
+  the expressions they replace, 64-bit where those were. `verify/field_trace.gd` proves it: every car on every tick
+  against a trace of the old code; run it after every change that is meant to be only faster.
+- Load: the 7 drivers'
   calibration, line and profiles about 26 s on AL1 the first time (per car 0.4 s calibration, 1.1 ... 1.5 s line +
   profile, 1.5 ... 2 s the two rubber band profiles; cached per track, car and strength afterwards; the minimum
   curvature line before the flights, the only car-independent part, is now shared: `_relax_cache`, 150 ms per car
@@ -1050,7 +1060,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   surfaces, fences, modes, lanes), strength, keep_lane and for the rubber band profiles their strength, top speed and
   grip (from `rb_strength_ahead`, `rb_power_behind`, `rb_grip_behind`).
 - Code hash (the folder): `AiCache.CACHE_VERSION`, the Godot version, OS, CPU architecture and the bytes of
-  `AiCache.SCRIPTS` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
+  `AiCache._scripts()` (ai_driver.gd, car_model.gd, crash_body.gd, car_collision.gd, track_road.gd, race_end.gd,
   ai_cache.gd): any edit of them starts a new folder (old folders stay until "Clear AI cache"). An exported build
   hashes the `.gdc` binary tokens when the `.gd` text is not in the pack; if neither is readable the disk cache
   switches itself off. Raise `CACHE_VERSION` when results change through something not hashed.
@@ -1060,7 +1070,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   base's, behind: the ahead one's), whether those came from a cache or not. A cold load's values are unchanged
   (AL1 + TR1, Viper + ZR1, stepped and in one go: all entries bit-identical to the code before); only a rebuild after
   a live strength change, or a driver moved to another track with the same node count, can differ from before.
-- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel "Opponent / rubber band" →
+- `--noaicache`: nothing read or written; `--aicache=<dir>`: another root (checks). Panel Driving → "Advanced: rubber band" →
   "Clear AI cache": deletes all files under the root and empties the in-memory caches.
 - Size: AL1 with a full field (7 opponents + the player's calibration) 44 files, 311 KB; about 19 bytes per road node
   per car (line + profile 9, each rubber band profile 5), the calibration 3 KB per car. All 17 tracks × 8 cars at one
@@ -1089,7 +1099,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   while the profile blend falls back with the same k. An AI at an apex at the boosted profile may then be too fast for
   the grip left and run wide. A potential glitch, not observed in the game yet; deliberately left as is (owner
   2026-12-09).
-- The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.
+- The opponent's model ignores live changes of the car material settings.
 - Spin and turn-around ("Spin and turn-around"): the turn-around looks at the tarmac's edges and the cars arriving from
   behind on this road only (not at props, nor at a car standing beside it); the stuck timer (`TURN_STUCK` 20 s) is the
   fallback where both legs have no room (it would alternate between them). Cars arriving from ahead (driving the wrong

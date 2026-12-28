@@ -5,8 +5,8 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.steer_input = false; car.ramp_pedals = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	car.set_track(road)
 	var s := road.start(340, 3.0)
 	var fwd := Vector2(sin(s.heading), cos(s.heading))

@@ -32,8 +32,8 @@ func _init() -> void:
 		if CrashCamera.attitude_ok(c[0], c[1], c[2], c[3]) == c[4]: lim += 1
 	print("attitude limits: %d/%d as 0x14de8" % [lim, L.size()])
 	ok = ok and lim == L.size()
-	var data = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var data = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	for classic in [true, false]:
 		ok = _crash_and_drive(data, road, classic) and ok
 	# 4. no classic camera: a car facing the wrong way without a crash keeps its view
@@ -46,12 +46,12 @@ func _init() -> void:
 		car._tick(0.0, 0.0, 0.0); cc.tick(car, road)
 		if cc.mode != 0: other += 1
 	if cc.view_key(car, road): keys += 1
-	print("modern, wrong way at 5 m/s: attitude %s, %d ticks outside mode 0, %d crashes, view key %s" % [
+	print("reimagined, wrong way at 5 m/s: attitude %s, %d ticks outside mode 0, %d crashes, view key %s" % [
 		"bad" if not CrashCamera.car_ok(car, road) else "ok", other, car.crash_count, "works" if keys == 1 else "refused"])
 	ok = ok and not CrashCamera.car_ok(car, road) and other == 0 and car.crash_count == 0 and keys == 1
 	# 5. no classic camera: full throttle drive with the spin
 	var r5 := _drive(data, road, false, 1.0)
-	print("modern, full AL1 drive at full throttle (%.1f s): %d ticks outside mode 0, %d ticks with a bad attitude, %d crashes" % r5.slice(0, 4))
+	print("reimagined, full AL1 drive at full throttle (%.1f s): %d ticks outside mode 0, %d ticks with a bad attitude, %d crashes" % r5.slice(0, 4))
 	ok = ok and (r5[1] == 0 or r5[3] > 0) and r5[2] > 0
 	if OS.get_cmdline_user_args().has("--check"):
 		print("crash_camera: %s" % ("PASS" if ok else "FAIL"))

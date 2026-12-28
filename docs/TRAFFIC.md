@@ -1,6 +1,6 @@
 # Road traffic (stages 1 + 2)
 
-Reloaded's own road traffic (`traffic.gd`, `traffic_car.gd`), not a port of the game's traffic AI (the original is
+Reloaded's own road traffic (`src/traffic/`: `traffic.gd`, `traffic_car.gd`, `traffic_lights.gd`, `traffic_wheels.gd`), not a port of the game's traffic AI (the original is
 documented in toolkit/docs/EXE.md "traffic window", "Car slots" and "Opponent AI"; it is only a reference here). One
 trait of the original is kept on purpose: traffic cars overtake each other now and then, on roads with one lane per
 direction too, using the oncoming lane when it is free.
@@ -18,9 +18,10 @@ duel drive log recorded before the change replays bit for bit, `verify/replay_lo
 Density = cars per km, one per direction: the player's direction (`density_own`, default `DENSITY_OWN_DEFAULT` 3, on the
 one-way CY freeways `DENSITY_OWN_CY` 6; `Traffic.own_default(track)`) and
 oncoming (`density_onc`, default `DENSITY_ONC_DEFAULT` 1.5); 0 ... `DENSITY_MAX` 20 each, 0 = none in that direction.
-Race setup popup and the F1 panel ("Opponent / rubber band"): two sliders "Traffic, your direction" / "Traffic,
+Race setup popup and the F1 panel (Driving → "Road traffic"): two sliders "Traffic, your direction" / "Traffic,
 oncoming"; `--traffic=<n>` sets both, `--traffic-own=<n>` / `--traffic-oncoming=<n>` one. Headless runs (the checks)
-default to 0, so the existing checks keep their references; they pass `--traffic*=` when they want traffic.
+default to 0, so the existing checks keep their references; they pass `--traffic*=` when they want traffic. So do `--perf`
+and `--flicker`, which place the car without physics ticks (traffic would stand still in their pictures).
 When the track changes, a density of the player's direction that is still the old track's default becomes the new track's
 (`main.traffic_own_on`, in the race setup popup too); any other value and a `--traffic=` / `--traffic-own=` one stays.
 
@@ -215,7 +216,7 @@ knob and the budget: docs/LIGHTING.md 1.8 "Traffic" and 2.6.
   with headlight beams, 20 with the red light behind the car), beams, fog cones and red light alike fading out between
   200 and 300 m from the camera (`CarLights.LIGHT_DIST`). Beams within 120 m cast shadows, as the opponents'; every beam
   keeps its shadow map, its pattern needs it (docs/LIGHTING.md 1.8, the rule).
-- **Lamp places:** `lights/cars.json` `"traffic"`, texel rects per model (docs/LIGHTING.md 1.8). Models without a painted
+- **Lamp places:** `data/lights/cars.json` `"traffic"`, texel rects per model (docs/LIGHTING.md 1.8). Models without a painted
   rear indicator use a part of the rear lamp (the entry's `note`).
 - Screenshots: `--trafficscene=lane` (a lane change that waits, oncoming cars) and `=wreck` (hazard lights, a braking car;
   `--lookback`: headlights) with `--shotwhen=signal` (shoot when an indicator is lit), AL1 `--seg=650`, `--variant=T`.

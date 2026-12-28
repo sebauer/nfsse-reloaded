@@ -98,7 +98,7 @@ func _init() -> void:
 	quit()
 
 static func _pbs(id: String) -> Dictionary:
-	var p := "res://cars/%s.json" % id
+	var p := GamePaths.car_json(id)
 	if not FileAccess.file_exists(p): return {}
 	return JSON.parse_string(FileAccess.get_file_as_string(p))
 
@@ -529,9 +529,9 @@ func _scene(name: String, what: String, node: int, end: int, place: Callable, op
 	return good
 
 func _scenes() -> bool:
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or pbs.is_empty():
-		print("SKIP (missing tracks/AL1 or cars/%s.json)" % PLAYER); return false
+		print("SKIP (missing gamedata/tracks/AL1 or gamedata/cars/%s.json)" % PLAYER); return false
 	var ok := true
 	# the AI's speed on the two stretches (for the meeting places): measured alone
 	var a11 := _run(NODE_11, END_11, Callable(), 60.0)
@@ -600,7 +600,7 @@ func _scenes() -> bool:
 	# apex (nodes 1075 and 1180). Judged by hard contacts (design 14.11): the AI stays out of the sweep (one-sided bend budget); a light
 	# touch (impulse below HARD_J) is accepted (owner, 2026-12-13: at 1180 the path runs at the touching limit).
 	var al1 := road
-	road = TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
+	road = TrackRoad.load_json(GamePaths.road_json("AL2"))
 	if road != null:
 		for node: int in NODES_TURN_IN:
 			ok = _scene("turn-in %d" % node, "AL2: a wreck on the racing line at the turn-in of the right-hander, node %d" % node, node - 70, node + 30,
@@ -616,7 +616,7 @@ func _scenes() -> bool:
 # --- the full field and the flow, measured ---
 
 func _field(t: String, density: float) -> void:
-	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	road = TrackRoad.load_json(GamePaths.road_json(t))
 	if road == null or road.closed or pbs.is_empty():
 		print("SKIP field %s (missing, or a circuit)" % t); return
 	var player := CarModel.new(); player.load_pbs(pbs); player.set_track(road)
@@ -698,7 +698,7 @@ func _field(t: String, density: float) -> void:
 	race.setup(null, [])
 
 func _flow(t: String, density: float, secs: float) -> void:
-	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	road = TrackRoad.load_json(GamePaths.road_json(t))
 	if road == null or road.closed or pbs.is_empty():
 		print("SKIP flow %s (missing, or a circuit)" % t); return
 	var player := CarModel.new(); player.load_pbs(pbs); player.set_track(road)

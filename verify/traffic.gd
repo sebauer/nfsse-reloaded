@@ -163,11 +163,11 @@ func _init() -> void:
 	quit()
 
 static func road_lane_w() -> float:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	return road.grid_lane_width() if road != null else 5.0
 
 static func _pbs(id: String) -> Dictionary:
-	var p := "res://cars/%s.json" % id
+	var p := GamePaths.car_json(id)
 	if not FileAccess.file_exists(p): return {}
 	return JSON.parse_string(FileAccess.get_file_as_string(p))
 
@@ -296,10 +296,10 @@ static func _start_area(tr: Traffic, t: String) -> bool:
 	return bad == 0
 
 func _flow(t: String, own_: float, onc_: float, secs: float, load := false) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	var road := TrackRoad.load_json(GamePaths.road_json(t))
 	var pbs := _pbs(PLAYER)
 	if road == null or pbs.is_empty():
-		print("SKIP flow %s (missing tracks/%s or cars/%s.json)" % [t, t, PLAYER]); return {ok = false}
+		print("SKIP flow %s (missing gamedata/tracks/%s or gamedata/cars/%s.json)" % [t, t, PLAYER]); return {ok = false}
 	var player := CarModel.new(); player.load_pbs(pbs); player.set_track(road)
 	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)          # a single race's grid (main.gd _player_grid)
 	var pai := AiDriver.new(); pai.rubber = false
@@ -394,7 +394,7 @@ static func _headways(tr: Traffic, hist: Array) -> void:
 ## through the wreck (the flow's overlap on this branch: a car changed lanes across a wreck between the lanes, which
 ## neither lane's leader search saw). No overlap, no contact, every car past it.
 func _between_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP between (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var player := _bystander(road, OVT_NODE + 120, 25.0)
@@ -443,7 +443,7 @@ func _between_scene() -> Dictionary:
 ## no overlap, no NaN. Printed: the hardest impulse, how far it was pushed out of its lane, its heading disturbance, its
 ## lowest speed. Crash: a wreck.
 func _hit_scene(kind: String) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP hit %s (missing AL1 or %s)" % [kind, PLAYER]); return {ok = false}
 	var n0 := PASS_NODE - 60
@@ -511,7 +511,7 @@ func _hit_scene(kind: String) -> Dictionary:
 ## overlap, no NaN. At SPREAD_JUMP_T one racer is put SPREAD_JUMP_M further on: its window is filled anew (counted).
 ## Printed: the windows (merged), the cars, the traffic's time per tick, racer contacts with traffic.
 func _spread_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	var pbs := _pbs(PLAYER)
 	if road == null or pbs.is_empty():
 		print("SKIP spread (missing AL1 or %s)" % PLAYER); return {ok = false}
@@ -625,7 +625,7 @@ static func _bystander(road: TrackRoad, n: int, lat: float) -> CarModel:
 	return p
 
 func _pass_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP pass (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var player := _bystander(road, PASS_NODE + 20, 25.0)
@@ -715,7 +715,7 @@ func _engine_report(eng: Dictionary) -> bool:
 ## three faster cars behind it in that lane; the player stands beside the road (the window's centre). They change to the
 ## left lane, get ahead of the slow car (Traffic.stats.overtakes) and keep clear of it.
 func _overtake_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP overtake (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var player := _bystander(road, OVT_NODE + 60, 25.0)
@@ -750,7 +750,7 @@ func _overtake_scene() -> Dictionary:
 
 ## The lamps follow the cars' states (TrafficLights.step_car; see 6c above).
 func _lamp_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP lamps (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var player := _bystander(road, OVT_NODE + 60, 25.0)
@@ -816,7 +816,7 @@ func _lamp_scene() -> Dictionary:
 
 ## The wheels: on every model, and rolling with the cars' speed (TrafficWheels.tick / state; see 6d above).
 func _wheel_scene() -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP wheels (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var bad := {}
@@ -865,7 +865,7 @@ func _wheel_scene() -> Dictionary:
 ## The player's car standing in its lane (wreck = false) or a traffic wreck there with the player beside the road; three
 ## cars come up behind, oncoming traffic in the other lane.
 func _block_scene(wreck: bool) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP block (missing AL1 or %s)" % PLAYER); return {ok = false}
 	var n0 := PASS_NODE + 10
@@ -939,7 +939,7 @@ func _block_scene(wreck: bool) -> Dictionary:
 ## contacts of traffic with the player, the least gap (road-aligned boxes, the player's rotated extent) of a car in its
 ## band, cars gone past.
 func _stand_scene(label: String, lat: float, ang: float) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP %s (missing AL1 or %s)" % [label, PLAYER]); return {ok = false}
 	var n0 := PASS_NODE + 10
@@ -1004,7 +1004,7 @@ static func _cruise(player: CarModel, tr: Traffic, x: float, lat: float, v: floa
 ## swerves across into that (both placed by the scene; `staged`: the ticks in which the car's leader is the player and the
 ## car coming at it the other one): no flash, no honk.
 func _flash_scene(kind: String) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP flash %s (missing AL1 or %s)" % [kind, PLAYER]); return {ok = false}
 	var change := kind == "lane change"
@@ -1085,7 +1085,7 @@ func _flash_scene(kind: String) -> Dictionary:
 ## physically possible: braking at Traffic.B_MAX from one tick later it needs a gap of
 ## v^2 / 2 x (1 / B_MAX - 1 / a_player) + v / TICK (a_player: the player's mean braking, printed).
 func _brake_scene(label: String, gap0: float, settle: float) -> Dictionary:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null or _pbs(PLAYER).is_empty():
 		print("SKIP %s (missing AL1 or %s)" % [label, PLAYER]); return {ok = false}
 	var n0 := PASS_NODE - 60

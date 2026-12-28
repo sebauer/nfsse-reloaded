@@ -1,8 +1,8 @@
 """Bakes the tyre smoke flipbook of particles.gd: a Mantaflow smoke puff, rendered as an 8 x 8 flipbook six times,
 once per light direction, and packed into two six-way lighting textures (the layout of Unity's six-way smoke):
 
-    fx/smoke_sixway_a.png  R = lit from the right   G = from the top     B = from behind   A = alpha (coverage)
-    fx/smoke_sixway_b.png  R = lit from the left    G = from the bottom  B = from the front A = 1 (spare)
+    assets/fx/smoke_sixway_a.png  R = lit from the right   G = from the top     B = from behind   A = alpha (coverage)
+    assets/fx/smoke_sixway_b.png  R = lit from the left    G = from the bottom  B = from the front A = 1 (spare)
 
 Directions are relative to the camera (right / top = the frame's +x / +y; behind = the light shines through the puff
 towards the camera; front = from the camera's side). Light values are stored unpremultiplied (light per unit of
@@ -27,7 +27,7 @@ import numpy as np
 from mathutils import Vector
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OUT = os.path.abspath(ARGS[0] if ARGS and not ARGS[0].startswith("--") else "fx")
+OUT = os.path.abspath(ARGS[0] if ARGS and not ARGS[0].startswith("--") else "assets/fx")
 QUICK = "--quick" in ARGS
 
 GRID = 8                    # flipbook columns = rows

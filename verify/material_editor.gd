@@ -1,9 +1,9 @@
 extends SceneTree
 # Material map editor round trip (tools/material_map_edit.gd, the data side of tools/material_editor.gd): for every
-# car with a map in materials/, load it into the editor's class arrays, then
+# car with a map in data/materials/, load it into the editor's class arrays, then
 # - unchanged: the text to save is the file byte for byte;
 # - every texture baked (the editor's grid at the texture's size, no regions) and saved to a temp file (user://, never
-#   over materials/): the saved map is valid (CarMesh.check_material_map) and class_image of every saved entry equals
+#   over data/materials/): the saved map is valid (CarMesh.check_material_map) and class_image of every saved entry equals
 #   class_image of the original entry, for every texture; " + editor" is appended to the source once;
 # - one texel of one texture changed: only that entry's text differs from the file, all others stay byte for byte.
 #   Godot --headless --path . -s res://verify/material_editor.gd -- --check

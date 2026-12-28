@@ -134,7 +134,7 @@ _road=None
 def road_xy(seg,car):
     """car [TRI x, y, TRI z] -> metres along / across (right +) the road from the node of segment seg"""
     global _road
-    if _road is None: _road=json.load(open(os.path.join(ROOT,'tracks','AL1','AL1_road.json')))
+    if _road is None: _road=json.load(open(os.path.join(ROOT,'gamedata','tracks','AL1','AL1_road.json')))
     d=_road; dx=car[0]-d['x'][seg]; dz=car[2]-d['z'][seg]
     rx,rz=d['right_x'][seg],d['right_z'][seg]
     return dx*-rz+dz*rx, dx*rx+dz*rz

@@ -34,7 +34,7 @@ func _init() -> void:
 		_expect(absf(worst - TAU / 1000.0) < 1e-4, "%s: beam step %f per 1/1000 period" % [key, worst])
 		_expect(absf(total - 2.0 * TAU) < 1e-3, "%s: two periods turn %f rad, want 4 pi" % [key, total])
 	# 3
-	var root := (load("res://tracks/CL3/CL3.glb") as PackedScene).instantiate() as Node3D
+	var root := (load(GamePaths.track_glb("CL3")) as PackedScene).instantiate() as Node3D
 	root.rotation.y = PI / 2.0          # as main.gd places the converter's glb
 	get_root().add_child(root)
 	var p3 := Lighthouse.settings(SceneLight.light_scene("CL3"))

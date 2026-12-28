@@ -322,11 +322,11 @@ since the mixer's removal `verify/sound_logic.gd` holds the logic to those value
   positions), the landing ticks on the AL1 jumps and the crash-mode impacts. The wall trigger itself is read
   from the code, not emulated; the same goes for the horn. The track-section sounds are compared tick by tick
   (`sound.py ambient`: TR6, TR7 and an Alpine track, random values fed to both sides).
-- The sound selector: "Sound by view" (default) uses the cockpit sound in the two views inside the car
+- The sound selector: "By view" (default) uses the cockpit sound in the two views inside the car
   and the outside sound in the chase views; the other two entries force one of them. What remains of the game's
   two mixes in Reloaded (the rest is the 3D listener at the camera): outside, the wind is at 60 % and there is no
-  shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) the
-  opponents are muffled by the cabin low-pass. The game's own outside sound faded everything to silence at 32 m
+  shift sound; in the cockpit the front squeal sits on the side of the lateral acceleration, and (Reloaded) in the
+  cockpit view with its dashboard the closed cabin muffles the world outside (SOUND.md "Closed cabin"). The game's own outside sound faded everything to silence at 32 m
   from the camera and panned by its direction; that is Godot's 3D attenuation and panning now.
 
 Reloaded only (not in the game):
@@ -335,7 +335,8 @@ Reloaded only (not in the game):
   at the engine bay, squeal at the axles, wind above the cabin, one-shots at the wall / nose / contact point),
   Godot's distance attenuation with a distance low-pass and Doppler; buses Player / Opponent Engine, Tyres, FX and
   Ambient with sliders (0 ... 200 %) under the effects volume; a tunnel reverb faded in with the player car's
-  tunnel flag; a cabin low-pass on the opponents in the cockpit views.
+  tunnel flag; the closed cabin in the cockpit view (low-pass on the opponents and Ambient, the own car through
+  the body, a small room, heavier impacts; "Cabin damping" slider).
 - "Smooth tunnel sound" (game panel, default on) with its fade time (default 0.25 s): the game switches what
   depends on the tunnel flag on and off from one tick to the next at a portal. Here the wind's volume and pitch
   crossfade between the open-road and the tunnel values over the fade time, and TR6's tunnel one-shot (slot 80)
@@ -414,7 +415,7 @@ buffer for every car, live strips per car and wheel; the opponents draw theirs t
 ## Tracks
 
 The track selector under the car list switches between "Test ground" (flat ground) and every track found in
-`tracks/<T>/`. Track data is EA data: `tracks/` is ignored by git, keep it that way. A track
+`gamedata/tracks/<T>/`. Track data is EA data: `gamedata/tracks/` is ignored by git, keep it that way. A track
 needs the first file, the others are optional. All of them are made by `build_assets.py` (steps `road`, `glb`,
 `horizon`, `anim`; sources and single commands in [ASSETS.md](ASSETS.md)):
 
@@ -580,18 +581,18 @@ Simplified or missing:
 
 ### Collision data in Blender
 
-`python3 toolkit/nfsse/collision_glb.py [TR1 ...]` writes `analysis/<T>_collision.glb` (ignored: EA-derived) from the
+`python3 ../toolkit/nfsse/collision_glb.py [TR1 ...]`, run from `gamedata/`, writes `gamedata/analysis/<T>_collision.glb` (ignored: EA-derived) from the
 road JSON: what the physics tests, every segment straight along its own node as `0x40230` does it. Barrier
 ribbons 1 m high (orange = wall type 0, yellow = other types), red strips where the car's centre is stopped
 (barrier − 0.96 m), white verge lines, the node line coloured by node mode, empties `seg_<n>` every 10 nodes,
 red boxes `prop_<i>_hit` = the car-centre area that knocks a prop over (grey: outside the barriers), magenta
 poles `WRAP_<seg>_bank<deg>` at the heading wraps that cause the phantom collision (TODO.md).
-In Blender: File > Import > glTF 2.0 the converter's `tracks/<T>/<T>.glb`, then `analysis/<T>_collision.glb`,
+In Blender: File > Import > glTF 2.0 the converter's `gamedata/tracks/<T>/<T>.glb`, then `gamedata/analysis/<T>_collision.glb`,
 both with the default options: they line up (same frame, no transform needed). Viewport shading: Solid, Color =
 Material shows the colours; prop indices and lateral offsets are custom properties of the box objects.
 Check in Godot: `Godot --path . -s res://verify/collision_overlay.gd -- --track=TR4 --seg=713` (screenshot
-into `analysis/`). `python3 toolkit/nfsse/track_anomalies.py --spots` ranks the data anomalies per track
-(`analysis/<T>_anomalies.txt`); `verify/phantom_drive.gd` drives the circuits and logs every push with its source.
+into `gamedata/analysis/`). `python3 ../toolkit/nfsse/track_anomalies.py --spots` (also from `gamedata/`) ranks the data anomalies per track
+(`gamedata/analysis/<T>_anomalies.txt`); `verify/phantom_drive.gd` drives the circuits and logs every push with its source.
 
 ## Cockpit view
 
@@ -634,9 +635,9 @@ the ported state. Read from the EXE (640×480 code path; addresses in the commen
 the game:
 
 - Own drawing (Reloaded): the bar and the map are drawn antialiased at the window's resolution in the style, places, sizes
-  and colours of the game's bitmaps. Text: Copperplate CC Bold (`fonts/`, SIL OFL 1.1), slanted, slightly
+  and colours of the game's bitmaps. Text: Copperplate CC Bold (`assets/fonts/`, SIL OFL 1.1), slanted, slightly
   emboldened and placed glyph by glyph on the game's digits, with their white highlight edge
-  (digits, R, N and / without the font's small serifs, which frayed the edge: `fonts/make_hud_font.py`). Still the game's
+  (digits, R, N and / without the font's small serifs, which frayed the edge: `assets/fonts/make_hud_font.py`). Still the game's
   art: the bar's five icons, the start lights, the tachometer.
 - The bar (`stat`, 32 rows) at the top in every view, with the label `segt` over its left half and `mile`
   (open roads) or `lap#` (circuits) and `head` ("/2") on the right. Values at the game's positions: grey reference time, yellow race time mm:ss.t (circuits: the current lap), speed in mph
@@ -662,7 +663,8 @@ the game:
   the map are drawn at that fraction of the game's size, anchored at their outer bottom corner (tachometer bottom
   left, map bottom right), so they keep their distance to the window's edges. The bar and the start lights keep
   their size. 1.0 gives exactly the game's layout.
-- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph),
+- Reloaded's debug overlay is shown at startup (`F3` cycles it: off, text + FPS line, with the frame-time graph;
+  the text is renewed 10 times per second),
   left aligned just below the bar (start lights included); with the HUD hidden (`F8`) or without the HUD art it moves
   up to the top left corner.
 

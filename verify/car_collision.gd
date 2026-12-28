@@ -42,7 +42,7 @@ const SPIN_MIN := 30.0
 const REAR_HARD := 15.0
 const CENTRE_MAX := 5.0
 const LOGGED_MAX := 30.0
-const Main := preload("res://main.gd")
+const Main := preload("res://src/main.gd")
 # the drive log's states at tick 4414 (main.gd drivelog_pstate of the player's TSUPRA, drivelog_ostate of the F512TR)
 const LOG_P := [-1768.1767578125, 5709.16650390625, -0.8597546592005545, -31.219709396362305, 27.222135543823242,
 	41.41383071328203, 0.7807215627034505, 12.505897028101211, 84.36248319399573, -0.1165746752317146,
@@ -97,8 +97,8 @@ var nan := false
 var trace := false
 
 func _init() -> void:
-	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	pbs = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	trace = OS.get_cmdline_user_args().has("--trace")
 	var ok := true
 	ok = _rear(1.4, true, REAR_HARD) and ok
@@ -108,7 +108,7 @@ func _init() -> void:
 	ok = _airborne() and ok
 	ok = _hitter() and ok
 	if road == null:
-		print("steering drivers: tracks/AL1 missing: FAIL")
+		print("steering drivers: gamedata/tracks/AL1 missing: FAIL")
 		ok = false
 	else:
 		for dv: float in REAR_DV:
@@ -193,9 +193,9 @@ func _side() -> bool:
 
 ## Head-on on the AL1 straight from node 208.
 func _head_on() -> bool:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if road == null:
-		print("head-on: tracks/AL1 missing: FAIL")
+		print("head-on: gamedata/tracks/AL1 missing: FAIL")
 		return false
 	var s := road.start(208, 0.0)
 	var h: float = s.heading
@@ -409,10 +409,10 @@ func _drive_case(kind: String, dv: float, off: float) -> bool:
 
 ## Both modes of the F512TR (controls held, AI driving), each against its run without collisions.
 func _logged() -> bool:
-	var road2 := TrackRoad.load_json("res://tracks/AL2/AL2_road.json")
-	var miss := road2 == null or not FileAccess.file_exists("res://cars/TSUPRA.json") or not FileAccess.file_exists("res://cars/F512TR.json")
+	var road2 := TrackRoad.load_json(GamePaths.road_json("AL2"))
+	var miss := road2 == null or not FileAccess.file_exists(GamePaths.car_json("TSUPRA")) or not FileAccess.file_exists(GamePaths.car_json("F512TR"))
 	if miss:
-		print("logged AL2 hit: tracks/AL2 or cars TSUPRA / F512TR missing: FAIL")
+		print("logged AL2 hit: gamedata/tracks/AL2 or cars TSUPRA / F512TR missing: FAIL")
 		return false
 	var good := true
 	for ai_mode: bool in [false, true]:
@@ -431,14 +431,14 @@ func _logged() -> bool:
 ## Returns the unwrapped headings per tick (ho: the F512TR, hp: the TSUPRA) and the statistics.
 func _log_run(road2: TrackRoad, ai_mode: bool, collide: bool) -> Dictionary:
 	var p := CarModel.new()
-	p.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/TSUPRA.json"))); p.set_track(road2)
+	p.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("TSUPRA")))); p.set_track(road2)
 	p.driver = true; p.reset(); p.set_automatic(false); p.abs_on = true
 	Main.drivelog_set_pstate(p, PackedFloat64Array(LOG_P))
 	p.gear = LOG_P_GEAR; p.rpm = LOG_P_RPM; p.clutch = true
 	p.prev_pos = p.pos; p.prev_heading = p.heading
 	var o := AiDriver.new()
 	var oc := CarModel.new()
-	oc.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/F512TR.json"))); oc.set_track(road2)
+	oc.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("F512TR")))); oc.set_track(road2)
 	Opponent.grid(oc, road2, 0.5)
 	o.setup(oc, road2, AiDriver.STRENGTH_DEFAULT); o.lazy = false; o.start_here()
 	oc.start_in_gear = true; oc.reset(); oc.start_in_gear = false

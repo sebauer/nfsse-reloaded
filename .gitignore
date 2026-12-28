@@ -1,7 +1,9 @@
 # Game data from EA and everything exported from it: never commit
+# (build_assets.py writes to gamedata/; no trailing slash: a worktree may link it, "gamedata/" does not match a symlink)
+/gamedata
+# safety net (at any depth, so no source folder may be called cars or tracks): exports in the old place, their symlinks
 cars/
 tracks/
-# symlinks to the exports (a worktree links them; "cars/" does not match a symlink)
 cars
 tracks
 *.PBS
@@ -35,4 +37,4 @@ analysis/
 # build_assets.py: manifest of the local build (hashes of EA files, local paths)
 build_manifest.json
 # material map editor (tools/material_editor.gd): the old map before the first save of a session
-materials/*.bak
+data/materials/*.bak

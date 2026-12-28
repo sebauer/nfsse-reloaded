@@ -148,7 +148,7 @@ static func _ep_cat(q: TrafficCar, rc: CarModel, road: TrackRoad) -> String:
 	return "own_behind" if dx < -q.hl else "own_side"
 
 static func _pbs(id: String) -> Dictionary:
-	var p := "res://cars/%s.json" % id
+	var p := GamePaths.car_json(id)
 	if not FileAccess.file_exists(p): return {}
 	return JSON.parse_string(FileAccess.get_file_as_string(p))
 
@@ -162,10 +162,10 @@ static func _field_ids() -> Array:
 func _grid() -> bool:
 	var pbs := _pbs(PLAYER)
 	if pbs.is_empty():
-		print("SKIP grid (missing cars/%s.json)" % PLAYER); return false
+		print("SKIP grid (missing gamedata/cars/%s.json)" % PLAYER); return false
 	var ok := true; var missing := []; var n_rows := 0
 	for t: String in EXP:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+		var road := TrackRoad.load_json(GamePaths.road_json(t))
 		if road == null: missing.append(t); continue
 		var cells := []
 		var good_t := true
@@ -188,16 +188,16 @@ func _grid() -> bool:
 		for n in range(18, 33, 2): lanes["%d/%d" % [road.lanes_l[road.node(n)], road.lanes_r[road.node(n)]]] = true
 		print("grid %s (car:slot node lateral; lanes l/r on nodes 18..32: %s): %s" % [t, ", ".join(lanes.keys()), "  ".join(cells)])
 		ok = ok and good_t; n_rows += 1
-	if not missing.is_empty(): print("SKIP grid %s (missing tracks/<T>/<T>_road.json)" % ", ".join(missing))
+	if not missing.is_empty(): print("SKIP grid %s (missing gamedata/tracks/<T>/<T>_road.json)" % ", ".join(missing))
 	return ok and n_rows > 0
 
 func _race(t: String, late := false) -> bool:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	var road := TrackRoad.load_json(GamePaths.road_json(t))
 	if road == null:
-		print("SKIP race %s (missing tracks/%s/%s_road.json)" % [t, t, t]); return false
+		print("SKIP race %s (missing gamedata/tracks/%s/%s_road.json)" % [t, t, t]); return false
 	var ppbs := _pbs(PLAYER)
 	if ppbs.is_empty():
-		print("SKIP race %s (missing cars/%s.json)" % [t, PLAYER]); return false
+		print("SKIP race %s (missing gamedata/cars/%s.json)" % [t, PLAYER]); return false
 	var t_load := Time.get_ticks_usec()
 	var player := CarModel.new(); player.load_pbs(ppbs); player.set_track(road)
 	Opponent.put(player, road, TrackRoad.GRID_PLAYER_SLOT, 8)
@@ -208,7 +208,7 @@ func _race(t: String, late := false) -> bool:
 	for k in ids.size():
 		var pbs := _pbs(ids[k])
 		if pbs.is_empty():
-			print("SKIP race %s (missing cars/%s.json)" % [t, ids[k]]); return false
+			print("SKIP race %s (missing gamedata/cars/%s.json)" % [t, ids[k]]); return false
 		var o := Opponent.new()
 		o.car_id = ids[k]; o.player = player; o.rubber = not late; o.strength = AiDriver.STRENGTH_DEFAULT
 		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = 8
@@ -821,6 +821,11 @@ func _te_pre(te: Dictionary, all_ai: Array, cars: Array, road: TrackRoad, now: i
 	te.pend = keep
 	te.usec = int(te.usec) + Time.get_ticks_usec() - u0
 
+## Curvature (1/m, + = left) through three points (as AiDriver._set_line's raw curvature).
+static func _k3(a: Vector2, p: Vector2, b: Vector2) -> float:
+	var da := wrapf(atan2(b.x - p.x, b.y - p.y) - atan2(p.x - a.x, p.y - a.y), -PI, PI)
+	return da / maxf(((p - a).length() + (b - p).length()) * 0.5, 0.1)
+
 ## After the cars' ticks (before the collisions): per car the row of this tick; a new decision is kept until its run is
 ## over. Returns the time spent (kept out of the tick's timing).
 func _te_post(te: Dictionary, all_ai: Array, cars: Array, road: TrackRoad, now: int) -> int:
@@ -856,8 +861,8 @@ func _te_post(te: Dictionary, all_ai: Array, cars: Array, road: TrackRoad, now: 
 		# the reference's own curvature in the world (three of its points one node apart) at the car and where the
 		# steering takes its feed-forward (STEER_LEAD ahead)
 		var fsf := fs + (ff - f)
-		var kref := AiTactics._k3(_te_ref_pt(ai, road, fs - 1.0), _te_ref_pt(ai, road, fs), _te_ref_pt(ai, road, fs + 1.0))
-		var kref_ff := AiTactics._k3(_te_ref_pt(ai, road, fsf - 1.0), _te_ref_pt(ai, road, fsf), _te_ref_pt(ai, road, fsf + 1.0))
+		var kref := _k3(_te_ref_pt(ai, road, fs - 1.0), _te_ref_pt(ai, road, fs), _te_ref_pt(ai, road, fs + 1.0))
+		var kref_ff := _k3(_te_ref_pt(ai, road, fsf - 1.0), _te_ref_pt(ai, road, fsf), _te_ref_pt(ai, road, fsf + 1.0))
 		var vals: Array = [now, i, f, fs, v, p.lat_seg, p.lat_sm, p.ref_old, ai.ref_lateral_at(f), ref_s, line_s,
 			g.err, g.psi, g.kff, g.kd, ai._curv_at(ff), kact, g.eff, g.trim, g.units,
 			g.us, g.catch, 1 if g.edge else 0, 1 if g.exit else 0, 1 if g.lazy else 0, 1 if rc.active else 0,

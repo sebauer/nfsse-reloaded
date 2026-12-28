@@ -109,7 +109,7 @@ func _drive(fx: CarParticles, car: CarModel, road: TrackRoad, seg0: int, sw: int
 	fx.end(key)
 	return sums
 
-## A logged grain's flight (fx/grain_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
+## A logged grain's flight (assets/fx/grain_process.gdshader: gravity, drag, the landing test; 60 fps) down to its ground
 ## plane; at the landing point the terrain lookup: [found, |plane - terrain| m, |base plane - terrain| m].
 func _grain_land(e: Dictionary, surf: TrackSurfaces) -> Array:
 	var p: Vector3 = e.p
@@ -135,8 +135,8 @@ func _init() -> void:
 	var fx := CarParticles.new(); root.add_child(fx)
 	var car := CarModel.new()
 	car.steer_input = false; car.ramp_pedals = false; car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	var al1 := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var al1 := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	car.set_track(al1); fx.load_track(al1)
 	# an ordinary slide on the tarmac: no smoke
 	_place(car, al1, 150, 25.0)
@@ -224,7 +224,7 @@ func _init() -> void:
 			and shd.n_dust > sh.n_dust and SmokeSource.dust_dry("TR5") == 1.0 and SmokeSource.dust_dry("TR6") == 1.0 \
 			and SmokeSource.dust_dry("AL2") < SmokeSource.dust_dry("CL1") and SmokeSource.dust_dry("AL3") < SmokeSource.dust_dry("CY1")
 	# AL3 snow
-	var al3 := TrackRoad.load_json("res://tracks/AL3/AL3_road.json")
+	var al3 := TrackRoad.load_json(GamePaths.road_json("AL3"))
 	fx.load_track(al3)
 	var surf: TrackSurfaces = fx.surfaces
 	var snow_r := {}                  # chunk -> TrackSurfaces finds snow 4.5 m beyond its right verge

@@ -4,7 +4,7 @@ extends SceneTree
 # Analog (pedal_analog, direct): 0.5 / 0.5 -> both 128; brake only -> throttle 0; throttle only -> brake 0.
 func _car(analog: bool) -> CarModel:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.ramp_pedals = true; car.pedal_analog = analog
 	return car
 

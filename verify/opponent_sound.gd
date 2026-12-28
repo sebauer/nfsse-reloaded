@@ -38,8 +38,8 @@ func _initialize() -> void:
 ##    plays slot 65 of its O<car>MB bank.
 func _crash() -> bool:
 	var car := CarModel.new()
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
-	car.set_track(TrackRoad.load_json("res://tracks/AL1/AL1_road.json"))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	car.set_track(TrackRoad.load_json(GamePaths.road_json("AL1")))
 	var s := CarSound.new(false); root.add_child(s); s.car = car
 	var err := s.load_car("DVIPER")
 	var res := []
@@ -102,8 +102,8 @@ func _crash() -> bool:
 
 func _car(id: String) -> bool:
 	var car := CarModel.new(); car.start_in_gear = true; car.steer_input = false
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % id)))
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(id))))
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	car.set_track(road)
 	var s := CarSound.new(false); root.add_child(s); s.car = car
 	var err := s.load_car(id)
