@@ -9,7 +9,7 @@
 ##
 ## The 640x480 picture is drawn at 4:3, centred and as large as the window allows; the strips beside it
 ## (or above and below it) get BORDER_COLOR. The 3D view behind it uses the whole window.
-## Side art (Reloaded only, optional, per car): gamedata/cars/dash_sides/<CAR>/ continues the picture to the left and
+## Side art (Reloaded only, own drawings, per car): assets/cockpit_sides/<CAR>/ continues the picture to the left and
 ## right of the 640 columns on a wider window (_load_sides, sides_shown).
 class_name Cockpit
 extends Control
@@ -34,6 +34,10 @@ static var sides_on := true
 var wide_tex: Texture2D        # left part + dash + right part in one texture, so the joins filter like any other texel; null = none
 var side_w := 0.0              # width of each part (art pixels)
 var side_mirror := Rect2()     # the completed interior mirror (art pixels)
+var door := {}                 # sides.json "door_mirror" ({} = none): glass rect and outline, its camera's eye, yaw, pitch, fov
+var door_texture: Texture2D    # the picture in the door mirror's glass (a SubViewport of main.gd)
+var _door_uv := PackedVector2Array()       # the glass outline in the picture, left and right swapped
+var _door_outline := PackedVector2Array()  # the glass outline (art pixels)
 var car: CarModel
 var mirror_texture: Texture2D  # the rear view (a SubViewport of main.gd), drawn into the mirror rectangle
 var car_name := ""
@@ -142,7 +146,7 @@ func _ready() -> void:
 ## Loads the cockpit of a car (PBS name, e.g. DVIPER). Returns "" or the reason why there is none.
 func load_car(c: CarModel, name: String) -> String:
 	car = c; car_name = name.trim_suffix("_tuned")
-	info = {}; tex.clear(); hint = ""; wide_tex = null
+	info = {}; tex.clear(); hint = ""; wide_tex = null; door = {}
 	_gear_now = car.gear; _gear_from = car.gear
 	_light_snap = true
 	var path := "%s/%s/%s.json" % [DASH_DIR, car_name, car_name]
@@ -167,19 +171,22 @@ func load_car(c: CarModel, name: String) -> String:
 	queue_redraw()
 	return ""
 
-## The side art of the car, if there is any: <CAR>/sides.json {width, height, left, right, mirror.rect} and its two
-## PNGs, `width` x 480 each. Joined with the dash picture in memory only (wide_tex).
+## The side art of the car, if there is any: <CAR>/sides.json {width, height, left, right, mirror.rect, door_mirror}
+## and its two PNGs, `width` x 480 each, imported as Image (the PNG's own pixels, no mipmaps, not on the GPU). Joined
+## with the dash picture in memory only (wide_tex).
 func _load_sides() -> void:
-	var dir := "%s/%s" % [GamePaths.DASH_SIDES, car_name]
+	var dir := "%s/%s" % [GamePaths.COCKPIT_SIDES, car_name]
 	if not FileAccess.file_exists(dir + "/sides.json"): return
 	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir + "/sides.json"))
 	if typeof(d) != TYPE_DICTIONARY: push_warning("Cannot read " + dir + "/sides.json"); return
 	var w := int(d["width"]); var h := int(ART_SIZE.y)
 	var parts: Array[Image] = []
-	for p: String in [dir + "/" + str(d["left"]), "%s/%s/%s" % [DASH_DIR, car_name, info["shapes"]["dash"]["file"]],
-			dir + "/" + str(d["right"])]:
-		var img := Image.load_from_file(ProjectSettings.globalize_path(p)) if FileAccess.file_exists(p) else null
-		if img == null or img.get_size() != Vector2i(int(ART_SIZE.x) if parts.size() == 1 else w, h):
+	var dash := "%s/%s/%s" % [DASH_DIR, car_name, info["shapes"]["dash"]["file"]]
+	for p: String in [dir + "/" + str(d["left"]), dash, dir + "/" + str(d["right"])]:
+		var img: Image = null
+		if p == dash: img = Image.load_from_file(ProjectSettings.globalize_path(p))
+		elif ResourceLoader.exists(p): img = (load(p) as Image).duplicate()
+		if img == null or img.get_size() != Vector2i(int(ART_SIZE.x) if p == dash else w, h):
 			push_warning("Cockpit side art: missing or wrong size: " + p); return
 		img.convert(Image.FORMAT_RGBA8); parts.append(img)
 	var all := Image.create_empty(int(ART_SIZE.x) + 2 * w, h, false, Image.FORMAT_RGBA8)
@@ -190,6 +197,20 @@ func _load_sides() -> void:
 	var r: Array = d["mirror"]["rect"]
 	side_mirror = _corners(r); side_w = float(w)
 	wide_tex = ImageTexture.create_from_image(all)
+	door = d.get("door_mirror", {})
+	_door_outline.clear(); _door_uv.clear()
+	if door.is_empty(): return
+	var g := _corners(door["rect"])
+	for o in door["outline"]:
+		var q := (_pt(o) - g.position) / g.size
+		_door_outline.append(_pt(o)); _door_uv.append(Vector2(1.0 - q.x, q.y))
+
+## The door mirror's glass in window pixels, empty unless the side art shows it and part of it lies inside the window.
+func door_rect() -> Rect2:
+	if door.is_empty() or not sides_shown(): return Rect2()
+	var a := art_rect(); var k := a.size.x / ART_SIZE.x; var g := _corners(door["rect"])
+	var r := Rect2(a.position + g.position * k, g.size * k)
+	return r if r.intersects(Rect2(Vector2.ZERO, screen_size())) else Rect2()
 
 ## The side art is drawn: switched on, the car has it and the window leaves room beside the 4:3 picture.
 func sides_shown() -> bool:
@@ -256,6 +277,8 @@ func _draw() -> void:
 		draw_set_transform(a.position, 0.0, Vector2(k, k))
 	# Reloaded: dashboard, wheel and gear lever × dash_mod, the needles × instr_mod (cockpit light, both
 	# WHITE with "Cockpit light" 0: the picture of before)
+	if sides and door_texture != null and door_rect().has_area():      # behind the art, whose seal covers the outline
+		draw_colored_polygon(_door_outline, Color.WHITE, _door_uv, door_texture)
 	if sides: draw_texture(wide_tex, Vector2(-side_w, 0.0), dash_mod)
 	else: _shape_at("dash", Vector2.ZERO, dash_mod)
 	# steering wheel frame by |steering| (car +0x18, 0x31789), side by its sign; the game's negative = left,

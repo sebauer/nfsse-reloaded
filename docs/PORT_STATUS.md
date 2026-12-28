@@ -607,16 +607,20 @@ the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
   colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
-- Side art (Reloaded, optional per car, so far only made for the DVIPER; panel Lighting → Cockpit "Cockpit side art",
-  default on, `--cockpitsides=off`): on a window wider than 4:3 the picture goes on to the left and right, the
-  original stays complete and unchanged in the middle; the strips start beyond the side art. The files are not
-  included in the repository and not built from the disc: `gamedata/cars/dash_sides/<CAR>/sides.json` with `width`
-  (columns per side; 288 fills 2.5:1), `height` (480), `left` and `right` (RGBA PNGs of `width` x 480 with the
-  columns x < 0 and x >= 640 only, alpha 0 = window) and `mirror.rect` (the completed interior mirror, art
-  coordinates, corners inclusive, x may exceed 639); an empty `.gdignore` in `dash_sides/` keeps the editor from
-  importing them. `cockpit.gd` joins them with the dash picture in memory, so the joins are filtered like any other
-  place, and tints all of it with the cockpit light. Without files, with the switch off or on a 4:3 window nothing
-  changes.
+- Side art (Reloaded, per car, so far only the DVIPER; panel Lighting → Cockpit "Cockpit side art", default on,
+  `--cockpitsides=off`): on a window wider than 4:3 the picture goes on to the left and right, the original stays
+  complete and unchanged in the middle; beyond the side art (wider than about 2.5:1) the strips remain. Own drawings,
+  no game pixels: `assets/cockpit_sides/<CAR>/sides.json` with `width` (columns per side), `height` (480), `left` and
+  `right` (RGBA PNGs of `width` x 480 with the columns x < 0 and x >= 640 only, alpha 0 = window; imported as "Image",
+  so lossless and without mipmaps), `mirror.rect` (the completed interior mirror, art coordinates, corners inclusive, x
+  may exceed 639) and optionally `door_mirror`. `cockpit.gd` joins them with the exported dash picture in memory, so the
+  joins are filtered like any other place, and tints all of it with the cockpit light. For a car without side art, with
+  the switch off or on a 4:3 window nothing changes.
+- Live door mirror (Reloaded, part of the side art): `door_mirror` has the glass (`rect`, and `outline` for the shape the
+  picture is cut to) and its camera: `eye` (m from the driver's eye in the view's frame: x right, y up, z back), `yaw`
+  (degrees outwards from straight back), `pitch`, `fov` (across the glass). Drawn like the interior mirror, with the
+  same environment and tunnel fill; the own car is hidden in both, the strip of its flank in the glass is painted. Its
+  viewport renders only while the glass is inside the window: at 21:9, not at 16:9.
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.

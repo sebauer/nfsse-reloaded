@@ -4,7 +4,6 @@ extends RefCounted
 
 # exported from the game disc by build_assets.py (EA data, ignored by git)
 const CARS := "res://gamedata/cars"
-const DASH_SIDES := CARS + "/dash_sides"              # own art beside the cockpit pictures (cockpit.gd); may be missing
 const CAR_GLBS := CARS + "/reloaded"                  # own car models, not from the disc (car_glb.gd); may be missing
 const TRACKS := "res://gamedata/tracks"
 const ANALYSIS := "res://gamedata/analysis"           # output of the analysis tools
@@ -19,6 +18,7 @@ const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
 const TYRE := "res://assets/tyre"
 const DISC := "res://assets/disc"
+const COCKPIT_SIDES := "res://assets/cockpit_sides"    # own art beside the cockpit pictures, a folder per car (cockpit.gd)
 
 ## The car specs (PBS values) of car `id`.
 static func car_json(id: String) -> String:
