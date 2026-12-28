@@ -2603,6 +2603,8 @@ missing) is reported once and the game's model stays.
   `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
   the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
   values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
+- Solid paint: `cls_paint__<name>__solid` has no metallic flakes ("Metallic flakes, fine glitter", section "Car materials");
+  the metallic base coat and everything else stay. Without the mark a paint is metallic.
 - Tyres: `rubber` in the wheel nodes without a surface name is the tyre, and all models get the same one: its own colour,
   texture and UVs are not used. The shader lays the pictures of `assets/tyre/` (drawn by `tools/tyre_texture.py`: slopes
   and brightness of the sidewall with its lettering, and of the tread) on it by the place on the wheel: the sidewall

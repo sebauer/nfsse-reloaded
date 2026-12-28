@@ -11,6 +11,7 @@
 ## Materials named cls_<class>__<name> get _shader_code(), the car shader with the class as a constant, and are listed in
 ## CarMesh.look, so every setting, light, tunnel, sky and glow value reaches them; others are drawn as imported. A third
 ## part, cls_<class>__<name>__<surface>, takes roughness, specular and metallic from SURFACES instead of the class.
+## Paint takes only SOLID there (cls_paint__body__solid).
 class_name CarGlb
 extends RefCounted
 
@@ -44,7 +45,7 @@ const LAMP_CONTRAST := 1.4
 const LAMP_FLOOR := 0.03
 ## Surfaces a material of SURFACE_CLASSES can name as the third part of its name (cls_chrome__lock__steel): roughness,
 ## specular, metallic in place of its class's values, on the body and on the wheels (there the colour stays wheel_values').
-## Without a third part the class's values stay. Paint, glass and light have no surfaces: they are tuned centrally.
+## Without a third part the class's values stay. Paint (but for SOLID), glass and light have no surfaces: they are tuned centrally.
 const SURFACES := {
 	"plastic_matt": Vector3(0.75, 0.3, 0.0),
 	"plastic_satin": Vector3(0.45, 0.4, 0.0),
@@ -58,6 +59,9 @@ const SURFACES := {
 	"mirror": Vector3(0.03, 0.5, 1.0),
 }
 const SURFACE_CLASSES := ["trim", "chrome", "rubber"]
+## The third part of a paint without metallic flakes (cls_paint__body__solid). Only the flakes go (CarMesh.FLAKES_DEFAULT), the metallic
+## base coat stays. Without it a paint is metallic.
+const SOLID := "solid"
 ## The tyres of all models: the wheels' rubber without a named surface (_is_tyre). Its own colour and texture are not used;
 ## the shader (TYRE_FRAG_GLSL) lays the pictures of assets/tyre/ (tools/tyre_texture.py) on it by the place on the wheel, so
 ## a tyre needs no UVs. Albedo: linear, neutral, × the picture's brightness. bump: × the pictures' slopes (1 = as drawn, in
@@ -321,9 +325,9 @@ static func _lamp_of(src: Material) -> Lamp:
 	return Lamp.NONE
 
 ## The glb_surf value of a material name: its SURFACES entry with w = 1, zero without a third part or (with a warning) for
-## an unknown surface or a class that takes none.
+## an unknown surface or a class that takes none. A solid paint (_is_solid) has no values of its own.
 static func _surface_of(src: Material) -> Vector4:
-	if src.resource_name.get_slice_count("__") < 3: return Vector4.ZERO      # get_slice returns the whole name without a "__"
+	if src.resource_name.get_slice_count("__") < 3 or _is_solid(src): return Vector4.ZERO      # get_slice returns the whole name without a "__"
 	var nm := src.resource_name.get_slice("__", 2)
 	if not SURFACES.has(nm) or not _class_of(src) in SURFACE_CLASSES:
 		push_warning("%s: %s in material %s" % [OPTION, "class without surfaces" if SURFACES.has(nm) else "unknown surface",
@@ -331,6 +335,9 @@ static func _surface_of(src: Material) -> Vector4:
 		return Vector4.ZERO
 	var v: Vector3 = SURFACES[nm]
 	return Vector4(v.x, v.y, v.z, 1.0)
+
+static func _is_solid(src: Material) -> bool:
+	return _class_of(src) == "paint" and src.resource_name.get_slice_count("__") >= 3 and src.resource_name.get_slice("__", 2) == SOLID
 
 ## The car material of one GLB material on one car (each car has its own daylight, lights and glow values).
 static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMesh) -> ShaderMaterial:
@@ -344,6 +351,7 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
 	sm.set_shader_parameter("glb_surf", _surface_of(src))
+	sm.set_shader_parameter("flake_on", 0.0 if _is_solid(src) else 1.0)
 	sm.set_shader_parameter("glb_fill", FILL)
 	sm.set_shader_parameter("glb_shape", SHAPE)
 	sm.set_shader_parameter("glb_dark", SHAPE_DARK)
