@@ -36,19 +36,6 @@ def frond(m, p, az, up, L, sag, rng, old, segs, width=0.33, fold=0.42, col=(1, 1
     m.add(v, tr, np.array(c), True, uv=cell("frond_old" if old else "frond", uv[:, 0], uv[:, 1]), mat="rb_flora", nrm=nn)
 
 
-def fan_leaf(m, p, az, up, stalk, size, rng, dead=False, col=(1, 1, 1), occ=0.0):
-    """A fan leaf: the stalk goes out at `up`, the blade hangs from its end."""
-    d = np.array([math.sin(az), 0, math.cos(az)]); side = np.array([d[2], 0, -d[0]]); f = d * math.cos(up) + np.array([0, math.sin(up), 0]); b = up - rng.uniform(0.25, 0.6)
-    g = d * math.cos(b) + np.array([0, math.sin(b), 0]); e = d * math.cos(b - 0.9) + np.array([0, math.sin(b - 0.9), 0]); hub = np.asarray(p) + f * stalk; w = size * 0.5
-    rows = [(np.asarray(p, float), 0.10, 1.0, 0), (hub, 1.0, 0.60, 0.0), (hub + g * size * 0.33, 1.0, 0.28, 0.10), (hub + g * size * 0.33 + e * size * 0.27, 1.0, 0.0, 0.22)]
-    v, uv, nn = [], [], []; n = np.cross(side, g); n = n if n[1] > 0 else -n
-    for q, k, t, drop in rows:
-        for s in (-1, 0, 1): v.append(q + side * s * w * k - n * abs(s) * w * (0.22 + drop)); uv.append((0.5 + 0.5 * s * k, t)); nn.append(n + side * s * 0.5 + (0, 0.3, 0))
-    tr = [x for r in range(3) for a in (r * 3, r * 3 + 1) for x in ((a, a + 1, a + 4), (a, a + 4, a + 3))]; uv = np.array(uv)
-    c = np.tile(np.append(col, occ), (12, 1)); c[:3, 3] = max(occ, 0.75); c[3:6, 3] = max(occ, 0.35)
-    m.add(v, tr, c, True, uv=cell("fan_dead" if dead else "fan", uv[:, 0], uv[:, 1]), mat="rb_flora", nrm=nn)
-
-
 def trunk(m, h, lean, r0, r1, sides, seed, flare=0.35, n=9, col=(1, 1, 1)):
     t = np.linspace(0, 1, n); rng = np.random.default_rng(seed); a = rng.uniform(0, 6.28)
     p = np.stack([math.cos(a) * (lean * t ** 1.7 + 0.10 * np.sin(t * 5)), h * t - 0.15 * (t == 0), math.sin(a) * (lean * t ** 1.7) + 0.08 * np.sin(t * 6 + 1)], 1)
@@ -58,8 +45,8 @@ def trunk(m, h, lean, r0, r1, sides, seed, flare=0.35, n=9, col=(1, 1, 1)):
 
 
 def palm(kind, h, seed, far=False):
-    """'royal': slim grey trunk, green shaft, arching feathers; 'date': stout, a dense globe of feathers; 'fan': very
-    slim, a ball of fans over a skirt of dead leaves."""
+    """'royal': slim grey trunk, green shaft, arching feathers; 'date': stout, a dense globe of feathers
+    (the slim fan palm: sprigs.fan_palm)."""
     rng = np.random.default_rng(seed); m = Mesh("rb_palm_bark"); sides = 6 if far else 14; lean = rng.uniform(0.2, 1.0) * h * 0.07
     if kind == "royal":
         top, d = trunk(m, h, lean, 0.20, 0.135, sides, seed, 0.5, 5 if far else 10, (0.30, 0.28, 0.25))
@@ -80,14 +67,6 @@ def palm(kind, h, seed, far=False):
         if not far:
             for i in range(26):                                                     # stubs of cut fronds
                 a = i * 2.39996; y = -0.15 - 0.9 * i / 26; b = top + d * y; o = np.array([math.sin(a), 0.75, math.cos(a)]); m.tube([b + o * (0.33, 0, 0.33), b + o * (0.62, 0.42, 0.62)], [0.075, 0.05], tint(0.145, 0.115, 0.080, 0.3), 4, False, True)
-    else:
-        top, d = trunk(m, h, lean, 0.185, 0.115, sides, seed, 0.7, 5 if far else 11, (0.20, 0.17, 0.14)); n = 20 if far else 42
-        for i in range(n):
-            q = (i + 0.5) / n; g = rng.uniform(0.88, 1.1)
-            fan_leaf(m, top + d * (0.35 - 0.3 * q), i * 2.39996, 1.45 - 1.95 * q + rng.normal(0, 0.2), rng.uniform(0.8, 1.35), rng.uniform(1.15, 1.5) * (1.25 if far else 1), rng, False, np.array([0.95, 0.80, 0.62] if q > 0.8 else [0.80, 0.80, 0.82]) * g, 0.2 * q)
-        k = 14 if far else 30
-        for i in range(k):
-            q = (i + 0.5) / k; fan_leaf(m, top - d * (0.1 + 1.5 * q), i * 2.39996, -0.75 - 0.5 * rng.uniform(), 0.28, 1.15, rng, True, tint(rng.uniform(0.7, 1.0))[:3], 0.35)
     return m
 
 
@@ -109,32 +88,11 @@ def card(m, name, p, face, nrm, size, rng, col, occ, spin=None):
     m.add(v, [(0, 1, 2), (0, 2, 3)], np.append(np.clip(col, 0, 2), occ), True, uv=cell(name, [0, 1, 1, 0], [1, 1, 0, 0]), mat="rb_flora", nrm=[n] * 4)
 
 
-def hedge(L=2.0, h=0.85, d=0.75, name="laurel", seed=0, col=(0.82, 0.86, 0.80)):
-    """A clipped hedge of length L along x."""
-    rng = np.random.default_rng(seed); m = Mesh("rb_leafy"); m.box(0, 0, 0, L, h - 0.07, d - 0.14, (0.030, 0.042, 0.014, 0.55)); s = 0.36
-    for face, w, hh, at in (((0, 0, 1), L, h, lambda u, v: (u, v, d / 2 - 0.05)), ((0, 0, -1), L, h, lambda u, v: (u, v, -d / 2 + 0.05)), ((0, 1, 0), L, d, lambda u, v: (u, h - 0.05, v - d / 2)), ((1, 0, 0), d, h, lambda u, v: (L / 2 + 0.03, v, u)), ((-1, 0, 0), d, h, lambda u, v: (-L / 2 - 0.03, v, u))):
-        nx, ny = int(round(w / (0.185 if abs(face[0]) < 1 else 0.25))), max(int(round(hh / 0.19)), 2)
-        for i in range(nx):
-            for j in range(ny):
-                u = ((i + 0.5) / nx - 0.5) * w + rng.normal(0, 0.05); v = (j + 0.5) / ny * hh * (0.94 if face[1] == 0 else 1); p = np.array(at(u, v)) + rng.normal(0, 0.018, 3)
-                card(m, name, p, np.array(face) + rng.normal(0, 0.20, 3), face, s * rng.uniform(0.85, 1.1), rng, np.array(col) * rng.uniform(0.86, 1.12), 0.55 * (1 - v / h) ** 1.5 if face[1] == 0 else 0.0)
-    return m
-
-
 def bush(name, r, h, n, seed, col=(1, 1, 1), size=0.6, lumps=3):
     rng = np.random.default_rng(seed); m = Mesh()
     for i in range(lumps):
         a = i / lumps * 2 * PI + rng.uniform(0, 1); k = 0.0 if lumps == 1 else 0.42 * r
         shell(m, name, (k * math.sin(a), h * 0.46 * rng.uniform(0.85, 1.05), k * math.cos(a)), (r * 0.66 if lumps > 1 else r, h * 0.52, r * 0.66 if lumps > 1 else r), n // lumps, size, rng, col, -0.6)
-    return m
-
-
-def blossom_bush(seed, r=1.0, h=1.3):
-    """Bougainvillea: green below, blossom where the light is."""
-    rng = np.random.default_rng(seed); m = Mesh(); shell(m, "small", (0, h * 0.5, 0), (r * 0.9, h * 0.5, r * 0.9), 26, 0.62, rng, (0.85, 0.9, 0.85), -0.8)
-    for i in range(20):
-        y = rng.uniform(-0.2, 0.98); a = rng.uniform(0, 2 * PI); q = math.sqrt(1 - y * y); o = np.array([q * math.sin(a), y, q * math.cos(a)])
-        card(m, "blossom", (0, h * 0.5, 0) + o * (r, h * 0.55, r) * 0.98, o + rng.normal(0, 0.3, 3), o, rng.uniform(0.45, 0.75), rng, (np.array([0.86, 1.30, 0.98]) * rng.uniform(0.8, 1.05)), 0.0)
     return m
 
 
@@ -188,11 +146,3 @@ def far_wood(seed):
 def shade_(c, occ):
     c = np.array(c, float); c[3] = occ
     return c
-
-
-def tuft(seed, w=0.55, h=0.26, n=2):
-    rng = np.random.default_rng(seed); m = Mesh()
-    for i in range(n):
-        a = i * PI / n + rng.uniform(-0.3, 0.3); x = np.array([math.cos(a), 0, math.sin(a)]) * w / 2; up = np.array([0, h, 0])
-        m.add([-x, x, x + up, -x + up], [(0, 1, 2), (0, 2, 3)], np.array([[0.9, 0.9, 0.9, 0.55]] * 2 + [[1, 1, 1, 0]] * 2), uv=cell("grass", [0, 1, 1, 0], [1, 1, 0.02, 0.02]), mat="rb_flora", nrm=[(0, 1, 0)] * 4)
-    return m

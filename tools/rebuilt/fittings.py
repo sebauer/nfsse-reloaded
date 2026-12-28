@@ -4,7 +4,7 @@ import math
 
 import numpy as np
 
-from flora import blossom_bush, bush, card, hedge, tint
+from flora import bush
 from meshlib import Mesh
 
 PI = math.pi
@@ -94,18 +94,6 @@ def planter(L=6.0, w=1.7, h=0.45, seed=0, flowers=True):
     for z in (-w / 2 + t / 2, w / 2 - t / 2): m.box(0, 0, z, L, h, t, STONE)
     for x in (-L / 2 + t / 2, L / 2 - t / 2): m.box(x, 0, 0, t, h, w - 2 * t, STONE)
     m.use("rb_mulch").add([(-L / 2 + t, h - 0.07, -w / 2 + t), (L / 2 - t, h - 0.07, -w / 2 + t), (L / 2 - t, h - 0.07, w / 2 - t), (-L / 2 + t, h - 0.07, w / 2 - t)], [(0, 1, 2), (0, 2, 3)], (0.85, 0.85, 0.85, 0.35))
-    return m
-
-
-def bed_plants(L, w, seed, flowers=True):
-    """What grows in a bed L x w: low bushes in groups, blossom here and there."""
-    rng = np.random.default_rng(seed); m = Mesh(); x = -L / 2 + 0.45
-    while x < L / 2 - 0.35:
-        k = rng.uniform(); r = rng.uniform(0.42, 0.62); z = rng.uniform(-0.15, 0.15) * w
-        if flowers and k < 0.34: m.merge(blossom_bush(int(rng.integers(1e6)), r, rng.uniform(0.7, 1.0)), (x, 0, z))
-        elif k < 0.70: m.merge(bush("laurel", r, rng.uniform(0.55, 0.85), 22, int(rng.integers(1e6)), (0.80, 0.86, 0.78), 0.5, 1), (x, 0, z))
-        else: m.merge(bush("olive", r, rng.uniform(0.5, 0.8), 22, int(rng.integers(1e6)), (1.0, 1.0, 0.95), 0.5, 1), (x, 0, z))
-        x += r * 1.35
     return m
 
 

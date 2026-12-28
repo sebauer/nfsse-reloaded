@@ -8,7 +8,7 @@ import os
 
 import numpy as np
 
-from flora import blossom_bush, card as flora_card, palm, tint
+from flora import card as flora_card, palm, tint
 from meshlib import Mesh
 from sprigs import chaparral, fan_palm, fig, live_oak
 
