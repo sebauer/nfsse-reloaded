@@ -91,7 +91,7 @@ startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `v
   (strength, size, lens ghosts), "Advanced: grading tuning" (the Modern look's film curve white / contrast, look
   exposure, base contrast / saturation).
 - **Car**: "Car look" (car materials, reflect scenery, reflections), "Advanced: paint & reflections" (coat, paint
-  roughness, coat reflection, sky in coat, coat limit, sun glint, metallic flakes, horizon in coat, car fill light, lamp
+  roughness, coat reflection, coat limit, sun glint, metallic flakes, car fill light, lamp
   reflections).
 - **Reimagined**: "Reimagined track" (the switch, `--reimagined`; upscaled textures, original ↔ photo, look variant),
   "Nature & landscape" (grass density, plant detail distance, plant shadows, smooth terrain, distant landscape);
@@ -161,8 +161,7 @@ save the loading overlay at step n of the startup load, 1 = the first, then quit
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
 0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.15), `--coatsky=<k>` (scenery and sky
 in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 3, 1 = physical; the same in every scene),
-`--skyboost=<k>` (extra painted sky above the horizon line in the clear coat, 0 ... 3, default 0 = off; off in tunnels and
-dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.05, 0 = off, × 2.5 with the Reimagined HDRI sky;
+`--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.05, 0 = off, × 2.5 with the Reimagined HDRI sky;
 not deep in tunnels, not on the sun glint or lamps),
 `--sunglint=<k>` (the sun's highlights on the car: coat glint, glass, chrome; × after their soft limit, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
 0 ... 1, default 0.3, 0 = off), `--metalbase=<k>` (metallic base coat and less blue sky in the reflections, 0 ... 1, default 1, 0 = off),

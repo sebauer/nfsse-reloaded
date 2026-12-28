@@ -771,8 +771,7 @@ func car_sun() -> void:
 	CarMesh.sky = {}
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
-	CarMesh.sky.dark = dark           # no painted sky in coat and glass
-	CarMesh.sky.sunny = sunny         # "Car fill light", "Light in the shade"
+	CarMesh.sky.sunny = sunny     # "Car fill light", "Light in the shade"
 	var ac := env.ambient_light_color.srgb_to_linear() * ambient_track     # the car's fill light (CarMesh.CAR_FILL)
 	CarMesh.sky.amb = Vector3(ac.r, ac.g, ac.b)
 	coat_sun_changed.emit()
