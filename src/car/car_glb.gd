@@ -9,7 +9,8 @@
 ## Frame: +y up, +z = the nose, +x = the car's left, metres, the road at y = 0, the centre line at x = 0. Along the car
 ## the GLB is moved so that its axles' midpoint lies on the game model's.
 ## Materials named cls_<class>__<name> get _shader_code(), the car shader with the class as a constant, and are listed in
-## CarMesh.look, so every setting, light, tunnel, sky and glow value reaches them; others are drawn as imported.
+## CarMesh.look, so every setting, light, tunnel, sky and glow value reaches them; others are drawn as imported. A third
+## part, cls_<class>__<name>__<surface>, takes roughness, specular and metallic from SURFACES instead of the class.
 class_name CarGlb
 extends RefCounted
 
@@ -30,6 +31,21 @@ const LAMP_NAMES := {"tail": Lamp.TAIL, "brake3": Lamp.BRAKE, "head": Lamp.HEAD}
 const LAMP_PEAK := 0.95
 const LAMP_CONTRAST := 1.4
 const LAMP_FLOOR := 0.03
+## Surfaces a material of SURFACE_CLASSES can name as the third part of its name (cls_chrome__lock__steel): roughness,
+## specular, metallic in place of its class's values, on the body and on the wheels (there the colour stays wheel_values').
+## Without a third part the class's values stay. Paint, glass and light have no surfaces: they are tuned centrally.
+const SURFACES := {
+	"plastic_matt": Vector3(0.75, 0.3, 0.0),
+	"plastic_satin": Vector3(0.45, 0.4, 0.0),
+	"rubber_seal": Vector3(0.8, 0.2, 0.0),
+	"opening": Vector3(0.95, 0.1, 0.0),            # grilles, gaps, vents: a dark hole
+	"alloy_painted": Vector3(0.4, 0.5, 0.8),
+	"alloy_polished": Vector3(0.15, 0.5, 0.85),
+	"steel": Vector3(0.25, 0.5, 0.9),
+	"brake_disc": Vector3(0.35, 0.5, 0.8),
+	"mirror": Vector3(0.03, 0.5, 1.0),
+}
+const SURFACE_CLASSES := ["trim", "chrome", "rubber"]
 
 static var _dir: Variant = null         # the option's value ("" = off), read once
 static var _states := {}                # car -> its parsed GLTFState (every instance is generated from it), null = unusable
@@ -209,6 +225,18 @@ static func _lamp_of(src: Material) -> Lamp:
 	for k: String in LAMP_NAMES: if nm.begins_with(k): return LAMP_NAMES[k]
 	return Lamp.NONE
 
+## The glb_surf value of a material name: its SURFACES entry with w = 1, zero without a third part or (with a warning) for
+## an unknown surface or a class that takes none.
+static func _surface_of(src: Material) -> Vector4:
+	if src.resource_name.get_slice_count("__") < 3: return Vector4.ZERO      # get_slice returns the whole name without a "__"
+	var nm := src.resource_name.get_slice("__", 2)
+	if not SURFACES.has(nm) or not _class_of(src) in SURFACE_CLASSES:
+		push_warning("%s: %s in material %s" % [OPTION, "class without surfaces" if SURFACES.has(nm) else "unknown surface",
+			src.resource_name])
+		return Vector4.ZERO
+	var v: Vector3 = SURFACES[nm]
+	return Vector4(v.x, v.y, v.z, 1.0)
+
 ## The car material of one GLB material on one car (each car has its own daylight, lights and glow values).
 static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMesh) -> ShaderMaterial:
 	var bumpy := src.normal_enabled and src.normal_texture != null and tangents
@@ -218,6 +246,7 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
+	sm.set_shader_parameter("glb_surf", _surface_of(src))
 	sm.set_shader_parameter("glb_fill", FILL)
 	if _lamp_of(src) != Lamp.NONE:
 		sm.set_shader_parameter("lamp_shade", Vector3(LAMP_FLOOR, LAMP_CONTRAST, _peak(src.albedo_texture)))
@@ -246,8 +275,8 @@ static func _peak(t: Texture2D) -> float:
 
 ## BODY_LIT_SHADER for a GLB material. Changed: the class is a constant (no class map); albedo = the GLB's colour ×
 ## texture, repeated, drawn opaque unless the material is cut out by alpha; its normal map; on the wheels the values of
-## TYRE_LIT_SHADER (near-black rubber, neutral metal rims); the glow by the lamp's name instead of the tail mask and the
-## lamp radius. No wheel wells are cut out (`wells` stays 0).
+## TYRE_LIT_SHADER (near-black rubber, neutral metal rims); the named surface's values (SURFACES); the glow by the
+## lamp's name instead of the tail mask and the lamp radius. No wheel wells are cut out (`wells` stays 0).
 static func _shader_code(double_sided: bool, normal_map: bool) -> String:
 	var s := CarMesh.BODY_LIT_SHADER
 	var swaps := [
@@ -259,7 +288,7 @@ static func _shader_code(double_sided: bool, normal_map: bool) -> String:
 			+ "	vec4 c = texture(albedo_tex, guv) * albedo_col;\n	if (!glb_cut) c.a = 1.0;"
 			+ (NORMAL_GLSL if normal_map else "")],
 		["cls_fetch(UV, mlod, ids, cw);", "ids = ivec4(glb_cls); cw = vec4(1.0, 0.0, 0.0, 0.0);"],
-		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);"],
+		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);\n	if (glb_surf.w > 0.0) surface_values(a, e);"],
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
 		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
@@ -280,6 +309,7 @@ uniform int glb_cls = 0;                             // MAT_CLASSES index
 uniform bool glb_wheel = false;
 uniform bool glb_cut = false;                        // alpha cut-out
 uniform int glb_lamp = 0;                            // CarGlb.Lamp
+uniform vec4 glb_surf = vec4(0.0);                   // CarGlb.SURFACES: roughness, specular, metallic; w = 1 when set
 uniform vec4 glb_fill = vec4(1.0);                   // CarGlb.FILL
 uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST, the texture's peak (_peak)
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
@@ -295,6 +325,11 @@ void wheel_values(inout vec3 col, inout vec4 a, inout vec3 e) {
 		a = vec4(0.35, 0.5, wheel_look.w, 0.0); e = vec3(wheel_look.z, 0.5, 1.0);
 		col = mix(col, vec3(l), wheel_look.y);
 	}
+}
+// the values of a named surface (SURFACES) in place of the class's
+void surface_values(inout vec4 a, inout vec3 e) {
+	e = vec3(glb_surf.x, glb_surf.y, 1.0);
+	a = vec4(max(glb_surf.x, 0.3), glb_surf.y, glb_surf.z, 0.0);   // max: a glossy surface must not raise the headlight / lamp reflections
 }
 // lamp_glow for a lamp told by its material (Lamp: 1 tail, 2 brake only, 3 head), the same glow values and colours,
 // × the lamp's picture (LAMP_CONTRAST)

@@ -2574,9 +2574,16 @@ missing) is reported once and the game's model stays.
 - Materials: `cls_<class>__<name>`, class = `paint`, `glass`, `trim`, `chrome`, `rubber` or `light`, get
   `BODY_LIT_SHADER` with that class as a constant, so "Car materials", the light reflections and the panel settings
   apply; the paint has the metallic base coat ("Metallic base", section "Car materials"). Taken from the GLB: base colour × its texture (tiled), the normal map (needs tangents), double-sided, alpha
-  cut-out. Blended materials are drawn opaque; roughness, metallic and emission are ignored. In the wheel nodes `rubber`
-  and `chrome` get the values of the original's 3D tyres (near-black rubber, neutral metal rims). "Car materials" off
-  does not change these models. Materials without the prefix are drawn as imported.
+  cut-out. Blended materials are drawn opaque; the GLB's roughness, metallic and emission are ignored (the class or the
+  surface name below decides). In the wheel nodes `rubber` and `chrome` get the values of the original's 3D tyres
+  (near-black rubber, neutral metal rims). "Car materials" off does not change these models. Materials without the prefix
+  are drawn as imported.
+- Surfaces: `trim`, `chrome` and `rubber` materials can name one as a third part, `cls_<class>__<name>__<surface>`
+  (`cls_chrome__lock__steel`): `plastic_matt`, `plastic_satin`, `rubber_seal`, `opening`, `alloy_painted`,
+  `alloy_polished`, `steel`, `brake_disc`, `mirror`. It replaces the class's roughness, specular and metallic by those in
+  `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
+  the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
+  values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
 - Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
   brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
   (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
