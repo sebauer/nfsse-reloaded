@@ -1,8 +1,8 @@
 ## The Rebuilt look (Reloaded only, EXPERIMENTAL, docs/REBUILT.md): a third look of a track beside the classic one and
-## Reimagined. A completely new world, made in Blender by tools/rebuilt/build_world.py from the course and the design
+## Remastered. A completely new world, made in Blender by tools/rebuilt/build_world.py from the course and the design
 ## table data/rebuilt/<T>.json, stands around the unchanged road. The original model stays loaded for everything that
 ## reads it (surfaces, particles, props of the race), but is not drawn. Physics, AI and sound know nothing of this.
-## `--rebuilt` or the panel's "Rebuilt track"; excludes Reimagined. Standard textures only (the variants T / R and tracks
+## `--rebuilt` or the panel's "Rebuilt track"; excludes Remastered. Standard textures only (the variants T / R and tracks
 ## without a rebuilt world stay as they are).
 ##
 ## main.gd keeps one instance (`rebuilt`): begin_track() before SceneLight.start_track, apply() after the props are
@@ -25,7 +25,7 @@ const LOD := {"oak": 250.0, "scrub": 140.0, "street_": 200.0, "sycamore": 220.0,
 const FINE := {"oak": 55.0, "scrub": 34.0, "street_": 55.0, "palm_": 65.0}
 ## The plants with far pictures: beyond LOD a card square to the sun throws their shadow ("__sun", sunshade.gdshader), up to SHADE.
 const PLANTS := ["oak_", "scrub_", "street_", "sycamore", "pepper", "pine", "cypress_", "gum_", "redwood_", "palm_"]
-## What the car's paint does not need to reflect (ReimaginedMaterial.DETAIL_LAYER: its probe leaves that layer out).
+## What the car's paint does not need to reflect (RemasteredMaterial.DETAIL_LAYER: its probe leaves that layer out).
 const NOT_MIRRORED := ["turf_", "cobbles_", "branch_", "stone", "scrub", "meadow_", "bed_", "hedge_", "straw_", "ice_", "fern", "dune_grass", "grass_edge", "agave", "oak_far", "pine_far", "scrub_far"]
 const SHADE := 520.0             # m up to which trees throw shadows (the sun's shadow map ends at 500)
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
@@ -73,7 +73,7 @@ func begin_track(track: String, variant: String, post: PostFx) -> void:
 	var look: Dictionary = table.get("look", {})
 	var light: Dictionary = (look.get("light", {}) as Dictionary).duplicate()
 	light["sun_elev"] = look.get("sun_elev", 40.0); light["sun_heading"] = look.get("sun_heading", 180.0)
-	var f := ReimaginedMaterial.scene_fields(track, {"light": light, "grade": look.get("grade", {})})
+	var f := RemasteredMaterial.scene_fields(track, {"light": light, "grade": look.get("grade", {})})
 	f["fog_zones"] = []
 	SceneLight.look_scene[track] = f
 	if post != null: post.tone = look.get("tone", {})
@@ -108,7 +108,7 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 		var i := int(h.prop)
 		if i >= road.prop_pos.size() or not lib.has(h.shape): continue
 		var mi := MeshInstance3D.new(); mi.name = "hit_%d" % i; mi.mesh = lib[h.shape]
-		mi.set_meta("reimagined_prop", true)          # drawn as a 3D model: no lamp-facing copy (car_lights.gd)
+		mi.set_meta("remastered_prop", true)          # drawn as a 3D model: no lamp-facing copy (car_lights.gd)
 		root.add_child(mi); mi.global_transform = Transform3D(Basis(Vector3.UP, float(h.yaw)), road.prop_pos[i])
 		prop_meshes[i] = [mi]; prop_rest[mi] = mi.global_transform
 	if tmat != null: tmat.road_extra.append(material("rb_corridor")); tmat.set_road_gloss(tmat.road_gloss)          # the panel's road knobs reach it
@@ -163,7 +163,7 @@ func _instances(parent: Node3D, zone: Dictionary, lib: Dictionary) -> void:
 				for q: Array in _cells(all, size):
 					var n := _place(parent, _multimesh(lib[mesh], q[1], q[0]), q[0], name + tag); n.set_meta("version", tag); n.cast_shadow = shadow; _range(n, lib[mesh], from, to)
 					if tag == "": n.set_meta("shape", shape)
-					if small or shadow == SHADOW_ONLY: n.layers = ReimaginedMaterial.DETAIL_LAYER
+					if small or shadow == SHADOW_ONLY: n.layers = RemasteredMaterial.DETAIL_LAYER
 			var own := SHADOW_OFF if fine or _starts(shape, NO_SHADOW) else SHADOW_ON
 			add.call(shape, "", cell.call(c.x if fine else (c.y if two else reach)), begin, _span(c.x) if fine else out, own)
 			if fine:
@@ -328,7 +328,7 @@ func _set_textures(m: ShaderMaterial, prefix: String, set_name: String) -> void:
 
 static func _texture(set_name: String, kind: String) -> Texture2D:
 	var own := "%s/%s/%s_%s" % [GamePaths.REBUILT_ASSETS, set_name, set_name, kind]
-	var dir := GamePaths.REIMAGINED_ASSETS + "/" + set_name + "/"
+	var dir := GamePaths.REMASTERED_ASSETS + "/" + set_name + "/"
 	var there: Dictionary = {"diff": ["_diff_1k"], "nor": ["_nor_gl_1k"], "arm": ["_arm_1k", "_rough_1k"]}
 	for p: String in [own + ".jpg", own + ".webp"] + (there.get(kind, []) as Array).map(func(t: String) -> String: return dir + set_name + t + ".jpg"):
 		if ResourceLoader.exists(p): return load(p)
@@ -354,7 +354,7 @@ func apply_sky(env: Environment, sl: SceneLight) -> bool:
 	var m := material("rb_sky")
 	m.set_shader_parameter("horizon", Color(str(q.get("horizon", "#ccddee"))))
 	for k in ["exposure", "saturation", "contrast", "haze", "deepen"]: if q.has(k): m.set_shader_parameter(k, float(q[k]))
-	var pano := "%s/sky/%s" % [GamePaths.REIMAGINED_ASSETS, q.get("hdri", "")]
+	var pano := "%s/sky/%s" % [GamePaths.REMASTERED_ASSETS, q.get("hdri", "")]
 	if ResourceLoader.exists(pano): m.set_shader_parameter("pano", load(pano))
 	hdri_sun = (float(q.get("sun_u", 0.5)) - 0.5)
 	if sky == null: sky = Sky.new(); sky.sky_material = m
@@ -379,12 +379,12 @@ func far_plane(other: float) -> float:
 	return float(table.get("far_plane", other)) if active and root != null else other
 
 # --- panel ---
-## Panel tab "Reimagined", group "Rebuilt track": the switch (default off, --rebuilt); reloads the track.
+## Panel tab "Track look", group "Rebuilt track": the switch (default off, --rebuilt); reloads the track.
 func add_control(box: VBoxContainer, reload: Callable) -> void:
 	_check = CheckBox.new(); _check.text = "Rebuilt track (CL1, work in progress)"; _check.focus_mode = Control.FOCUS_NONE
 	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]: _check.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	_check.button_pressed = enabled
-	_check.tooltip_text = "A completely new world around the same road (docs/REBUILT.md), instead of the original scenery or the Reimagined look.\nNeeds the world built by tools/rebuilt/build_world.py. Reloads the track. --rebuilt"
+	_check.tooltip_text = "A completely new world around the same road (docs/REBUILT.md), instead of the original scenery or the Remastered look.\nNeeds the world built by tools/rebuilt/build_world.py. Reloads the track. --rebuilt"
 	_check.toggled.connect(func(on: bool) -> void:
 		enabled = on
 		reload.call())

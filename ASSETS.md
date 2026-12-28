@@ -97,12 +97,12 @@ made by the editor / `Godot --headless --path . --import`, not by the script.
 
 ### Upscaled track textures (`upscale`, optional)
 
-Only with `--only upscale`, and only for tracks with a table `data/reimagined/<T>.json` (Reimagined, docs/GRAPHICS.md
-"Reimagined"; so far CL1). Not a default step: it needs a program that is not part of the repository.
+Only with `--only upscale`, and only for tracks with a table `data/remastered/<T>.json` (Remastered, docs/GRAPHICS.md
+"Remastered"; so far CL1). Not a default step: it needs a program that is not part of the repository.
 
 | step | asset | source | tool | output | read by |
 |---|---|---|---|---|---|
-| `upscale` | the game's track textures x4, and the artwork of prop sprites Reimagined keeps (sign faces, lamp banners: `data/reimagined/<T>.json` "props") as `<name>_art.png`, cut to the board / banner, transparent texels filled, model `realesrgan-x4plus-anime` (`map.json` "art": file, uv box) | `gamedata/tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `data/reimagined/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `data/lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `gamedata/tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `reimagined_material.gd` `upscale_textures` (with `--reimagined`; not the variants T / R) |
+| `upscale` | the game's track textures x4, and the artwork of prop sprites Remastered keeps (sign faces, lamp banners: `data/remastered/<T>.json` "props") as `<name>_art.png`, cut to the board / banner, transparent texels filled, model `realesrgan-x4plus-anime` (`map.json` "art": file, uv box) | `gamedata/tracks/<T>/<T>.glb` in `--out` (its embedded textures; the step `glb` first): the materials `data/remastered/<T>.json` maps, without cut-out textures (alpha) and the emissive painted lights of `data/lights/emissive_<T>.json` | `realesrgan-ncnn-vulkan`, model `realesrgan-x4plus` (`--upscale-model`) | `gamedata/tracks/<T>/upscale/`: `map.json` (tool, model, scale, glb material name -> file) + one PNG per texture, `.gdignore` (read with `Image.load_from_file`) | `remastered_material.gd` `upscale_textures` (with `--remastered`; not the variants T / R) |
 
 ```
 python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --realesrgan <folder of realesrgan-ncnn-vulkan>
@@ -122,7 +122,7 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 - Colour: the result is put back on the original's colour at coarse scale (the blurred difference between the
   original and the shrunk result is added), so only the fine structure is the model's.
 - The game's own textures (`gamedata/tracks/<T>/<T>_<name>.png`, the glb) are not touched: the upscaled copies live in their
-  own folder and only Reimagined reads them. To go back, delete `gamedata/tracks/<T>/upscale/` (or start with
+  own folder and only Remastered reads them. To go back, delete `gamedata/tracks/<T>/upscale/` (or start with
   `--noupscale` / untick "Upscaled textures").
 - EA-derived like everything in `gamedata/tracks/`: ignored by git, never commit.
 
@@ -141,7 +141,7 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 | `assets/fx/smoke_sixway_a.png`, `assets/fx/smoke_sixway_b.png`: the six-way lit smoke flipbook of the particle effects (8 x 8 frames of 256 px; a = light from the right, top, behind + alpha, b = from the left, bottom, front) | own work: a Blender Mantaflow smoke simulation rendered with Cycles six times per frame (one light direction each), no game data; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/bake_smoke.py` (`blender --background --factory-startup --python tools/bake_smoke.py -- fx`, about 8 min with a GPU; docs/GRAPHICS.md "Particle effects") | `particles.gd`, `assets/fx/puff.gdshader` |
 | `assets/tyre/side.png`, `tread.png`, `side_blur.png`, `tread_blur.png`: sidewall and tread of the own car models' tyres (slopes in R and G, brightness in B, linear), and the same averaged around the tyre for fast wheels | own work: drawn by the script, no game data and no real maker's design; CC BY-NC-SA 4.0 (`LICENSE-assets`). The lettering is set in Russo One, slanted (SIL Open Font License 1.1, see below) | `tools/tyre_texture.py` | `car_glb.gd` |
 | `assets/disc/plain_col.png`, `plain_dat.png`, `drilled_col.png`, `drilled_dat.png`: the own car models' brake discs, unrolled around the axle, plain and drilled (`_col` color; `_dat` slopes in R and G, bare steel in B, linear) | own work: drawn by the script, no game data and no photo; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/disc_texture.py` | `car_glb.gd` |
-| `assets/reimagined/props/palm/palm.gltf`, `palm.bin`: the palm of Reimagined (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_reimagined_props.py palm assets/reimagined/props/palm` | `reimagined_props.gd` |
+| `assets/remastered/props/palm/palm.gltf`, `palm.bin`: the palm of Remastered (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_remastered_props.py palm assets/remastered/props/palm` | `remastered_props.gd` |
 | `assets/rebuilt/banners/banners_diff.webp`: the painted cloth at the finish of the Rebuilt look (0.1 MB) | own work: painted by a script, own letters; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/make_prints.py` | `cloth.gdshader` |
 | `assets/rebuilt/prints/prints_diff.webp`, `prints.json`: mural, posters, stickers and shelves of the shops of the Rebuilt look (0.2 MB) | own work: painted by a script with the fonts below, every name invented; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/make_prints.py` | `print.gdshader` |
 | `assets/rebuilt/flora/flora_diff.webp`, `flora_nor.jpg`: the plant atlas of the Rebuilt look (palm fronds, fan leaves, twigs, blossom, needles, grass; 2048 px, 1.8 MB) | own work: painted by a script; the leaves of the twigs are cut from ambientCG's LeafSet022 and LeafSet024 (CC0, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/bake_flora.py` | `rebuilt_world.gd` |
@@ -166,15 +166,15 @@ missing.)
 
 ### Tracked in the repository (third-party CC0 assets, not game data)
 
-Everything above this section is derived from the game or is our own work. `assets/reimagined/` is neither: photographed
-PBR material sets, plant models and one sky from Poly Haven and ambientCG, used only by the optional Reimagined (`reimagined_material.gd`,
-docs/GRAPHICS.md "Reimagined"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license, https://docs.ambientcg.com/license/),
+Everything above this section is derived from the game or is our own work. `assets/remastered/` is neither: photographed
+PBR material sets, plant models and one sky from Poly Haven and ambientCG, used only by the optional Remastered (`remastered_material.gd`,
+docs/GRAPHICS.md "Remastered"). All of them are CC0 1.0 (public domain, https://polyhaven.com/license, https://docs.ambientcg.com/license/),
 unmodified downloads unless the table says otherwise; no game data is involved. Per set three files `<set>_diff_1k.jpg` (albedo), `<set>_nor_gl_1k.jpg` (normal,
 OpenGL) and `<set>_arm_1k.jpg` (AO / roughness / metal), 1024 px; their `.import` files set VRAM compression and
-mipmaps. The plant models under `assets/reimagined/props/` are Poly Haven's glTF downloads cut down by
-`tools/make_reimagined_props.py reduce` (fewer leaf clusters and twigs, see the tool), with their 1K textures; the
+mipmaps. The plant models under `assets/remastered/props/` are Poly Haven's glTF downloads cut down by
+`tools/make_remastered_props.py reduce` (fewer leaf clusters and twigs, see the tool), with their 1K textures; the
 leaves' colour map and Poly Haven's separate alpha map, `<...>_alpha_1k.png` from the same asset page, are merged
-into one RGBA PNG (the glTF download leaves the alpha map out). `tools/make_reimagined_props.py mips` then made the
+into one RGBA PNG (the glTF download leaves the alpha map out). `tools/make_remastered_props.py mips` then made the
 leaf textures fit for mipmaps (2026-12-18; their `.import` files turn the mipmaps on): the colour under every texel
 that is not fully opaque is filled in from the leaves around it, the leaves' normal and AO / roughness maps
 (jacaranda, searsia) the same way outside the leaves (written again as JPG, quality 95; the texels a mesh shows are
@@ -187,30 +187,30 @@ tree, the two searsia bushes) a view atlas for the octahedral impostors (docs/GR
 roughness; half size), packed by `tools/pack_impostors.py` (Python with numpy and Pillow), and `_octa.json` (the
 bounding sphere, the alpha threshold per mip level); their `.import` files set VRAM compression and mipmaps.
 8.8 MB of atlases (lossy WebP; 2048 px, 1024 px for `_m`): palm 0.9, tree 2.2, the bushes 2.9 each.
-96 MB in total, 29.2 MB of it the skies. The forest's trees (`*_forest`, `reimagined_forest.gd`) keep only their colour
+96 MB in total, 29.2 MB of it the skies. The forest's trees (`*_forest`, `remastered_forest.gd`) keep only their colour
 maps (their shader reads nothing else).
 
 | asset | source | author (Poly Haven) | licence | size |
 |---|---|---|---|---|
-| `assets/reimagined/asphalt031/` (class asphalt: grey asphalt with visible aggregate; `Color`, `NormalGL` and `AmbientOcclusion` + `Roughness` of the 1K-JPG download, renamed and packed to `_diff` / `_nor_gl` / `_arm`) | https://ambientcg.com/a/Asphalt031 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
-| `assets/reimagined/dry_ground_rocks/` (gravel: the road shoulder, dry dirt with small stones; replaced sandy_gravel 2026-12-18) | https://polyhaven.com/a/dry_ground_rocks | Rob Tuytel | CC0 | 2.3 MB |
-| `assets/reimagined/ground037/` (grass: grass ground with bare patches; packed as above) | https://ambientcg.com/a/Ground037 | ambientCG (Lennart Demes) | CC0 | 1.7 MB |
-| `assets/reimagined/ground093c/` (sand: light beach sand; packed as above) | https://ambientcg.com/a/Ground093C | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
-| `assets/reimagined/marble_cliff_03/` (rock: a bedded, jointed cliff face) | https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 | 2.5 MB |
-| `assets/reimagined/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
-| `assets/reimagined/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures, + its view atlas; `jacaranda_forest`: a forest tree, the same download reduced much harder with its crown left tall, the same colour maps) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 18.5 MB |
-| `assets/reimagined/props/oak_tree/` (`oak_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
-| `assets/reimagined/props/island_tree/` (`island_forest`: the forest's low tree and undergrowth, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
-| `assets/reimagined/props/lean_tree/` (`lean_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/tree_small_02 | Rico Cilliers | CC0 | 3.3 MB |
-| `assets/reimagined/props/fir_tree/` (`fir_a_forest`, `fir_b_forest`: two of the asset's three firs, reduced meshes + 1K colour maps) | https://polyhaven.com/a/fir_tree_01 | Rob Tuytel (photography), Rico Cilliers (modeling) | CC0 | 4.2 MB |
-| `assets/reimagined/props/searsia_burchellii/` (bush: its medium plant, `searsia_burchellii_lod1`: a coarser one made from it, and `searsia_small`: its small plant for the slopes, reduced + 1K textures, + the two view atlases) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 14.7 MB |
-| `assets/reimagined/props/rocks/` (three rocks of the set, merged on a 9 cm grid by the tool, + 1K textures; `*_impostor.png` baked) | https://polyhaven.com/a/rock_moss_set_01 | Kless Gyzen | CC0 | 0.9 MB |
-| `assets/reimagined/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
-| `assets/reimagined/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
-| `assets/reimagined/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
-| `assets/reimagined/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_reimagined_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
-| `assets/reimagined/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI, cumulus, sun at 48°; CL1's look variant `pch`, graded in the sky shader) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
-| `assets/reimagined/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
+| `assets/remastered/asphalt031/` (class asphalt: grey asphalt with visible aggregate; `Color`, `NormalGL` and `AmbientOcclusion` + `Roughness` of the 1K-JPG download, renamed and packed to `_diff` / `_nor_gl` / `_arm`) | https://ambientcg.com/a/Asphalt031 | ambientCG (Lennart Demes) | CC0 | 1.4 MB |
+| `assets/remastered/dry_ground_rocks/` (gravel: the road shoulder, dry dirt with small stones; replaced sandy_gravel 2026-12-18) | https://polyhaven.com/a/dry_ground_rocks | Rob Tuytel | CC0 | 2.3 MB |
+| `assets/remastered/ground037/` (grass: grass ground with bare patches; packed as above) | https://ambientcg.com/a/Ground037 | ambientCG (Lennart Demes) | CC0 | 1.7 MB |
+| `assets/remastered/ground093c/` (sand: light beach sand; packed as above) | https://ambientcg.com/a/Ground093C | ambientCG (Lennart Demes) | CC0 | 0.5 MB |
+| `assets/remastered/marble_cliff_03/` (rock: a bedded, jointed cliff face) | https://polyhaven.com/a/marble_cliff_03 | Amal Kumar | CC0 | 2.5 MB |
+| `assets/remastered/concrete_wall_008/` (concrete) | https://polyhaven.com/a/concrete_wall_008 | Charlotte Baglioni (photography), Dario Barresi (processing) | CC0 | 1.7 MB |
+| `assets/remastered/props/jacaranda_tree/` (tree: reduced mesh, its crown reshaped flat by the tool, `jacaranda_tree_lod1`: a coarser one made from it for the middle distance, + 1K textures, + its view atlas; `jacaranda_forest`: a forest tree, the same download reduced much harder with its crown left tall, the same colour maps) | https://polyhaven.com/a/jacaranda_tree | Rob Tuytel, Rico Cilliers | CC0 | 18.5 MB |
+| `assets/remastered/props/oak_tree/` (`oak_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_01 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/remastered/props/island_tree/` (`island_forest`: the forest's low tree and undergrowth, reduced mesh + 1K colour maps) | https://polyhaven.com/a/island_tree_02 | Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing) | CC0 | 2.9 MB |
+| `assets/remastered/props/lean_tree/` (`lean_forest`: a forest tree, reduced mesh + 1K colour maps) | https://polyhaven.com/a/tree_small_02 | Rico Cilliers | CC0 | 3.3 MB |
+| `assets/remastered/props/fir_tree/` (`fir_a_forest`, `fir_b_forest`: two of the asset's three firs, reduced meshes + 1K colour maps) | https://polyhaven.com/a/fir_tree_01 | Rob Tuytel (photography), Rico Cilliers (modeling) | CC0 | 4.2 MB |
+| `assets/remastered/props/searsia_burchellii/` (bush: its medium plant, `searsia_burchellii_lod1`: a coarser one made from it, and `searsia_small`: its small plant for the slopes, reduced + 1K textures, + the two view atlases) | https://polyhaven.com/a/searsia_burchellii | James Ray Cock, Jenelle van Heerden | CC0 | 14.7 MB |
+| `assets/remastered/props/rocks/` (three rocks of the set, merged on a 9 cm grid by the tool, + 1K textures; `*_impostor.png` baked) | https://polyhaven.com/a/rock_moss_set_01 | Kless Gyzen | CC0 | 0.9 MB |
+| `assets/remastered/props/palm/textures/` (bark of the generated palm) | https://polyhaven.com/a/palm_tree_bark | Dimitrios Savva, Rico Cilliers | CC0 | 4.9 MB |
+| `assets/remastered/weathered_brown_planks/` (timber of the guard rail posts: albedo, normal, AO / roughness 1K) | https://polyhaven.com/a/weathered_brown_planks | Dimitrios Savva, Rico Cilliers | CC0 | 0.6 MB |
+| `assets/remastered/steel/` (steel of lamps, signs, rails, fence posts: colour, normal, roughness 1K, renamed `steel_*`) | https://ambientcg.com/view?id=Metal009 | ambientCG (Lennart Demes) | CC0 | 1.8 MB |
+| `assets/remastered/chain_link/` (`chain_link.png` = colour + opacity as alpha, the wire widened; `chain_link_nor.jpg`; made by `tools/make_remastered_props.py fence`) | https://ambientcg.com/view?id=Fence003 | ambientCG (Lennart Demes) | CC0 | 2.3 MB |
+| `assets/remastered/sky/kloofendal_48d_partly_cloudy_puresky_4k.hdr` (4096 x 2048 HDRI, cumulus, sun at 48°; CL1's look variant `pch`, graded in the sky shader) | https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky | Greg Zaal (original), Jarod Guest (sky edits) | CC0 | 19.7 MB |
+| `assets/remastered/sky/qwantani_noon_puresky_2k.hdr` (2048 x 1024 HDRI, clear sky, sun at 50°; CL1's look variant `noon`) | https://polyhaven.com/a/qwantani_noon_puresky | Greg Zaal, Jarod Guest | CC0 | 4.0 MB |
 
 The ground sets were replaced 2026-12-18 for the Pacific coast look (before: Poly Haven asphalt_04, gravelly_sand,
 leafy_grass, coast_sand_01, rock_face_03; in the history). Looked at for it: Poly Haven's and ambientCG's asphalt,
@@ -219,8 +219,8 @@ Asset Store (no photographed ground, road or cliff materials there: stylised and
 materials of other kinds).
 
 Downloaded 2026-12-15 through the Poly Haven API (`https://api.polyhaven.com/files/<id>`: `Diffuse`, `nor_gl`, `arm`
-at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the clear sky 2026-12-17 at `2k`, enough for a sky without clouds; a second one, drakensberg_solitary_mountain_puresky, was removed with the photographic look variants 2026-12-18). `data/reimagined/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
-sky's sun position) and `data/reimagined/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
+at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the clear sky 2026-12-17 at `2k`, enough for a sky without clouds; a second one, drakensberg_solitary_mountain_puresky, was removed with the photographic look variants 2026-12-18). `data/remastered/sets.json` (classes, tile sizes, the albedo maps' mean colours, the
+sky's sun position) and `data/remastered/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
 they hold material names and numbers we measured, no game pixels.
 
 #### Texture sets of the Rebuilt look (`assets/rebuilt/`)
@@ -228,7 +228,7 @@ they hold material names and numbers we measured, no game pixels.
 Used only by the optional Rebuilt look (docs/REBUILT.md), all CC0 1.0 (same licence pages as above, read 2026-12-27). Not the
 unmodified downloads: `tools/rebuilt/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
 roughness / metal), 1024 px if the table says nothing else; `sets.json` holds the mean colour of each set (our own numbers). 10 MB
-with the plant atlas; the trees below come on top. The Rebuilt look also reads from `assets/reimagined/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
+with the plant atlas; the trees below come on top. The Rebuilt look also reads from `assets/remastered/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
 `marble_cliff_03`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
 
 | asset | source | author | licence | size |
@@ -309,7 +309,7 @@ that use the pack's twigs. The original file is not in the repository.
 
 | code | source | author | licence |
 |---|---|---|---|
-| the grass blade shader in `reimagined_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Reimagined", "Grass") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `data/reimagined/LICENSE-GodotGrass.txt` |
+| the grass blade shader in `remastered_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Remastered", "Grass") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `data/remastered/LICENSE-GodotGrass.txt` |
 
 ### Not generated: gaps
 

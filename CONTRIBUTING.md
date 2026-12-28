@@ -26,9 +26,9 @@ Rules:
 
 | folder | contents |
 |---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `rebuilt/`, `audio/`, `fx/`, `ui/`, `debug/`) |
-| `data/` | our own tables: `lights/`, `materials/`, `reimagined/`, `rebuilt/` |
-| `assets/` | fonts, effect shaders and textures, the models and textures of Reimagined |
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `remastered/`, `rebuilt/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `rebuilt/` |
+| `assets/` | fonts, effect shaders and textures, the models and textures of Remastered |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
 | `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
 | `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |

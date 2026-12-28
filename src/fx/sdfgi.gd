@@ -210,7 +210,7 @@ func _tag() -> void:
 		for n: Node in main.rebuilt.solid_nodes(): _static(n)
 		for m: Material in main.rebuilt.solid_materials(): _terrain[m] = true
 		return
-	var water := main.reimagined_ocean.strips as Array
+	var water := main.remastered_ocean.strips as Array
 	var prop := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
 	stack = [main.track_root]
 	while not stack.is_empty():
@@ -230,7 +230,7 @@ func _tag() -> void:
 				if _tunnel_copy(mi): continue
 				_static(mi)
 				for i in mi.mesh.get_surface_count(): _terrain[mi.get_active_material(i)] = true
-	for h: Node in main.reimagined_horizon.nodes:              # the land; not its stand-in for the far track, trees, town
+	for h: Node in main.remastered_horizon.nodes:              # the land; not its stand-in for the far track, trees, town
 		var land := h as MeshInstance3D if is_instance_valid(h) else null
 		if land != null and land.visibility_range_begin == 0.0: _static(land)
 

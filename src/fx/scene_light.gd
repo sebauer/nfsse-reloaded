@@ -239,7 +239,7 @@ const LIGHT_PRESETS := {
 }
 ## Day light (Reloaded, 2026-12-27; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the track's LIGHT_SCENE entry on its
 ## standard textures and the R variant (day_on, day_fields; merged by light_scene), never on a T variant and never under
-## Reimagined's own light (look_track). A table of its own because both start from the track's LIGHT_SCENE entry: in
+## Remastered's own light (look_track). A table of its own because both start from the track's LIGHT_SCENE entry: in
 ## there, these values would reach them too. So on the tracks listed here the LIGHT_SCENE entry is the base of the T variant
 ## (also of its cockpit reference, Cockpit.probe_ref) and of the look, and holds what they share with the day (fog zones,
 ## grade ...); tune the day here.
@@ -282,7 +282,7 @@ const DAY_SCENE := {
 const DAY_AL2_HORIZON_FOG := {"dist": 2475.0, "max": 0.85, "fall": 25.0}
 ## The painted forest and hills in the thin haze (0.45; "row" = their top edge). In the lake zone the fog's 0.63 is the larger one.
 const DAY_AL2_HORIZON_HAZE := {"dist": 1200.0, "row": 72.0, "fade": 10.0}
-static var look_track := ""           # the track Reimagined has its own look for (ReimaginedMaterial.begin_track): no DAY_SCENE there
+static var look_track := ""           # the track Remastered has its own look for (RemasteredMaterial.begin_track): no DAY_SCENE there
 static var _day := {}                  # day_fields' results
 const AMBIENT_K_MAX := 1.5
 ## Bloom (Reloaded, docs/LIGHTING.md "Bloom"): Godot's Environment glow, before the tonemapper (it sees the picture ×
@@ -504,7 +504,7 @@ var bloom_k := 1.0                     # game panel "Bloom" (--bloom=<k>, 0 ... 
 var bloom_label: Label
 var haze_k := 1.0                      # game panel "Haze" (--haze=<k>, 0 ... HAZE_K_MAX): × the track's haze density
 var haze_label: Label
-var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with Reimagined's distant landscape (ReimaginedHorizon.HAZE_K: the land is seen 15 km out), else 1
+var haze_far := 1.0                    # × the track's own haze density (not its fog zones'): below 1 with Remastered's distant landscape (RemasteredHorizon.HAZE_K: the land is seen 15 km out), else 1
 var haze_auto_color := Color(0.7, 0.75, 0.8)   # mean colour of the horizon picture at its skyline (main.gd _set_horizon)
 var fog_s := NAN                       # the camera's fractional segment for the fog zones (set_fog_pos; NAN = none yet)
 var fog_count := 0                     # node count and closed flag of the loaded road (set_fog_pos)
@@ -840,9 +840,9 @@ func car_sun() -> void:
 
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
-## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
+## With Remastered's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
 ## DAY_SCENE where it applies (day_on), not with `day` false (the T variants' base: Cockpit.probe_ref, day_fields).
-static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
+static var look_scene := {}            # {track: LIGHT_SCENE fields}: RemasteredMaterial.begin_track ({} without Remastered)
 static func light_scene(track: String, v: String = "", day := true) -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
 	if day and day_on(track, v): out.merge(day_fields(track), true)

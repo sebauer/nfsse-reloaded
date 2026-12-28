@@ -11,10 +11,10 @@ const ANALYSIS := "res://gamedata/analysis"           # output of the analysis t
 const LIGHTS := "res://data/lights"
 const PROP_SHADOWS := LIGHTS + "/prop_shadows.json"    # which roadside bitmaps cast their sun shadow turned to the sun
 const MATERIALS := "res://data/materials"
-const REIMAGINED := "res://data/reimagined"
+const REMASTERED := "res://data/remastered"
 const REBUILT := "res://data/rebuilt"
 # models, textures, fonts and shaders
-const REIMAGINED_ASSETS := "res://assets/reimagined"
+const REMASTERED_ASSETS := "res://assets/remastered"
 const REBUILT_ASSETS := "res://assets/rebuilt"
 const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"

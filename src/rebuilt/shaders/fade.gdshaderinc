@@ -1,5 +1,5 @@
 // Rebuilt: things that change into a simpler version of themselves, or end, at a distance dissolve pixel by pixel, each by its
-// own distance (as Reimagined's, docs/REIMAGINED.md section 5). `fade`: this version comes in between x and y m, exactly in
+// own distance (as Remastered's, docs/REMASTERED.md section 5). `fade`: this version comes in between x and y m, exactly in
 // the pixels the finer one leaves out, and goes between z and w m. The pattern moves with every frame under FSR 2 / TAA
 // (temporal_dither) and adds up to an even cross-fade. `shade`: the same for the shadow it throws (the sun's shadow map has no eye of
 // its own: rb_eye, rebuilt_world.gd). rebuilt_world.gd compiles the shaders of shapes with a distance with FADED.

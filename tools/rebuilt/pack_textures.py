@@ -18,8 +18,8 @@ SETS = {"asphalt": ("Asphalt015", 1024), "slabs": ("PavingStones136", 1024), "pa
         "granite": ("granite_tile_03", 1024), "stucco": ("white_stucco", 1024), "sand": ("Ground080", 1024),
         "sand_wet": ("damp_beach_sand", 1024), "lawn": ("Grass004", 1024), "mulch": ("yellow_flower_mulch", 1024), "roof_tiles": ("clay_roof_tiles_02", 1024),
         "gravel": ("gravel_ground_01", 1024), "redbark": ("metasequoia_bark", 1024), "palmbark": ("palm_bark", 1024), "grime": ("dirty_concrete", 1024), "fabric": ("Fabric030", 512), "manhole": ("ManholeCover009", 512), "grate": ("Grate001", 512)}
-# sets of assets/reimagined the look uses as they are: their mean colours
-REIMAGINED = {k: f"{k}/{k}_diff_1k.jpg" for k in ("concrete_wall_008", "weathered_brown_planks", "steel", "marble_cliff_03", "ground037", "dry_ground_rocks")} | {"palm_tree_bark": "props/palm/textures/palm_tree_bark_diff_1k.jpg"}
+# sets of assets/remastered the look uses as they are: their mean colours
+REMASTERED = {k: f"{k}/{k}_diff_1k.jpg" for k in ("concrete_wall_008", "weathered_brown_planks", "steel", "marble_cliff_03", "ground037", "dry_ground_rocks")} | {"palm_tree_bark": "props/palm/textures/palm_tree_bark_diff_1k.jpg"}
 
 
 def find(d, *keys):
@@ -57,7 +57,7 @@ def main(src, only=()):
         means[name] = mean(diff)
         print(name, means[name], sum(os.path.getsize(f) for f in glob.glob(os.path.join(o, "*.jpg")) + glob.glob(os.path.join(o, "*.webp"))) // 1024, "KB")
     means["bark"] = mean(Image.open(os.path.join(OUT, "bark", "bark_diff.jpg")))                  # (made by pack_trees.py)
-    for k, f in REIMAGINED.items(): means[k] = mean(Image.open(os.path.join(os.path.dirname(OUT), "reimagined", f)))
+    for k, f in REMASTERED.items(): means[k] = mean(Image.open(os.path.join(os.path.dirname(OUT), "remastered", f)))
     with open(os.path.join(OUT, "sets.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(means, f, indent=1); f.write("\n")
 

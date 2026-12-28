@@ -1,13 +1,13 @@
 # Rebuilt: a new world around the road
 
-The third look of a track beside the classic one and Reimagined: a completely new world, designed for this project and made
+The third look of a track beside the classic one and Remastered: a completely new world, designed for this project and made
 in Blender. Only the course is the game's (nodes, widths, invisible walls); scenery, buildings, colours and light are ours,
 and no texture or model of the game is drawn. State of CL1: set in
 **California** along the whole track; the town and promenade (nodes 240-560) are near final quality, the other zones have their
 character, plants and landmarks, but not their last polish. Two test spots are built for realism at close range ("Close range" below): the hill at the
 start (nodes -16 ... 84) and the row of shops at 344-350 with its neighbours and the promenade. No people, no parked cars yet.
 
-- Switch: `--rebuilt`, or panel tab "Reimagined", group "Rebuilt track". Default off. It excludes Reimagined.
+- Switch: `--rebuilt`, or panel tab "Track look", group "Rebuilt track". Default off. It excludes Remastered.
 - Only the standard variant; T and R, and tracks without a rebuilt world, keep the classic look.
 - The original model stays loaded, unseen, for everything that reads it (surfaces, particles, skid marks). Physics, AI,
   collision and sound do not know about the new world.
@@ -88,7 +88,7 @@ change to the shape of a tree: it draws the far pictures), a build, and `python 
 
 Trees, shrubs and houses change into a simpler version of themselves (`LOD`), small things end (`REACH`). Nothing jumps: every single
 plant or house dissolves pixel by pixel by its own distance, the simpler version showing in exactly the pixels the finer one leaves
-out (`shaders/fade.gdshaderinc`, the principle of Reimagined's props). `rebuilt_world.gd` compiles the shaders of the library's shapes with
+out (`shaders/fade.gdshaderinc`, the principle of Remastered's props). `rebuilt_world.gd` compiles the shaders of the library's shapes with
 `FADED` and gives every shape materials of its own with its distances. The nodes' visibility ranges only save work: `_range()` makes
 them wide enough never to cut into a dissolve. (Before, the two versions were switched by those ranges alone. Godot measures them from
 the middle of a node's box; the boxes of the two versions differ, so there were spots where neither was drawn: a group of
@@ -201,7 +201,7 @@ Nodes are about 6 m apart. `a` = metres beyond the corridor's edge, `lat` = metr
 | `front`, `streets`, `street_names`, `crossings`, `town`, `villas`, `beach_houses`, `landmarks`, `stacks` | buildings and landmarks; `front` = one list per block between two side streets, `fine` = built for close range, `type` = `shops`, `motel`, `diner`, `dingbat`, `apartments`, `spanish` (california.py) or `curve`, `slab`, `steps`, `deco`, `tower` (kit.py); at most 8 streets and 8 zebra crossings |
 | `billboards`, `guides` | hoardings and green guide signs (invented names only) |
 | `scatter`, `far_woods` | plants: area, number per hectare, clumping, smallest gap, `clear` = stretches kept open for a view, `cover` / `bare` = where the dry grass is closed / open, `seed` = the number its places are drawn from (a new row in between needs one, or the rows after it move) |
-| `look`, `far_plane` | sun, sky (`hdri` in assets/reimagined/sky, `sun_u` = where its sun is across the picture; exposure, saturation, contrast, haze, deepen), light, colour grade, film curve, water |
+| `look`, `far_plane` | sun, sky (`hdri` in assets/remastered/sky, `sun_u` = where its sun is across the picture; exposure, saturation, contrast, haze, deepen), light, colour grade, film curve, water |
 
 ## Design of CL1
 
