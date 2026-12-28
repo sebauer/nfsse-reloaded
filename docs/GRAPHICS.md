@@ -2430,11 +2430,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     |---|---|---|---|
     | CL3 T 100 | 0 -> 0 / 0 -> 0 | 0.05 -> 0.03 / 0.01 -> 0.01 | 8.48 -> 2.06 |
     | CL2 T 300 | 0 -> 0 / 0 -> 0 | 0 -> 0 / 0 -> 0 | 0.02 -> 0.05 |
-    | TR4 1008 | 0.48 -> 0.47 / 0.71 -> 0.71 | 0.55 -> 0.70 / 0.80 -> 0.80 | 0.37 -> 0.40 |
-    | CY2 636 | 9.2 -> 11.2 / 0.08 -> 0.08 | 0.18 -> 2.06 / 0.78 -> 0.87 | 0.85 -> 0.91 |
-    | TR3 300 | 9.3 -> 0.2 / 0.24 -> 0.25 | 0.51 -> 0.30 / 0.37 -> 0.36 | 0.03 -> 0.03 |
+    | TR4 1008 | 0.48 -> 0.47 / 0.71 -> 0.71 | 0.55 -> 0.70 / 0.80 -> 0.80 | 0.38 -> 0.40 |
+    | CY2 636 | 9.1 -> 11.2 / 0.08 -> 0.08 | 0.17 -> 2.06 / 0.77 -> 0.87 | 0.85 -> 0.91 |
+    | TR3 300 | 9.3 -> 0.2 / 0.25 -> 0.24 | 0.50 -> 0.31 / 0.36 -> 0.37 | 0.03 -> 0.03 |
 
-    Below 8 of 255: at most 0.45 % (Corvette TR4, before 0.26). By day on the open road (AL1 960) the picture is the same within the noise of two equal runs.
+    Below 8 of 255: at most 0.46 % (Corvette TR4, before 0.27). By day on the open road (AL1 960) the picture is the same within the noise of two equal runs.
 - Reflections: the horizon panorama is a sky shader, and Godot renders the sky into its radiance cubemap, so paint,
   glass and chrome reflect the track's own sky and horizon. "Reflect scenery" (default on, `--noscenery`): a
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
