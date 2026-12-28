@@ -60,6 +60,7 @@ var trail_hist: Array = []   # [body transform] per drawn frame for --trailcam
 var trail_up := 0.0          # --trailup=<m>: with --trailcam, the camera this much higher, looking down at the ground
                             # 12 m ahead of the follower's pose (clips of the skid marks / rolling tracks)
 var shot_go := 0             # --shotgo=<n>: with --seg and --shot, brake until drawn frame n, then full throttle straight on (race screenshots)
+var shot_d := NAN            # --lat=<m>: with --seg, the start's lateral (m right of the node line; default half the right verge)
 var shot_opp_ahead := 0      # --oppahead=<n>: with --seg, the first opponent n nodes ahead of the player in its lane, held
                             # there (no AI pedals: lit by the player's beams, docs/LIGHTING.md 1.8 "Headlights on cars")
 var shot_pause := -1         # --pauseat=<n>: with --shot / --clip, pause (P) at drawn frame n (screenshots, checks)
@@ -159,7 +160,19 @@ var opponent: Opponent:                # the first opponent (the duel's; the pan
 ## A single race's field (--field, race setup "Single race"): the 8 racers in the game's car order; the 7 other than the
 ## player's car are the opponents.
 const FIELD_CARS := ["TSUPRA", "LDIABL", "P911", "CZR1", "F512TR", "DVIPER", "ANSX", "MRX7"]
-var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), every pair, only with opponents on a road
+var collision := CarCollision.new()     # car-to-car collisions (car_collision.gd), every pair, only with opponents or traffic on a road
+var traffic := Traffic.new()           # road traffic on the open roads (traffic.gd, docs/TRAFFIC.md); both densities 0 = off
+var traffic_own := Traffic.DENSITY_OWN_DEFAULT   # cars per km in the player's direction / oncoming (race setup, panel
+var traffic_onc := Traffic.DENSITY_ONC_DEFAULT   # Driving -> "Road traffic", --traffic=<n> both, --traffic-own=, --traffic-oncoming=);
+                                       # headless runs (the checks) default to 0 so their references stay as they were
+var traffic_own_cli := -1.0            # --traffic= / --traffic-own=: this value stays when the track changes (-1: not given)
+var traffic_label: Label
+var traffic_slider: HSlider            # the player's direction
+var traffic_onc_label: Label
+var traffic_onc_slider: HSlider        # oncoming
+var traffic_scene := ""                # --trafficscene=pass|queue: a staged scene in front of the player (screenshots)
+var shot_when := ""                    # --shotwhen=pass|queue: with --shot, shoot when a traffic car passes beside the one it
+                                       # passes on the oncoming lane / when two traffic cars stand in a queue
 var lockstep := false                  # this frame: player and opponents ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
 var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
@@ -422,6 +435,20 @@ func _ready() -> void:
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
 	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
+	traffic.name = "traffic"; add_child(traffic)
+	var probing := false                    # --perf / --flicker place the car themselves (no ticks): no traffic there unless asked for
+	for a in OS.get_cmdline_user_args(): probing = probing or a.get_slice("=", 0) in ["--perf", "--flicker"]
+	if DisplayServer.get_name() == "headless" or probing: traffic_own = 0.0; traffic_onc = 0.0
+	var seed_fixed := DisplayServer.get_name() == "headless"   # headless: Traffic's fixed seed (reproducible)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--traffic="): traffic_own = clampf(float(a.substr(10)), 0.0, Traffic.DENSITY_MAX); traffic_onc = traffic_own; traffic_own_cli = traffic_own
+		if a.begins_with("--traffic-own="): traffic_own = clampf(float(a.substr(14)), 0.0, Traffic.DENSITY_MAX); traffic_own_cli = traffic_own
+		if a.begins_with("--traffic-oncoming="): traffic_onc = clampf(float(a.substr(19)), 0.0, Traffic.DENSITY_MAX)
+		if a.begins_with("--trafficseed="): traffic.seed_ = int(a.substr(14)); seed_fixed = true
+		if a.begins_with("--trafficscene="): traffic_scene = a.substr(15)
+		if a.begins_with("--shotwhen="): shot_when = a.substr(11)
+	traffic.density_own = traffic_own; traffic.density_onc = traffic_onc
+	traffic.random_seed = not seed_fixed   # every race start its own traffic (the seed in the drive log's '# setup')
 	_build_ui()
 	loading = Loading.new(); loading.name = "loading"; add_child(loading)
 	race_end.start = race_start; game_hud.start = race_start
@@ -468,6 +495,7 @@ func _ready() -> void:
 		if a.begins_with("--shotframe="): shot_at = int(a.substr(12))
 		if a.begins_with("--release="): shot_release = int(a.substr(10))
 		if a.begins_with("--shotgo="): shot_go = int(a.substr(9))
+		if a.begins_with("--lat="): shot_d = float(a.substr(6))
 		if a.begins_with("--pauseat="): shot_pause = int(a.substr(10))
 		if a.begins_with("--trailcam="): trail_cam = float(a.substr(11))
 		if a.begins_with("--trailup="): trail_up = float(a.substr(10))
@@ -521,6 +549,7 @@ func _ready() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if shot_seg >= 0: _start_at(shot_seg)
+	if traffic_scene != "": _stage_traffic(traffic_scene)
 	for a in OS.get_cmdline_user_args():
 		if a == "--drivelog": set_drivelog_armed(true)                    # armed, default files in user://
 		elif a.begins_with("--drivelog="): drivelog_target = a.substr(11); set_drivelog_armed(true)   # armed, this file first
@@ -655,7 +684,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road :
 	opponents.append(o)
 	o.car_id = id; o.strength = strength
 	o.race_start = race_start; o.skids = skids; o.fx = fx
-	o.player = car; o.rubber = rubber_band; o.defend = defend
+	o.player = car; o.rubber = rubber_band; o.defend = defend; o.traffic = traffic
 	o.restarted.connect(_drivelog_restart.bind(o))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(o.apply_sky)
 	var note := o.load_car(data)
@@ -745,7 +774,7 @@ func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTact
 func _start_at(seg: int) -> void:
 	if road == null: return
 	var n := road.node(seg)
-	var s := road.start(n, road.verge_r[n] * 0.5 + shot_lat)
+	var s := road.start(n, (shot_d if not is_nan(shot_d) else road.verge_r[n] * 0.5) + shot_lat)
 	var h: float = s.heading; var p: Vector2 = s.pos
 	car.heading = h; car.segment = n; car.pos = p
 	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
@@ -768,6 +797,18 @@ func _start_at(seg: int) -> void:
 		opponents[0].ai.start_here()
 		if opponents[0].lights != null: opponents[0].lights.auto_reset()
 	post.adapted = NAN                               # the eye adaptation from the new place at once
+	traffic.reset_window(car, false, _race_cars())   # the traffic windows around the new place (screenshots)
+
+## --shotwhen: "pass": a traffic car on the oncoming lane beside the car it passes; "queue": two traffic cars standing;
+## "signal": a car within 40 m shows a lit indicator or hazard light.
+func _traffic_shot_due() -> bool:
+	var stand := 0
+	for c: TrafficCar in traffic.cars:
+		if shot_when == "pass" and c.state == TrafficCar.State.PASS and not c.pass_back and c.pass_tgt != null \
+				and absf(c.x - c.pass_tgt.x) < 4.0 and absf(c.d - c.pass_tgt.d) > 3.0: return true
+		if c.state == TrafficCar.State.DRIVE and c.v < 1.0: stand += 1
+		if shot_when == "signal" and c.node != null and c.lamp_ind.length() > 0.95 and absf(c.x - traffic.me.x) < 40.0: return true
+	return shot_when == "queue" and stand >= 2
 
 func _setup_input() -> void:
 	var map := {
@@ -781,6 +822,7 @@ func _setup_input() -> void:
 		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
 		"mark": [KEY_Q],               # Reloaded: a marker in the drive log ('#mark', with a snapshot of the AI)
 		"drivelog": [KEY_W],           # Reloaded: the drive log armed on / off (set_drivelog_armed)
+		"flash": [KEY_L],              # Reloaded: headlight flash (traffic ahead in your lane makes room, traffic.gd)
 	}
 	for action in map:
 		if not InputMap.has_action(action): InputMap.add_action(action)
@@ -788,9 +830,9 @@ func _setup_input() -> void:
 			var e := InputEventKey.new(); e.physical_keycode = k
 			InputMap.action_add_event(action, e)
 	# gamepad (Xbox layout; stick and triggers are read directly in _input_axis): A handbrake, B shift up, X shift down,
-	# Y view, right stick down = look back (held), R3 = horn, Start = pause
+	# Y view, right stick down = look back (held), R3 = horn, LB = headlight flash, Start = pause
 	var pad_buttons := {"handbrake": JOY_BUTTON_A, "shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X,
-		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK, "pause": JOY_BUTTON_START}
+		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK, "flash": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START}
 	for action in pad_buttons:
 		var pe := InputEventJoypadButton.new(); pe.button_index = pad_buttons[action]
 		InputMap.action_add_event(action, pe)
@@ -808,6 +850,7 @@ func _build_world() -> void:
 	scene_light.sun_moved.connect(_turn_sun_shadows)
 	scene_light.coat_sun_changed.connect(remastered.update_sun)      # Remastered: the HDRI's sun follows the sun sliders (before the coat reads its turn)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
+	scene_light.coat_sun_changed.connect(func() -> void: traffic.apply_sky())
 	scene_light.coat_sun_changed.connect(func() -> void: remastered_ocean.set_sky(remastered, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: remastered_horizon.set_sky(remastered, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
@@ -1005,6 +1048,7 @@ func track_load(i: int) -> void:
 ## The track list's entry `i` (0 = test ground) without handing it to the opponents (_on_track_selected, track_load).
 func _load_track(i: int) -> void:
 	_drivelog_end("track")      # a new road: the race starts anew (an armed log: a new file from it)
+	var old_track := road.track_name if road != null else ""
 	if CarGlb.begin_load():     # "New car models" switched: every car built again
 		if car_mesh != null: _load_body(car.car_name)
 		for o: Opponent in opponents: o.load_body()
@@ -1091,6 +1135,8 @@ func _load_track(i: int) -> void:
 	_player_grid()                    # a single race: the player's slot of the staggered grid
 	if drivelog_on: _drivelog_car_line()
 	race_start.reset(car)
+	_take_traffic(traffic_own_on(traffic_own, old_track, road.track_name if road != null else ""), traffic_onc)
+	traffic.set_road(road); traffic.reset_window(car)   # open roads only (traffic.gd)
 	track_lights.load_track(road, variant)
 	scene_light.apply()
 	post.apply()                      # the track's colour grade; the eye adaptation snaps to the new place
@@ -1600,6 +1646,7 @@ func _build_ui() -> void:
 	var g_aids := _group("Driving", "Gearbox & aids")
 	var g_steer := _group("Driving", "Steering & gamepad")
 	var g_opp := _group("Driving", "Opponents")
+	var g_traffic := _group("Driving", "Road traffic")
 	var g_cheat := _group("Driving", "Cheats")
 	var g_rb := _group("Driving", "Advanced: rubber band", true)
 	var g_cam := _group("Camera", "Camera & views")
@@ -1630,6 +1677,7 @@ func _build_ui() -> void:
 	var g_nature := _group("Track look", "Nature & landscape")
 	var g_reimagined := _group("Track look", "Reimagined track")
 	_add_rubber_controls(g_opp, g_rb)
+	_add_traffic_controls(g_traffic)
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
 	for c in GAME_CAMS: cam_select.add_item(c[0])
 	cam_select.add_item("Reloaded camera (old)")
@@ -2094,6 +2142,92 @@ var rb_timer: Timer
 var rb_dirty := false              # a profile knob changed since the last rebuild
 var next_strength := AiDriver.STRENGTH_DEFAULT   # the panel's strength while there is no opponent (race setup default)
 
+## The road traffic's densities (traffic.gd): cars per km in the player's direction and oncoming, both 0 = off (open
+## roads only).
+func _add_traffic_controls(box: VBoxContainer) -> void:
+	var tips := ["Road traffic on the open roads, your direction: cars per km (0 = none; default %.1f, on the one-way CY freeways %.1f)" % [Traffic.DENSITY_OWN_DEFAULT, Traffic.DENSITY_OWN_CY],
+		"Road traffic on the open roads, oncoming: cars per km (0 = none; default %.1f; none on the one-way CY freeways)" % Traffic.DENSITY_ONC_DEFAULT]
+	for k in 2:
+		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
+		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
+		var sl := HSlider.new(); sl.min_value = 0.0; sl.max_value = Traffic.DENSITY_MAX
+		sl.step = 0.5; sl.focus_mode = Control.FOCUS_NONE
+		sl.tooltip_text = tips[k]; l.tooltip_text = tips[k]; l.mouse_filter = Control.MOUSE_FILTER_PASS
+		box.add_child(l); box.add_child(sl)
+		sl.value = traffic_own if k == 0 else traffic_onc
+		l.text = traffic_text(sl.value, k == 1)
+		var onc := k == 1
+		sl.value_changed.connect(func(v: float) -> void:
+			l.text = traffic_text(v, onc)
+			if onc: set_traffic(traffic_own, v)
+			else: set_traffic(v, traffic_onc))
+		if k == 0: traffic_label = l; traffic_slider = sl
+		else: traffic_onc_label = l; traffic_onc_slider = sl
+
+## A traffic slider's label (the panel's and the race setup's).
+static func traffic_text(v: float, oncoming: bool) -> String:
+	var w := "oncoming" if oncoming else "your direction"
+	return "Traffic, %s: none" % w if v <= 0.0 else "Traffic, %s: %.1f cars per km" % [w, v]
+
+## The traffic densities (race setup, panel, --traffic*): cars per km in the player's direction and oncoming; a new value
+## fills the window anew (both 0 removes every car).
+func set_traffic(own: float, onc: float) -> void:
+	own = clampf(own, 0.0, Traffic.DENSITY_MAX); onc = clampf(onc, 0.0, Traffic.DENSITY_MAX)
+	if own == traffic_own and onc == traffic_onc and traffic.density_own == own and traffic.density_onc == onc: return
+	_take_traffic(own, onc)
+	traffic.reset_window(car, false, _race_cars())   # every racer's window (none put right in front of one)
+
+## The player's direction's density `own` after a change from track `old` to `new`: the new track's default where it was
+## the old one's; a value the user chose (another one, or the command line's) stays.
+func traffic_own_on(own: float, old: String, new: String) -> float:
+	return Traffic.own_default(new) if own == Traffic.own_default(old) and own != traffic_own_cli else own
+
+## Stores the densities and shows them in the panel (the windows as they are).
+func _take_traffic(own: float, onc: float) -> void:
+	traffic_own = own; traffic_onc = onc; traffic.density_own = own; traffic.density_onc = onc
+	if traffic_slider != null and traffic_slider.value != own:
+		traffic_slider.set_value_no_signal(own); traffic_label.text = traffic_text(own, false)
+	if traffic_onc_slider != null and traffic_onc_slider.value != onc:
+		traffic_onc_slider.set_value_no_signal(onc); traffic_onc_label.text = traffic_text(onc, true)
+
+## --trafficscene: a staged scene in front of the player's car (screenshots; the traffic's own spawning off):
+## "pass": a slow car 670 m behind the player in the first lane of his direction and a faster one 40 m behind it,
+## which passes it on the oncoming lane once it can see far enough (AL1 --seg=1079: right behind the player; use
+## --lookback); "queue": a wreck 32 m ahead in the player's lane, two cars queueing behind it, oncoming traffic;
+## "lane": a car 9 m ahead on the right that keeps its left indicator on (a lane change that waits), one 26 m ahead in the
+## player's lane braking, two oncoming cars, all crawling; "wreck": a wreck 14 m ahead on the right (hazard
+## lights), a car standing on its brakes ahead, two cars behind (--lookback: their headlights). Both on a road with two
+## lanes in the player's direction: AL1 --seg=650.
+func _stage_traffic(scene: String) -> void:
+	if road == null or road.closed: return
+	traffic.density_own = maxf(traffic.density_own, 1.0); traffic.scripted = true
+	traffic.reset_window(car, false)
+	traffic.tick(car, _race_cars())                  # the player's proxy
+	var x: float = traffic.me.x
+	var lane := traffic.lo[traffic._seg_of(x)]       # the first lane of the player's direction
+	match scene:
+		"pass":
+			traffic.spawn_at(x - 670.0, lane, 1, 15.0, "VANDURA", 0.5)
+			traffic.spawn_at(x - 710.0, lane, 1, 30.0, "PROBE", 1.1)
+		"queue":
+			var w := traffic.spawn_at(x + 32.0, lane, 1, 0.0, "JETTA", -1.0, 5.0)
+			if w != null: traffic.make_wreck(w); w.shell.crash.w = Vector3(0.0, 1.2, 0.0)
+			traffic.spawn_at(x + 20.0, lane, 1, 1.0, "BMW", -1.0, 5.0)
+			traffic.spawn_at(x + 9.5, lane, 1, 0.5, "PICKUP", -1.0, 3.0)
+			for k in 4: traffic.spawn_at(x + 200.0 + 60.0 * k, lane - 1, -1, 30.0, "")
+		"lane":
+			var a := traffic.spawn_at(x + 9.0, lane + 1, 1, 0.8, "WAGON", 0.03, 1.0)
+			if a != null: a.lane_to = lane; a.indicator = -1; a.sig_wait = 600.0; a.decide_t = 600.0
+			traffic.spawn_at(x + 26.0, lane, 1, 0.4, "SUNBIRD", 0.01, 1.0)
+			traffic.spawn_at(x + 21.0, lane - 1, -1, 1.0, "JETTA", 0.04, 1.0)
+			traffic.spawn_at(x + 45.0, lane - 1, -1, 1.0, "VANDURA", 0.04, 1.0)
+		"wreck":
+			var w := traffic.spawn_at(x + 14.0, lane + 1, 1, 0.0, "JETTA", -1.0, 1.0)
+			if w != null: traffic.make_wreck(w); w.shell.crash.w = Vector3(0.0, 1.2, 0.0)
+			traffic.spawn_at(x + 11.0, lane, 1, 0.0, "PROBE", 0.001, 1.0)
+			traffic.spawn_at(x - 13.0, lane, 1, 0.0, "BMW", 0.001, 1.0)
+			traffic.spawn_at(x - 24.0, lane + 1, 1, 1.0, "RODEO", 0.04, 1.0)
+
 func _add_rubber_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	rb_timer = Timer.new(); rb_timer.one_shot = true; rb_timer.wait_time = RB_REBUILD_PAUSE; add_child(rb_timer)
 	rb_timer.timeout.connect(_rb_rebuild)
@@ -2532,7 +2666,9 @@ func _simulate(dt: float) -> void:
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
 	var ops := _opponents()
-	lockstep = road != null and not ops.is_empty()
+	traffic.player_horn = snd.horn
+	if Input.is_action_just_pressed("flash"): traffic.player_flash = true
+	lockstep = road != null and (not ops.is_empty() or traffic.active)
 	if lockstep:
 		# with other cars: every car's tick (the player, then the opponents in race order), then the car-to-car
 		# collisions of every pair, once per physics tick (the game's 0x1c878 after all car ticks); the opponents' own
@@ -2549,6 +2685,7 @@ func _simulate(dt: float) -> void:
 			race_end.tick_one(car, i[0], i[1], i[2], shift)
 			_rumble_tick()
 			for o: Opponent in ops: o.ai.tick()
+			if traffic.active: traffic.tick(car, _race_cars())   # the road traffic after the racers (traffic.gd)
 			_collide()
 			_race_tick()
 			if drivelog_on: _drivelog_finish()
@@ -2592,12 +2729,14 @@ func _rumble_tick() -> void:
 ## Car-to-car collisions of this tick (car_collision.gd) and their sounds (the player's sound object plays every
 ## contact once, at the contact point).
 func _collide() -> void:
-	collision.step(_race_cars())
+	if traffic.active: collision.step(_race_cars() + traffic.collide_cars(_race_cars()))
+	else: collision.step(_race_cars())
+	if traffic.active: traffic.after_collisions(collision.last_events)   # a hit traffic car becomes a wreck
 	for e: Dictionary in collision.last_events:
 		if e.sound: snd.car_hit(e.j, e.pos)
 		if (e.a == car or e.b == car) and e.j >= CarCollision.SOUND_GATE: rumble.hit_cars(e.j)   # resting contacts stay quiet
 		for o: Opponent in _opponents():
-			if e.a == o.car or e.b == o.car: o.ai.contact(e.j)   # the AI merges back from where it was put (a light one: holds its track)
+			if e.a == o.car or e.b == o.car: o.ai.contact(e.j_ai)   # the AI merges back from where it was put (a light one: holds its track)
 
 var tick_usec := 0.0                   # lockstep: physics + AI + collisions per tick (us, smoothed; the F3 text)
 
@@ -2683,6 +2822,7 @@ func _reset(player_only := false) -> void:
 		race_start.reset(car)          # race clock 0; with the race simulation the countdown and the start camera
 		for o: Opponent in opponents: o.restart()
 		collision.reset()
+		traffic.reset_window(car, true, _race_cars())   # the windows filled anew around the start (the grid kept free)
 		_race_sync(true)               # the standings start anew (laps, times, order)
 	else:
 		race.reset_car(car)            # his lap count starts again (finished stays finished)
@@ -2707,6 +2847,7 @@ func set_paused(on: bool) -> void:
 	snd.set_paused(on)                       # every voice held where it is (CarSound.set_paused), the SFX bus muted
 	for o: Opponent in opponents:
 		if o.sound != null: o.sound.set_paused(on)
+	traffic.set_paused(on)                  # its honks held too
 	SoundBuses.set_paused(on)
 	fx.set_frozen(on)                        # the particles in the air stand
 	skids.set_process(not on)                # the skid marks' fade clock stands
@@ -2746,6 +2887,7 @@ func _process(dt: float) -> void:
 	if not paused:
 		if not ((perf != null and perf.place()) or (flicker != null and flicker.place())): _simulate(dt)   # (--perf / --flicker place the car themselves)
 		for o: Opponent in opponents: o.place(dt)    # ticked in _simulate (lockstep); without a road nothing
+		traffic.place(car._acc, dt)                    # the traffic's models (between ticks) and its honks
 	ai_lines.update(_opponents())
 	if ai_legend.visible:      # right of the tachometer (about 310 px wide at HUD scale 1 on 900 px of height)
 		ai_legend.offset_left = 16.0 + 310.0 * game_hud.element_scale * get_viewport().get_visible_rect().size.y / 900.0
@@ -2769,6 +2911,7 @@ func _process(dt: float) -> void:
 	_animate_props()
 	_update_camera(fdt, rh)
 	if trail_cam > 0.0 and not paused: _trail_camera(dt)
+	if traffic.active: traffic.cam_eye = cam.global_position   # one more eye of the traffic's "in view" (the start camera ...)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
 	remastered_grass.update(cam_seg)                          # Remastered: grass around the camera (off: nothing)
@@ -2802,6 +2945,7 @@ func _process(dt: float) -> void:
 		for k in opponents.size():
 			var o: Opponent = opponents[k]
 			if o.road != null: debug_map.entries.append({"car": o.car, "kind": "opponent", "slot": k + 1, "info": o.ai.rubber_short()})
+		if traffic.active: debug_map.entries.append_array(traffic.map_entries())
 	_drivelog_overlay()
 	if mark_hide > 0.0:
 		mark_hide -= dt
@@ -2816,6 +2960,7 @@ func _process(dt: float) -> void:
 		if shot_brake and shot_release >= 0:
 			if due and shot_released < 0: shot_released = shot_frames
 			due = shot_released >= 0 and shot_frames == shot_released + shot_release
+		if shot_when != "": due = (shot_frames > 240 and _traffic_shot_due()) or shot_frames == 30000
 		if shot_air > 0: due = car.air_ticks >= shot_air or shot_frames == 600
 		elif shot_air < 0: due = car.air_ticks < 0 or shot_frames == 600
 		if shot_clip >= 0: due = shot_frames >= shot_clip
@@ -2847,7 +2992,7 @@ func _process(dt: float) -> void:
 func _hud_text() -> String:
 	var d := car.dbg
 	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
+	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · L = flash · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
@@ -2858,6 +3003,7 @@ func _hud_text() -> String:
 	if opponent != null and road != null: t += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
 	if opponents.size() > 1 and road != null:
 		t += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	if traffic.active: t += "\n" + traffic.text() + ("; all cars %.2f ms per tick" % (tick_usec / 1000.0))
 	return t
 
 ## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
@@ -2875,6 +3021,9 @@ func _bench_report() -> void:
 		for x in v: m += x
 		print("FXBENCH %-14s mean %8.2f  p50 %8.2f  p99 %8.2f  max %8.2f" % [names[i], m / v.size(), v[v.size() / 2],
 				v[mini(v.size() - 1, int(v.size() * 0.99))], v[-1]])
+	if traffic.active:
+		print("FXBENCH traffic at the end: %d cars, %d drawn; %s" % [traffic.cars.size(),
+				traffic.cars.filter(func(c: TrafficCar) -> bool: return c.node != null).size(), traffic.lights.text()])
 	var line := "FXBENCH series (30-frame means: frame ms / puffs / gpu ms):"
 	for k in range(0, bench.size(), 30):
 		var a := Vector3.ZERO; var n := 0
@@ -3181,6 +3330,7 @@ func _tunnel_light(dt: float) -> void:
 	track_lights.update(cam, seg, t, dt)
 	# Reloaded: the dashboard of the cockpit view takes the light measured by its probe (cockpit.gd)
 	if cockpit.loaded(): cockpit.update_light(dt, scene_light, cam)
+	if traffic.active: traffic.set_daylight(1.0 - t, 1.0 - dark)
 	if car_mesh != null:
 		car_mesh.set_daylight(1.0 - t, 1.0 - dark)
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
@@ -3203,7 +3353,7 @@ func _car_shade(dt: float) -> void:
 ## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
 ## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
 ## shadow copies of the props ahead. Every opponent's lights too (Opponent.step_lights: the same settings and scene,
-## its own segment's tunnel switch, beam shadows only near the camera; no prop copies).
+## its own segment's tunnel switch, beam shadows only near the camera; no prop copies), and the traffic's (traffic_lights.gd).
 func car_light_target() -> float:
 	return CarLights.target(scene_light.dark and road != null, car_lights.auto_amount if road != null else 0.0)
 
@@ -3211,6 +3361,7 @@ func _car_lights(dt: float) -> void:
 	CarLights.haze = maxf(scene_light.haze_now, 0.0) if road != null else 0.0   # the fog cones (after _tunnel_light)
 	for o: Opponent in _opponents():
 		o.step_lights(dt, scene_light.dark and road != null, car_lights.scene_head, cam.global_position)
+	if traffic.active: traffic.lights.step(dt, traffic.cars, road, scene_light.dark, car_lights.scene_head, cam.global_transform)
 	if car_mesh == null: return
 	car_lights.auto_update(road, car.segment, car.timer_ticks)     # game time: the car's physics ticks
 	car_lights.step(dt, car_light_target())
@@ -3376,7 +3527,7 @@ func _drivelog_setup() -> String:
 	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
 		road.track_name if road != null else "flat", variant if variant != "" else "-", pc, int(car.auto_shift),
 		int(car.abs_option), int(car.tc_option), int(race_start.enabled), _opponents().size(), CarModel.TICK,
-		race.laps, commit if commit != "" else "-"]
+		race.laps, commit if commit != "" else "-"] + (" traffic=%.1f/%.1f traffic_seed=%d" % [traffic.density_own, traffic.density_onc, traffic.seed_] if traffic.active else "")
 
 func _drivelog_flush() -> void:
 	if drivelog_file == null or drivelog_buf.is_empty(): return
@@ -3422,6 +3573,7 @@ func _drivelog_finish() -> void:
 		t += "," + (_drivelog_opp(ops[k]) if k < ops.size() else ",".repeat(DRIVELOG_O_COLS.size() - 1))
 	drivelog_buf.append(t)
 	drivelog_pend = ""
+	if traffic.active: _drivelog_traffic()
 	_drivelog_events(ops)
 	if drivelog_buf.size() >= DRIVELOG_FLUSH: _drivelog_flush()
 
@@ -3452,6 +3604,29 @@ func _drivelog_opp(o: Opponent) -> String:
 		_dl(rc.cap, "%.2f"), _dl(rc.follow_cap, "%.2f"), ai.target_at(f), ai.rb_k, ai.rb_gap,
 		ai.strength_eff(), c.grip_scale, c.power_scale, ai.speed_factor(), rel[0], rel[1], rel[2], rel[3],
 		_b64(drivelog_ostate(c))] + tcols
+
+const DRIVELOG_TRF_NEAR := 150.0   # m along the road: the traffic cars this close to a racer are in the '#trf' line
+
+## With road traffic: '#trf <tick> <car>;<car>...' after the tick's data line, the traffic cars within DRIVELOG_TRF_NEAR m
+## (along the road) of any racer, after the traffic's tick and the collisions. Per car
+## `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`: its spawn number (the contacts' name), +1 the player's
+## direction / -1 oncoming, its lane (`<from>><to>` while it changes lanes), state D drive / P pass (Pb returning,
+## Pa aborted) / S shaken by a hit (driving) / W wreck, fractional node, lateral (m right of the node line), world speed
+## along its direction and across (m/s), its lateral offset in the lane (evading, yielding). No line without traffic (the
+## log is as before).
+func _drivelog_traffic() -> void:
+	var parts := PackedStringArray()
+	for q: TrafficCar in traffic.cars:
+		var near := false
+		for p: TrafficCar in traffic.proxies.values():
+			if absf(p.x - q.x) <= DRIVELOG_TRF_NEAR: near = true; break
+		if not near: continue
+		var st := "W" if q.state == TrafficCar.State.WRECK else ("P" + ("a" if q.pass_abort else ("b" if q.pass_back else "")) \
+			if q.state == TrafficCar.State.PASS else ("S" if q.shaken_t > 0.0 else "D"))
+		var ln := str(q.lane) + (">%d" % q.lane_to if q.lane_to >= 0 else "")
+		var f := float(q.seg) + clampf((q.x - traffic.cs[q.seg]) / maxf(traffic.slen[q.seg], 0.01), 0.0, 1.0)
+		parts.append("t%d:%s:%d:%s:%s:%.2f:%.2f:%.1f:%.2f:%.2f" % [q.serial, q.model, q.dir, ln, st, f, q.d, q.v, q.vd, q.offset])
+	if not parts.is_empty(): drivelog_buf.append("#trf %d %s" % [drivelog_tick, ";".join(parts)])
 
 ## Event lines of this tick ('#ev <tick> <kind> key=value ...', values without spaces): contacts, the green light, the
 ## player's finish; per opponent the tactics' decisions with a choice ('#cand'), plan changes (+ a '#path' snapshot),
@@ -3553,13 +3728,15 @@ func drivelog_mark() -> void:
 func _mark_toast(t: String) -> void:
 	mark_label.text = t; mark_label.visible = true; mark_hide = 2.0
 
-## "player", "o<k>" or "" for a car of the race.
+## "player", "o<k>", "t<n>" (a traffic car: its spawn number, as in the '#trf' lines) or "" for a car of the race.
 func _drivelog_name(c: CarModel) -> String:
 	if c == null: return ""
 	if c == car: return "player"
 	var ops := _opponents()
 	for k in ops.size():
 		if (ops[k] as Opponent).car == c: return "o%d" % k
+	for q: TrafficCar in traffic.cars:
+		if q.shell == c: return "t%d" % q.serial
 	return "?"
 
 ## The player's car `p` against the AI `ai` after the tick: [bumper gap along the road (m, < 0: overlapping), lateral

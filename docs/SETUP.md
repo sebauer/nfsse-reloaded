@@ -58,7 +58,7 @@ godot --path .
 
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
-Controls: arrows (W / S / D are no driving keys), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `C` = next view (cockpit, in-car, chase near, chase far),
+Controls: arrows (W / S / D are no driving keys), `A` / `Z` = shift up / down, `T` = automatic / manual gearbox, `Space` = handbrake, `N` + `Shift` = nitro (only with the "NITRO cheat" checkbox on), `B` (held) = look back (Reloaded, switchable), `R` = reset, `H` = horn, `L` = headlight flash (road traffic ahead in your lane makes room, docs/TRAFFIC.md), `C` = next view (cockpit, in-car, chase near, chase far),
 `F1` = game settings panel (car, track and its texture variant; under them "Configure Race…" (popup: Time trial, Duel against one AI opponent or Single race against 7: track, variant, laps (circuits: 1 ... 16, default 2), your car, opponent car, strength 0.6 ... 1 and the "Rubber band" checkbox (default on; docs/AI_DRIVER.md "Rubber band"); "Start race" turns the race simulation on and restarts with the countdown; the HUD shows the race position "n/N" and on circuits "LAP x/y", and after the player's finish a results table opens (place, car, time, gap, best lap; Enter / Escape close it)) and "Cancel Race" (enabled only during a race: back to free driving, opponent removed); below them nine tabs (see "Game panel" below), each a page of collapsible groups (the tab's first group open, the others folded; tab and groups keep their state while the program runs); open at startup, right edge below the game HUD's bar), `F2` = physics
 panel of the car (PBS sliders, Reload / Reset / Export JSON and the status line; closed at startup, beside the game
 settings panel), `F3` = Reloaded's debug overlay (top left below the game HUD's bar; cycles off -> debug text + FPS
@@ -66,13 +66,14 @@ line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `
 (debug_map.gd, on at startup, `--nodebugmap` hides it: the whole track at the left below the debug text and above
 the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a small dot in
 the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
-white ring; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
-key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), `I` = inspection camera (below), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn, Start = pause). `P` = the game's pause (gamepad: Start): everything stands (every car, the race clock and countdown, particles, skid marks, animated props and lights) and every sound goes silent; the game's box "PAUSED" over the frozen picture; the panels, `C`, `F3`, `F4`, `F8` and `M` keep working, the driving keys do nothing; not during a load or over the results table, a load or a new race ends it.
+white ring, road traffic as smaller plain grey dots below them; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
+key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), `I` = inspection camera (below), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn, LB = headlight flash, Start = pause). `P` = the game's pause (gamepad: Start): everything stands (every car and the road traffic, the race clock and countdown, particles, skid marks, animated props and lights) and every sound goes silent; the game's box "PAUSED" over the frozen picture; the panels, `C`, `F3`, `F4`, `F8` and `M` keep working, the driving keys do nothing; not during a load or over the results table, a load or a new race ends it.
 Game panel (`F1`, main.gd `_panel_tabs` / `_group`; Reloaded labels in yellow; tooltips explain each row and name its
 command line option). Tabs and their groups ("Advanced: ..." = developer / tuning rows, dimmer title, folded at
 startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `verify/panel_rows.gd` lists every row):
 - **Driving**: "Gearbox & aids" (automatic gearbox, ABS, traction control), "Steering & gamepad" (keyboard steering × 2,
-  fix steering overflow, gamepad rumble), "Opponents" (opponent strength, status), "Cheats" (rally mode, NITRO),
+  fix steering overflow, gamepad rumble), "Opponents" (opponent strength, status),
+  "Road traffic" (density in your direction and oncoming; docs/TRAFFIC.md), "Cheats" (rally mode, NITRO),
   "Advanced: rubber band" (the rubber band's knobs, "Reset to defaults", "Clear AI cache"; docs/AI_DRIVER.md "Rubber band").
 - **Camera**: "Camera & views" (camera, look back with B, classic crash camera, camera pan).
 - **Sound**: "Volume" (effects volume, sound view), "Mixer" (one slider per bus group, "Reset mixer"), "Tunnel" (smooth
@@ -152,7 +153,9 @@ then full throttle straight on until the shot; race screenshots, e.g. the result
 clock 310; docs/AI_DRIVER.md), `--field` (a single race: the 7 cars other than the player's as AI opponents, in the
 game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7, on the game's staggered grid, the player last;
 docs/AI_DRIVER.md "Full field"), `--opponents=<CAR>,<CAR>,...` (the same with these 2 ... 7 cars in this order; one car
-= `--opponent=`), `--strength=`, `--norubber` and `--nodefend` apply to every opponent, `--laps=<n>` (circuits: laps of
+= `--opponent=`), `--strength=`, `--norubber` and `--nodefend` apply to every opponent, `--traffic=<n>` (road traffic on
+the open roads, cars per km and direction, 0 ... 20, 0 = off; default 4, headless runs 0; race setup and panel Driving → "Road traffic";
+docs/TRAFFIC.md, also `--trafficseed=`, `--trafficscene=`, `--shotwhen=`, `--lat=` for screenshots there), `--laps=<n>` (circuits: laps of
 a race, 1 ... 16, default 2; as the race setup's "Laps"; free driving has no lap limit; docs/PORT_STATUS.md "Laps and the
 finish on circuits"), `--ailines` (debug: the opponents' racing line in green and the path the driver steers to over the next 150 m: cyan on the line, orange passing, yellow alongside (leaving room), red defending, violet on a blocked road (tight gap / gravel / push), magenta while merging back; ai_lines.gd; panel HUD & Debug → "Debug views" → "Show AI lines", with a label under it naming what the opponent does), `--strength=<s>` (the opponent's driving strength, AiDriver.strength, 0.3 ... 1, default
 0.88), `--norubber` (the opponent's rubber band off; default on, also the race setup's "Rubber band" checkbox; the F3

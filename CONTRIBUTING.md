@@ -26,7 +26,7 @@ Rules:
 
 | folder | contents |
 |---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `traffic/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
 | `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `reimagined/` |
 | `assets/` | fonts, effect shaders and textures, the models and textures of Remastered and Reimagined |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
