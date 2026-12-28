@@ -2205,9 +2205,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   sun); the other sun highlights on the car (glass, chrome, trim, lenses, tyres) are capped and knee'd terms
   (`COAT_SUN_KNEE`, 1.5 towards 4) instead of Godot's light specular (`specular_disabled`, `SUN_SPEC_GLSL`); faded
   out on faces turned from the sun, and all of them gone in the sun's shadow (see "Sun highlights in the shade"
-  below). Metallic flakes (`FLAKES_DEFAULT` 0.3): a wide sun lobe (`FLAKE_SIZE` 0.35 rad)
-  in the paint's colour under the coat; up close, where a `FLAKE_CELL` (4 mm) cell of the model covers more than
-  about a pixel, single flakes (random normal per cell, tilt `FLAKE_TILT`) sparkle. Probe resolution: Godot renders
+  below). Metallic flakes (`FLAKES_DEFAULT` 0.3): fine glitter around the sun's reflection under the coat (see "Metallic
+  flakes, fine glitter" below); without the metallic base coat also a wide sun lobe (`FLAKE_SIZE` 0.35 rad) in the paint's
+  colour. Probe resolution: Godot renders
   a probe in `UPDATE_ALWAYS` only with a reflection atlas of 256 px (a larger atlas prints "ReflectionProbes set to
   UPDATE_ALWAYS must have an atlas size of 256"), so the probe stays at Godot's default 256; the sharpness of the
   reflection is limited by the model's smoothed normals more than by the probe. With the probe off
@@ -2315,10 +2315,28 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   0.10; 0.6 until 2026-12-27) / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 1 (smooth like a
   coat). Chrome has roughness 0.03 there since 2026-12-27 (polished, the owner's decision; before 0.3), specular and metallic as
   before. It mirrors as much as its texel is bright, and the cars' chrome texels are dark (0.01 ... 0.04 linear, exhaust
-  tips), except TRAFFC's sill strips (0.6). The flakes' sparkle up close is in the paint's
-  hue at full value (30 % white) × `FLAKE_SPARK` 0.25 instead of × the paint colour (on dark paints it was invisible).
+  tips), except TRAFFC's sill strips (0.6). The flakes' sparkle is in the paint's
+  hue at full value (30 % white) instead of × the paint colour (on dark paints it was invisible); its strength since
+  2026-12-28: "Metallic flakes, fine glitter" below.
   The car fill light reaches the tyres' outer faces too. The same in every scene and in tunnels; the lamp reflections (`LIGHT_GLSL`) and the tunnel look keep the old class and wheel values
   (`MAT_PARAMS`, the old rim mask), so no lamp gets brighter in any class.
+- Metallic flakes, fine glitter (2026-12-28, `FLAKE_GLSL`; before: one flake per 4 mm cube of the model, a few coarse,
+  angular splinters right at the sun's glint). Sun only, shadowed with the glint (`sun_hl`), so no flake shines in the shade.
+  - A flake is a small round mirror in a cell of a grid on the body (projected along the largest axis of the normal, measured
+    on the surface, so it stays round on slopes), with its own size, place and tilt from an integer hash. It shines when its normal
+    is within about `FLAKE_LOBE` 0.1 rad of the half vector of sun and eye. The tilts are Gaussian (`FLAKE_TILT` 0.13 rad):
+    many flakes shine at the sun's reflection, ever fewer around it, none beyond 3.5 × the tilt (there the work is skipped too).
+  - Size: `FLAKE_CELL` 1.1 mm is the finest grid, flakes 0.5 ... 1 mm across. They would be smaller than a pixel
+    from little more than half a metre, and flicker. So a grid is only used down to about `FLAKE_PIXELS` 2.5 pixels per cell (by
+    the longer axis of the pixel's footprint), beyond that the next one, twice as coarse, fades in for it (after Zirr & Kaplanyan 2016,
+    "Real-time Rendering of Procedural Multiscale Materials"). A dot of the coarser grid stands for four times as many real
+    flakes, whose sparkle averages out: half the strength per step. Fine glitter up close, a faint grain at a few metres,
+    nothing but the sheen from the chase camera, without a visible step. Two grids lie over each other, the second turned and 1.3 × as coarse.
+  - Strength: the paint's hue at full value, 30 % white, × `FLAKE_SPARK` 2.5 × (the paint's largest channel, linear) ^ 0.35.
+    One strength for all paints was a grey veil on the black Diablo and invisible on silver.
+  - The overall brightness stays: mean luminance of the sunlit fender from 1.2 m +0.5 % (silver NSX) ... +2.8 % (original CZR1),
+    black Diablo +1.3 %, unchanged from the chase camera.
+  - `flake_on` (a uniform per material, 1) = 0 takes the flakes off for a solid paint; the metallic base coat stays.
 - Metallic base coat (2026-12-27, every car; "Metallic base", `--metalbase=<k>`, 0 ... 1,
   default 1, 0 = the paint above, unchanged). Why: without its reflections the body was one evenly
   lit colour (plain Lambert under a nearly uniform ambient: bonnet, fenders and sides about equally bright), and the up-facing
@@ -2332,7 +2350,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     levels come from the sky's colours (`sky_top`, `sky_horizon`) and a road of `METAL_GROUND_ALBEDO` 0.08 in the
     scene's light, compressed (`METAL_ENV_CONTRAST` 0.6, `METAL_ENV_RANGE` 0.6 ... 2) and neutral (`METAL_ENV_SAT`
     0; the ambient has a colour already). With 0.18 as ground AL1's road was twice as bright as its sky picture and lit the
-    car from below. The lobe replaces the flakes' coloured sheen; their sparkle up close stays.
+    car from below. The lobe replaces the flakes' coloured sheen; their glitter up close stays.
   - Dark paints (largest channel below `METAL_FLAKE_RANGE` 0.03 ... 0.15, linear) get `METAL_FLAKE` 0.003 more lobe
     reflectance, 60 % neutral (`METAL_FLAKE_WHITE`), the rest in the paint's hue. It follows the lobe, so it draws the form
     instead of an even grey (0.006 did read as a grey veil on the Diablo), and being the same amount on every
