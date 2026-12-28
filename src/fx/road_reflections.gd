@@ -27,7 +27,7 @@ extends CompositorEffect
 ## The road's tag in the normal-roughness buffer. Godot stores roughness × 127 / 255 in 8 bits; the road strips
 ## (TrackMaterial road_tag) write one of the values 126 ... 122 (roughness 0.992 ... 0.961), which nothing else on the
 ## track uses: every other surface has 127 (roughness 1: track, props, particles, marks) or at most 121 (0.95: the cars,
-## Reimagined's ground, held there). The five values are the gloss at that pixel, 0 ... 1 (TrackMaterial road_grain_at: the
+## Remastered's ground, held there). The five values are the gloss at that pixel, 0 ... 1 (TrackMaterial road_grain_at: the
 ## grain; 0.5 = the mean), dithered in between by the material, averaged over the neighbours here. A surface that is not
 ## level (LEVEL_MIN) is no road whatever it wrote (a prop's roughness texture).
 const ROAD_TAG_8 := 126.0
@@ -365,7 +365,7 @@ func _init_rd() -> void:
 	_near = _rd.sampler_create(sn)
 
 ## Every drawn frame (PostFx._pre_draw): the haze over the road, and a new sky (another track, variant, look; the sun
-## slider turns Reimagined's) read back from its radiance map, once.
+## slider turns Remastered's) read back from its radiance map, once.
 func update(env: Environment, sun: DirectionalLight3D) -> void:
 	if sun != null and sun.is_inside_tree():
 		sun_dir = PostFx.sun_view_dir(sun.global_transform.basis.z.normalized(), CarMesh.sky_material)

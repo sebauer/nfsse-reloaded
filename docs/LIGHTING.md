@@ -245,14 +245,14 @@ T: 24.6° was the dome's top, its centre is at the light's 20°).
 `DAY_SCENE` (scene_light.gd) lays the light of the day tracks and the night track TR4 over their `LIGHT_SCENE` entries: a
 warm lower sun, a cool weaker ambient (shadows cooler and deeper), a thin haze, lamps that carry the night road.
 
-It is a table of its own because the `"<T>/T"` entries and Reimagined's look inherit the track's `LIGHT_SCENE` entry and
+It is a table of its own because the `"<T>/T"` entries and Remastered's look inherit the track's `LIGHT_SCENE` entry and
 must not get these values. On the tracks of the table below, `LIGHT_SCENE` (the tables above and in 3.1 / 3.5) is therefore only
-the base of the T variant (its cockpit reference included, 1.9) and of CL1's Reimagined looks, and holds what day and T share (fog zones, grade, `road_gloss`):
+the base of the T variant (its cockpit reference included, 1.9) and of CL1's Remastered looks, and holds what day and T share (fog zones, grade, `road_gloss`):
 tune the day in `DAY_SCENE`. TR4 and TR5 have no T; TR5's entry and TR4's `haze_color` and `cockpit` show nowhere.
 "Before" below = the light until 2026-12-27, those `LIGHT_SCENE` values alone.
 
 - **Where:** the standard textures and R (the same painted sky). Unchanged: every T variant, TR3, TR7, the test ground, and a
-  track with a Reimagined look while Reimagined is on (CL1, "current" too; `SceneLight.look_track`).
+  track with a Remastered look while Remastered is on (CL1, "current" too; `SceneLight.look_track`).
 - **How:** `light_scene` merges `day_fields(track)` = `DAY_PRESET` + the track's fields, so everything that reads the scene's
   light follows: props, cars and their coat glint, particles, mirror, road reflections, the props' sun-facing shadow
   copies. Nothing is tuned a second time.
@@ -394,8 +394,8 @@ paint reflects more than a real coat would: "Coat reflection" (`COAT_SKY_GAIN`) 
 F0 0.12 (1 = physical 0.04; at 2 the face-on panels mirror the probe twice as strongly). Since 2026-12-27
 ("probe at maximum", the owner's decision) the paint shows this real reflection alone, without the painted sky it had on top until
 then, and so do glass and lamp lenses (`MAT_LOOK`; GRAPHICS.md "Probe at maximum"). The sky picture (`coat_sky_lod`: the track's horizon
-picture mapped like the sky, main.gd `HORIZON_SHADER`; the test ground: a gradient `SKY_GRADIENT`; with Reimagined the HDRI sky as
-`reimagined_material.gd` `SKY_SHADER` draws it, without its sun disc) is only read for the coat limit's estimate and for the
+picture mapped like the sky, main.gd `HORIZON_SHADER`; the test ground: a gradient `SKY_GRADIENT`; with Remastered the HDRI sky as
+`remastered_material.gd` `SKY_SHADER` draws it, without its sun disc) is only read for the coat limit's estimate and for the
 opponents' less blue sky (`sky_swap`).
 
 The paint's base colour stays readable: it is only × (1 − the
@@ -452,13 +452,13 @@ light, so the probe returns much more light than AL1's deep blue sky, dark aspha
 y' = y up to the knee k, above it k + (y − k) / (1 + (y − k) / k) (slope 1 at k, at most 2 k), y = the linear
 luminance of the environment in the reflection direction. Godot's path reflects the probe, which a spatial shader
 cannot read, so y is estimated from the sky as the probe sees it (`env_est`: the horizon picture mapped like
-`coat_sky_lod`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with Reimagined's HDRI sky
+`coat_sky_lod`, plus the sky's horizon fog; below the horizon the picture's bottom rows; with Remastered's HDRI sky
 its horizon × `SKY_GROUND_EST` 0.4, car_mesh.gd). The coat's F0 on Godot's path
 is × y' / y; the coat's reflectance that darkens the base colour stays.
 In every scene (until 2026-12-27 off in "dark" ones): the estimate is the scene's own sky. In tunnels it goes with the depth (none from 75 m on); the
 factor is ≤ 1, so nothing gets brighter. Glass and lenses are not limited. The sun glint, the flakes and the lamp term (`LIGHT_GLSL`) are not limited.
 At grazing angles the limit is weaker than y' / y (Godot derives f90 = min(50 f0, 1) from the scaled F0). Panel "Coat
-limit", `--coatknee=<k>`, 0 ... 1, default 0.05, 0 = off (0.12 until 2026-12-27); in units of the horizon picture: with Reimagined's
+limit", `--coatknee=<k>`, 0 ... 1, default 0.05, 0 = off (0.12 until 2026-12-27); in units of the horizon picture: with Remastered's
 HDRI sky the knee is × `COAT_KNEE_HDRI` 2.5 (0.12 gives 0.3; at 0.12 the brighter HDRI clamped the clouds out of
 bonnet and roof, review in `workspaces/paint-review/review.md`). From 9aaece7 until the coat fix (2026-12-18) the
 default was 0.3 for both looks, and the classic roof / boot mirrored the picture's clouds near full strength. Measured (boot lid and roof, the paint pixels of a 120 ×
@@ -1589,7 +1589,7 @@ Panel "Eye adaptation" (Post FX → "Look & exposure") 0 ... 2 (`--exposure=<k>`
 `{"gain": Color, "lift": Color}` (per-channel curve out = lift + in × (gain - lift), a 256-wide GradientTexture1D as the
 colour correction: gain tints the highlights, lift the shadows; default white / black). Applied after the tonemapper
 to the whole frame including the painted sky and the mirror. Panel "Colour grade" 0 ... 2 moves every value that far
-from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (Reimagined's postcard grade,
+from neutral (`--grade=<k>`, `--nograde` = 0). Two more fields since 2026-12-18 (Remastered's postcard grade,
 GRAPHICS.md "Look variants"): `"green_sat"` = × the saturation of the yellows and greens (hue 50 ... 150°, soft
 edges) and `"green_hue"` = a hue shift of the greens in degrees (negative = towards gold; in full from 75 to 140°,
 none below 50 and above 165°; value and saturation kept). With either set the curve and both go into one 3D lookup
@@ -1614,7 +1614,7 @@ it (a sharp patch around the own car); it does not suit a racing game with other
 
 #### 1.11.7 Look: Classic / Modern (post_fx.gd `LOOK_*`, vignette.gd, 2026-12-16)
 
-With Reimagined (`--reimagined`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
+With Remastered (`--remastered`) a track's look variant can lay its own `LIGHT_SCENE` fields over the track's
 (`SceneLight.look_scene`, read by `light_scene()`), replace the track's grade and set the film curve (`PostFx.tone`:
 tonemapper, white, AgX contrast, × the exposure). All of it is listed in one place: GRAPHICS.md "Look variants".
 
@@ -1680,7 +1680,7 @@ Cost: the vignette is one in-place compute pass (negligible); AgX costs the same
 
 #### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16; rough sheen and grain 2026-12-27)
 
-Reloaded only, Classic and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
+Reloaded only: Classic, Remastered and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
 towards grazing views, and its stones break that sheen up near the camera. The owner's words: a rough structure and yet a
 diffuse reflection. A first version of 2026-12-27 (edd66d6: roughness down to 0.12, a water film on CL3 T and in CY1's tunnel, traced
 outlines of rock, lamps and tail lights) looked wet and was dropped. TR4 keeps its flat road of 2026-12-17.
@@ -1694,8 +1694,15 @@ road itself 35°). Result on the 16 tracks checked (all but AL22): strips 4 and 
 places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoulders, verges, walls and terrain never.
 `TrackMaterial.apply_to` gives those meshes the road variant of `TRACK_SHADER` (placeholders 2, 4 and the slot of
 `TRACK_LIGHT`, the shared `light()`; its own material per glb material, meta `track_mat_<V>_road`); the skid marks
-take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") shares the sheen, the tag and the
+take `TRACK_LIGHT` with the slot empty (matte). Remastered (`--remastered`, GRAPHICS.md "Remastered") shares the sheen, the tag and the
 reflections (`TrackMaterial.ROAD_FUNCS`); its asphalt's own roughness and normal map are the grain there, without the stones.
+
+**Roads with their own grain** share two more pieces: `ROAD_OWN` (fragment: roughness map -> gloss, tag, `m_rough`) and `ROAD_GLOW` (the sheen on that
+roughness and normal, in `TRACK_LIGHT`'s slot). Remastered's strips use them, and so does Reimagined's road (docs/REIMAGINED.md): `corridor.gdshader` is one
+surface from wall to wall and only its asphalt is road. `TrackMaterial.with_road(code, mean)` puts the shared road into such a shader file: it defines `ROAD_LIT`,
+fills in `ROAD_OWN` and appends `light()`; the shader scales `road_s` by its share of asphalt and keeps everything else at 0.95 or below. There the sun and
+the lamps keep Lambert's diffuse, as the ground beyond the walls has it, and what is not road keeps Godot's own highlight (`plain`). The material joins `road_extra`, so all panel knobs reach
+it. Wheel tracks, seals, lids and paint are at most 0.04 smoother than the asphalt (0.524), which nobody can take for a mirror. Tag range: `ROAD_GRAIN_OWN`, as Remastered.
 
 **Grain** (`road_grain_at`, changed 2026-12-28): a pattern of stones around 0, part of the surface. It varies the texture's brightness,
 × 1 + `ROAD_GRAIN` 0.27 × pattern (mean 1, standard deviation about 7 %, painted lines half), so it shows in every light: sun, shade and SDFGI's light,
@@ -1715,8 +1722,8 @@ At 7.5 cm they read as cobbles, at 3 cm with hard edges as a mosaic. Every size 
 
 **The tag.** The reflection pass sees no material, only depth and Godot's normal-roughness buffer. `ROUGHNESS` of the
 road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss
-from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Reimagined, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
-values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Reimagined, the water and the car paint
+from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Remastered, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
+values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Remastered and Reimagined, the water and the car paint
 are held at 0.95 or below. `StandardMaterial3D` props with a roughness texture cannot be held; the pass takes only surfaces less than about 45°
 from level (`LEVEL_MIN` 0.7) with a road neighbour. The tag survives MSAA (checked with 4x: the resolve picks one sample, it does not
 average). `SPECULAR` stays 0: Godot's own path would show SDFGI's coarse voxels instead of the sky.
@@ -1759,7 +1766,7 @@ composite (full resolution, in place): × Karis' analytic environment BRDF (F0 0
 The blur is what makes it a sheen: the rock beside CL3 T's road is a broad warm veil, not an image; lamps and cars leave no outline.
 
 - **The sky** (`bake_sky`): the upper half of the radiance map, 128 × 32, read back once per load (and when the sky changes: another variant,
-  Reimagined's sky, the sun slider turning it), so both sky shaders keep their own orientation and energy. The painted day
+  Remastered's sky, the sun slider turning it), so both sky shaders keep their own orientation and energy. The painted day
   skies are strongly saturated and would turn the road blue. A colour bluer than the track's ambient at half its saturation goes `SKY_CALM` 85 % of the way to
   that hue at the same luminance, a warmer one stays, as SDFGI's sky tint (1.11.10) but per texel: sunsets stay warm.
 - **A low sun's path** (`sun_path`; full below 8° elevation, none above 20°, `SUN_LOW`; there `light()` with its shadow takes over): the sun's GGX highlight
@@ -1772,7 +1779,7 @@ The blur is what makes it a sheen: the rock beside CL3 T's road is a broad warm 
   where a ray leaves the picture. Outside the picture this is a guess from its edge.
 
 **Car paint.** The "Reflect scenery" probe draws the road's material. Sheen, grain and film are left out
-there (`ROAD_MAIN`: only cameras that draw `ReimaginedMaterial.DETAIL_LAYER`, which the probe does not) and in SDFGI's voxel
+there (`ROAD_MAIN`: only cameras that draw `RemasteredMaterial.DETAIL_LAYER`, which the probe does not) and in SDFGI's voxel
 pass: both get the road of 2026-12-17. The reflection pass runs on the main camera only.
 
 Why not Godot's own SSR (`Environment.ssr_enabled`): it works on every surface with roughness below 0.6, so it also
@@ -1881,7 +1888,7 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
   the flat ambient (`ambient_light_color` × `ambient_track`) / luminance of the sky's light from above (read once per
   track load, `RenderingServer.sky_bake_panorama`) × the slider; the `light_indirect_energy` of the sun and the track
   lamps is divided by the same factor, so their bounce keeps its size. AL1's and AL3's dark blue skies need 5.4 and
-  5.2 (`LEVEL_MAX` 16; the first round's 4 left them a quarter too dark). On CL1 Reimagined (film curve) the open road
+  5.2 (`LEVEL_MAX` 16; the first round's 4 left them a quarter too dark). On CL1 Remastered (film curve) the open road
   still came out about 10 % brighter in the first round, before the tint.
 - **Hue** (`_apply_tint`, "SDFGI sky tint"): the painted skies are far more saturated than a real sky's light (blue / red
   AL1 13, AL3 11, CY1 3.2), which turned roads and shadows blue or turquoise. The light is moved towards the track's
@@ -1932,7 +1939,7 @@ cost on tracks with tunnels is not measured; the canyon of AL3 T (below).
 - **What is voxelised** (`_tag`): Godot takes every `GeometryInstance3D` with `gi_mode` STATIC, its default. While
   SDFGI is on everything is set to DISABLED (it still receives the light) except the track's own surfaces without
   the water and the fences, the near distant landscape and the 3D models / two-sided bitmaps of at least `PROP_MIN`.
-  Cars, particles, grass, trees, Reimagined's props and posts stay out.
+  Cars, particles, grass, trees, Remastered's props and posts stay out.
 - **Shaders in the voxel pass:** it runs the whole fragment(): ALBEDO and EMISSION are stored (the painted lamps
   light their surroundings), light() is not used. The lit side of a voxel comes from the vertex normal, and the
   converter's track meshes have theirs pointing inwards: the track shaders turn it over in an orthogonal pass (else
@@ -1945,7 +1952,7 @@ Settings: cells of 0.4 m, 5 cascades (410 m), Y scale 75 %, bounce 0.5, no occlu
 frames to converge. At 300 km/h the first cascade (±26 m) scrolls about 26 times a second; 0.2 m would double that
 for detail the speed hides, and with 4 cascades the fade would sit at 140 m, in plain sight on a wide track.
 
-Cost (CL1 Reimagined, FSR 2, driving 150 km/h, seg 12 / 330, `--perf=sdfgi`, median GPU ms): 2560x1440 +0.5 / +0.7,
+Cost (CL1 Remastered, FSR 2, driving 150 km/h, seg 12 / 330, `--perf=sdfgi`, median GPU ms): 2560x1440 +0.5 / +0.7,
 5120x1440 +0.8 / +0.9; the frames in which a cascade scrolls about +1.0 ... 1.8 (95th percentile).
 
 ## 2. Every knob
@@ -1971,7 +1978,7 @@ game into the constants or data files.
 | Tunnel ambient per track | `LIGHT_SCENE` field `"tunnel_ambient"` (`SceneLight.tunnel_amb_min`, set by `apply`) | missing = `TUNNEL_AMBIENT_MIN`; **CY2 0.5** (first guess 2026-12-07, also CY2 T / R) | 0 ... 1 | replaces `TUNNEL_AMBIENT_MIN` for that track (a variant entry may override it) | darkness ramp `TUNNEL_DARK_*` unchanged: CY2's short tunnels (48 ... 73 m) get at most 0.27 of it, the 1058 m tunnel the full value from about 75 m in | edit the table | screenshot CY2 seg 717 |
 | Ambient colour | `AMBIENT_COLOR`, per scene `LIGHT_SCENE.ambient_color` | white | colour | tint of shadows | not the sky (a horizon picture does not tint the track); the variant presets set a warm / grey one | constant / table | - |
 | Track light scene | `LIGHT_SCENE` | TR3 {ambient 0.75, sun 3.684, haze 0.004, sun_rot (-12, -180, 0)}, TR5 {sun_rot (-22, 0, 0), sun 1.531}, TR4 {ambient 0.6, sun 1.0, haze 0.0025, haze_color}, haze 0 on AL1/AL2/AL22/AL3/CY1/TR2 (AL2 / AL22: a lake fog zone over it); others 1.0; variant entries "<T>/T" (3.6) | fields `ambient`, `sun`, `brightness` (1.0), `contrast` (0.0), `bloom`, `haze`, `haze_color`, `fog_zones` (2.5), `sun_rot`, `sun_color`, `ambient_color`, `shadow_min` (× the "Low-sun shadow" d, 1.0; TR7 T 0); variant entries also `preset` | per-track factors, see 1.1; variants 1.7 | sliders multiply / add on top | edit the table | `verify/shadow_contrast.gd` (iterates every listed track and variant) |
-| Day light | `SceneLight.DAY_PRESET`, `DAY_SCENE`, `day_on`, `day_fields` | table in 1.1.3 | fields as `LIGHT_SCENE`, plus `lit`, `preset` | the light of the day tracks and TR4 over `LIGHT_SCENE` | standard and R only; not TR3, TR7, T, Reimagined's looks | edit the tables | `verify/day_light.gd` |
+| Day light | `SceneLight.DAY_PRESET`, `DAY_SCENE`, `day_on`, `day_fields` | table in 1.1.3 | fields as `LIGHT_SCENE`, plus `lit`, `preset` | the light of the day tracks and TR4 over `LIGHT_SCENE` | standard and R only; not TR3, TR7, T, Remastered's looks | edit the tables | `verify/day_light.gd` |
 | Sunlit level | `DAY_PRESET.lit`, per track `DAY_SCENE.lit` | 1.08 | > the ambient's luminance | luminance of level sunlit white ground; the sun's factor follows from it | colours, elevation and ambient change the shadows, not this level | table | `verify/day_light.gd` prints the energies |
 | Variant presets | `LIGHT_PRESETS` | evening, overcast (1.7) | fields as `LIGHT_SCENE` | shared base of the T entries | the variant entry's own fields win | edit the table | `verify/shadow_contrast.gd` |
 | Texture variant | main.gd `variant`, "Variant" selector (`_scan_variants`), `_apply_variant` | Standard | Standard, Evening (T), Rally (R): what `gamedata/tracks/<T>/var/` holds | textures, horizon, animated frames, light scene, lamp colours | the track is reloaded | panel, `--variant=T\|R` | `verify/variants.gd -- --track=<T>` |
@@ -2066,8 +2073,8 @@ Values per track: section 3.3.
 | Soft sky of a rough paint | `ENV_SOFT` (`env_est_soft()`) | 1.5 | ≥ 0 | radians per roughness over which the sky picture is averaged for the "Coat limit" and the opponents' sky (`sky_swap`); 0 = the sharp picture shows in the paint | nothing at "Paint roughness" 0 | constant | ZR1 at CY1 seg 60 |
 | Material classes | `MAT_PARAMS` l.178 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
 | "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0` | 3 = F0 0.12 ("probe at maximum", 2026-12-27; before 1.15, "+15 %" of d7b2906's 2; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 12 % head-on at 3, mirror at grazing | the same in every scene and in tunnels (until 2026-12-27 capped at 0.175 there, 1.4); × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |
-| Sky picture | `coat_sky_lod()` in `COAT_SKY_GLSL`, `SKY_GRADIENT` | 0.5 | > 0 | the sky the "Coat limit"'s estimate and `sky_swap()` read; the constant is the gradient's top (sine of the elevation), test ground only | colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`; Reimagined: the HDRI sky's material, `hdri_sky()`, `ReimaginedMaterial.sky_zenith_color()`, `haze_auto_color`), which `metal_env()` reads too | constant | - |
-| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.05 (2026-12-27; before 0.12; Reimagined HDRI sky: × 2.5) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (Reimagined: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path (paint only, not glass or lenses) | in every scene; × how much sky the car still sees in a tunnel (1 − `TrackModes.tunnel_dark`: none from 75 m on); never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
+| Sky picture | `coat_sky_lod()` in `COAT_SKY_GLSL`, `SKY_GRADIENT` | 0.5 | > 0 | the sky the "Coat limit"'s estimate and `sky_swap()` read; the constant is the gradient's top (sine of the elevation), test ground only | colours from main.gd `_set_horizon` (`CarMesh.sky_material`, `sky_top`, `sky_horizon`; Remastered: the HDRI sky's material, `hdri_sky()`, `RemasteredMaterial.sky_zenith_color()`, `haze_auto_color`), which `metal_env()` reads too | constant | - |
+| "Coat limit" | `CarMesh.coat_knee` (`COAT_KNEE`), `COAT_KNEE_HDRI`, `coat_knee_level()`, `env_est()` / `knee_scale()` in `BODY_LIT_SHADER` | 0.05 (2026-12-27; before 0.12; Remastered HDRI sky: × 2.5) | 0 ... 1 (0 = off) | soft knee on the sky / scenery the coat reflects (linear luminance, estimated from the horizon picture (Remastered: the HDRI sky; below its horizon × `SKY_GROUND_EST` 0.4) and its fog in the reflection direction): unchanged up to k, at most 2 k; × the coat's F0 on Godot's path (paint only, not glass or lenses) | in every scene; × how much sky the car still sees in a tunnel (1 − `TrackModes.tunnel_dark`: none from 75 m on); never brightens; not on the sun glint, flakes or lamp term; lower = bright skies (CY) weaker, AL / CL start to lose a little below 0.1 | panel, `--coatknee=<k>` | `knee_*.jpg` (1.4) |
 | "Sun glint" | `CarMesh.sun_glint`, `COAT_SUN_RADIANCE`, `COAT_SUN_SIZE`, `COAT_SUN_HALO`, `COAT_SUN_FRESNEL_MAX`, `COAT_SUN_ENERGY_MAX`, `COAT_SUN_GLINT_KNEE`, `COAT_SUN_KNEE` | 1; 160, core 0.022 rad, halo 0.15 rad at 1.5 %, 0.25, 1.5, glint knee (11, 30), knee (1.5, 4) (part E, 2026-12-16 ... 18: 25, one lobe of 0.06 rad, knee (1.5, 4); part D: 100, no cap / knee; before: peak 3 × (1 ... 2)) | 0 ... 3 | the sun's image in the coat: 160 × min(Schlick F, 0.25) × (core + halo) × min(sun brightness, 1.5), soft knee from 11 towards 30 (part E's knee × the lobes' area ratio: the day sun's core, 5 ... 8, is below it), × the slider after the knee; also every other sun highlight on the car (glass, trim, chrome, lenses, tyres, and the paint's smooth layer once "Paint roughness" is above the floor `SUN_SPEC_MIN_ALPHA`: `SUN_SPEC_GLSL`, GGX of the class with the art-directed values of `MAT_LOOK` / the rim, the same cap, knee from 1.5 towards 4; Godot's own light specular is off on the car, `specular_disabled`) | × sun colour, "Coat", "Reflections × k"; wider / dimmer with "Paint roughness"; × the sun's shadow as drawn (GRAPHICS.md "Sun highlights in the shade"); off in tunnels | panel, `--sunglint=<k>` | `vergleichE_CL3T_Glanz.jpg`, `vergleichE_TR5_Glanz.jpg` (part E's lobe) |
 | "Metallic flakes" | `CarMesh.flakes`, `FLAKES_DEFAULT`, `FLAKE_CELL` / `_PIXELS` / `_TILT` / `_LOBE` / `_SPARK`, `FLAKE_GAIN` / `_SIZE` | 0.3; glitter (rebuilt 2026-12-28): 1.1 mm (finest grid, flakes 0.5 ... 1 mm), 2.5 (least pixels per cell; lower = finer, but flickers), 0.13 rad (how far around the sun's reflection), 0.1 rad (how long one flake shines; higher = more at once, calmer), 2.5 × paint value ^ 0.35 (strength; a higher power = weaker on dark paints); sheen without the metallic base: 0.6, 0.35 rad | 0 ... 1 (0 = off, no cost; more = stronger, not coarser) | fine glitter around the sun's reflection up close, only the sheen from a distance; a material's `flake_on` 0 = none (solid paint: `"paint": "solid"` in the car's material map, a GLB's `cls_paint__<name>__solid`) | sun only (no lamps, no sky); × (1 - coat reflectance), "Coat", "Reflections × k" | panel, `--flakes=<k>` | screenshot |
 | "Car fill light" | `CarMesh.car_fill`, `CAR_FILL`, `FILL_SHAPE`, `FILL_SUN`, `sunny()` | 1.5; (0.7, -0.3), 0.4 | 0 ... 2 (0 = off) | the scene's ambient once more on side / down faces turned from the sun (emission on the albedo): the textures' painted shading no longer falls to black | only in scenes with a sun (`SceneLight.sunny`: day, evening), × daylight in tunnels; not occluded (no AO); uncoloured (the ambient's colour) | panel, `--carfill=<k>` | `paintround_*` shots |
@@ -2101,7 +2108,7 @@ Values per track: section 3.3.
 | "Bloom" slider | `bloom_k`, `BLOOM_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × intensity; 0 = glow off | - | panel, `--bloom=<k>` | label shows the intensity |
 | Haze density | `LIGHT_SCENE.haze`, `HAZE_DEFAULT` | 0.0006 per m (test ground 0) | ≥ 0 | depth fog `1 - exp(-density × d)` | - | table | "Haze" label |
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
-| Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `data/reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
+| Haze with Remastered's distant landscape | `SceneLight.haze_far` = `RemasteredHorizon.HAZE_K` (table `data/remastered/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Remastered", distant landscape) | - | const / table | - |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
 | Sun haze | `LIGHT_SCENE.sun_haze` {`color`, `energy`, `sky`, `fall`}, `apply_sun_haze`, `haze_sun`, `SUN_HAZE_SCATTER`; main.gd `HORIZON_SHADER` and track_water.gd `sun_hazed` | off (CL3 T (1, 0.64, 0), 0.6, 0.7, 10°) | sRGB; ≥ 0; 0 ... 1; > 0° | the haze's golden glow towards the low sun; how much of it the painted sky and the far sea take at eye level, and how high it reaches (1.6) | strength near the camera = the haze density; `energy` above about 0.8: milky | table | screenshot CL3 T seg 121 and 143 |
 | "Sun haze" slider | `sunhaze_k`, `SUN_HAZE_K_MAX` | 1.0 | 0 ... 3 (step 0.05) | × `energy`; 0 = the plain haze | - | panel, `--sunhaze=<k>` | label shows the energy |
@@ -2217,9 +2224,9 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | "Ambient occlusion" | `ao_k`, `AO_INTENSITY`, `AO_K_MAX`, `apply_ao` | 1.0 (intensity 1.6) | 0 ... 2 (0 = off) | SSAO intensity × k | mirror environments synced (`sync_mirror`) | panel (Graphics → "Quality & performance"), `--ssao=<k>`, `--nossao` | label |
 | "SDFGI" | sdfgi.gd `Sdfgi.on`, `_tag`; `CELL`, `CASCADES`, `BOUNCE`, `OCCLUSION`, `PROP_MIN` | on; 0.4 m, 5, 0.5, off, 6 m | on / off | Godot's dynamic GI instead of the flat ambient (1.11.10) | replaces the ambient and the tunnel darkness within 280 ... 410 m; not in the mirror and the probes; the constants need a restart | panel checkbox (Graphics → "Quality & performance"), `--sdfgi`, `--nosdfgi`; constants | screenshot pair, `--perf=sdfgi` |
 | "SDFGI energy" | `Sdfgi.energy_k`, `K_MAX`, `_apply_energy` | 1.0 | 0 ... 3 | × SDFGI's light; 1 = open ground at the flat ambient's level | follows "Ambient" and "Brightness"; sun `light_indirect_energy` | panel, `--sdfgienergy=<x>` | label (the value in brackets = `sdfgi_energy`) |
-| "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and ReimaginedMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
+| "SDFGI sky tint" | `Sdfgi.tint_k`, `TINT_DEFAULT`, `COOL_FULL`, `_apply_tint`; `gi_tint` in main.gd `HORIZON_SHADER` and RemasteredMaterial `SKY_SHADER` | 0.8; 0.5 stops | 0 ... 1 | colour of SDFGI's sky light: 0 = as painted, 1 = the track's ambient colour | only where the sky is bluer than the ambient; follows `ambient_color`; not the visible sky | panel, `--sdfgitint=<x>` | label (in brackets the tint in use), AL1 200, CY1 60, CL3 T 143 (no change) |
 | "SDFGI tunnel light" | `Sdfgi.tunnel_k`, `TUNNEL_DEFAULT`, `WALL_ALBEDO`, `VOXEL_CODE`, `_tunnel_copy` | 0.5; 0.3 | 0 ... 1 | light left in tunnels as a share of the flat ambient, the lamps' bounce on top | × `tunnel_ambient`; SDFGI is rebuilt after a change | panel, `--sdfgitunnel=<x>` | AL1 1602, CY1 1120 |
-| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`; `gi_rest` in TRACK_SHADER and ReimaginedMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL3 T 584, AL2 1600; hardly any change: AL1 200, AL3 1335, CL3 T 143, TR1 T 79 |
+| "SDFGI shade light" | `Sdfgi.shade_k`, `SHADE_DEFAULT`, `LOW_MAX`, `_apply_rest`; `gi_rest` in TRACK_SHADER and RemasteredMaterial `SHADER`, `gi_low` in the two sky shaders | 0.75; 1.0 | 0 ... 1.5 | light the terrain gives back where it hides the sky (canyons, cuttings, streets), as a share of the flat ambient | not in the tunnels; from 1 on the shade is about as flat as without SDFGI; SDFGI is rebuilt after a change | panel, `--sdfgishade=<x>` | AL3 584 and 612, AL3 T 584, AL2 1600; hardly any change: AL1 200, AL3 1335, CL3 T 143, TR1 T 79 |
 | Tunnel luminance | `EXP_TUNNEL_LUM`, `EXP_DEPTH_RAMP_M`, `EXP_RUN_MIN_M`, `EXP_RUN_FULL_M`, `scene_luminance` | 0.35, 15 m, 50 m, 70 m | lum 0 ... 1 | what the eye sees deep in a long tunnel, how fast it gets there, which runs count | `TrackModes.tunnel_runs` / `tunnel_depth` of the camera (main.gd `_tunnel_light`) | constant | exposure series (1.11.3) |
 | Adaptation speed | `EXP_TAU_BRIGHT`, `EXP_TAU_DARK` | 0.7 s, 1.0 s | > 0 | how fast the eye follows (to brighter / to darker) | longer: the glare lasts longer | constant | as above |
 | Adaptation strength / range | `EXP_STRENGTH`, `EXP_MIN`, `EXP_MAX` | 0.5, 0.85, 1.35 | strength 0 ... 1 | exposure = (lum / adapted)^strength, clamped | settled always exactly 1; mirror the same | constant | as above |
@@ -2713,7 +2720,7 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
 | TR4 | 0 | 0.1875 | 0.0625 |
 
 ## 4. Known limits and open points
-- **Road surface (2026-12-27, 1.11.8):** the rough version is judged on CL3 T, CY1, TR3 and TR4 (CL1 Reimagined: one look) only; the other tracks
+- **Road surface (2026-12-27, 1.11.8):** the rough version is judged on CL3 T, CY1, TR3 and TR4 (CL1 Remastered: one look) only; the other tracks
   take the defaults unseen. Limits of the reflections: 1.11.8.
 - **Day light (2026-12-27, 1.1.3):** tuned on one or two spots per track. Long stretches in the
   shade (AL2's rock cuttings, CY2's walls) are much darker than before.

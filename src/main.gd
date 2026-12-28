@@ -135,16 +135,17 @@ var car_shade: CarShade      # sun or shade around the cars (car_shade.gd)
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var sdfgi: Sdfgi             # Reloaded: dynamic global illumination (sdfgi.gd, --nosdfgi)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
-var reimagined := ReimaginedMaterial.new()     # Reloaded: the optional Reimagined (reimagined_material.gd, --reimagined)
-var reimagined_props := ReimaginedProps.new()  # ... its 3D roadside props (reimagined_props.gd)
-var reimagined_ocean := ReimaginedOcean.new()  # ... its sea (reimagined_ocean.gd)
-var reimagined_rails := ReimaginedRails.new()  # ... its guard rails and fences (reimagined_rails.gd)
-var reimagined_scatter := ReimaginedScatter.new()  # ... its bushes and rocks on the slopes (reimagined_scatter.gd)
-var reimagined_posts := ReimaginedPosts.new()  # ... its delineator posts along the road's edges (reimagined_posts.gd)
-var reimagined_smooth := ReimaginedSmooth.new()  # ... its smooth terrain normals (reimagined_smooth.gd)
-var reimagined_grass := ReimaginedGrass.new()  # ... its grass tufts on the verges (reimagined_grass.gd)
-var reimagined_forest := ReimaginedForest.new()  # ... its forest in place of the painted tree walls (reimagined_forest.gd)
-var reimagined_horizon := ReimaginedHorizon.new()  # ... its distant landscape beyond the track's terrain (reimagined_horizon.gd)
+var remastered := RemasteredMaterial.new()     # Reloaded: the optional Remastered (remastered_material.gd, --remastered)
+var remastered_props := RemasteredProps.new()  # ... its 3D roadside props (remastered_props.gd)
+var remastered_ocean := RemasteredOcean.new()  # ... its sea (remastered_ocean.gd)
+var remastered_rails := RemasteredRails.new()  # ... its guard rails and fences (remastered_rails.gd)
+var remastered_scatter := RemasteredScatter.new()  # ... its bushes and rocks on the slopes (remastered_scatter.gd)
+var remastered_posts := RemasteredPosts.new()  # ... its delineator posts along the road's edges (remastered_posts.gd)
+var remastered_smooth := RemasteredSmooth.new()  # ... its smooth terrain normals (remastered_smooth.gd)
+var remastered_grass := RemasteredGrass.new()  # ... its grass tufts on the verges (remastered_grass.gd)
+var remastered_forest := RemasteredForest.new()  # ... its forest in place of the painted tree walls (remastered_forest.gd)
+var remastered_horizon := RemasteredHorizon.new()  # ... its distant landscape beyond the track's terrain (remastered_horizon.gd)
+var reimagined := ReimaginedWorld.new()      # Reloaded: the optional Reimagined look, a completely new world around the road (reimagined_world.gd, --reimagined)
 var track_water := TrackWater.new()    # Reloaded: the painted sea / lake as water to the horizon (track_water.gd, --nosea)
 var track_overlaps := TrackOverlaps.new()   # Reloaded: where far road parts overlap, only the camera's leg
 var track_lights: TrackLights  # Reloaded: lights at the lamps painted into the tunnels (track_lights.gd)
@@ -847,12 +848,13 @@ func _build_world() -> void:
 	we.environment = e; add_child(we); env = e
 	scene_light = SceneLight.new(); scene_light.name = "scene_light"; add_child(scene_light)
 	scene_light.sun_moved.connect(_turn_sun_shadows)
-	scene_light.coat_sun_changed.connect(reimagined.update_sun)      # Reimagined: the HDRI's sun follows the sun sliders (before the coat reads its turn)
+	scene_light.coat_sun_changed.connect(remastered.update_sun)      # Remastered: the HDRI's sun follows the sun sliders (before the coat reads its turn)
 	scene_light.coat_sun_changed.connect(func() -> void: if car_mesh != null: car_mesh.apply_sky())
 	scene_light.coat_sun_changed.connect(func() -> void: traffic.apply_sky())
-	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
-	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: remastered_ocean.set_sky(remastered, scene_light))
+	scene_light.coat_sun_changed.connect(func() -> void: remastered_horizon.set_sky(remastered, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
+	scene_light.coat_sun_changed.connect(func() -> void: reimagined.update_sun(scene_light))
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	car_shade = CarShade.new(); car_shade.name = "car_shade"; add_child(car_shade); car_shade.setup(sun)
 	scene_light.sun_moved.connect(car_shade.restart)       # (after the props' shadow copies were turned)
@@ -1064,7 +1066,9 @@ func _load_track(i: int) -> void:
 	_scan_variants(road.track_name if road != null else "")
 	# the sun sliders back to the scene's values (or --sunelev / --sunheading), the sun turned to the scene's direction
 	# before the props: their sun-facing shadows are turned to it
-	reimagined.begin_track(road.track_name if road != null else "", variant, post)   # Reimagined: the track's look variant (light, film curve)
+	if reimagined.enabled: remastered.enabled = false            # one look at a time
+	remastered.begin_track(road.track_name if road != null else "", variant, post)   # Remastered: the track's look variant (light, film curve)
+	reimagined.begin_track(road.track_name if road != null else "", variant, post)      # Reimagined: its light and film curve
 	scene_light.start_track(road.track_name if road != null else "", variant)
 	if cockpit != null: cockpit.reset_light()           # the cockpit light takes the new scene at once
 	var vdir := GamePaths.variant_dir(road.track_name, variant) if road != null and variant != "" else ""
@@ -1081,26 +1085,27 @@ func _load_track(i: int) -> void:
 			_apply_variant(model, road.track_name)     # first: alpha and emission follow the variant's textures
 			_fix_alpha_materials(model)
 			track_mat.apply_to(model, road.track_name, variant, road)
-			reimagined.apply_to(model, road.track_name, variant, track_mat)     # the optional Reimagined (nothing while it is off)
+			remastered.apply_to(model, road.track_name, variant, track_mat)     # the optional Remastered (nothing while it is off)
 			track_mat.set_road_gloss(track_mat.road_gloss)      # ... its road strips take the road's sheen too (apply_to ran before they joined)
 			track_root.add_child(model)
 			_collect_props(model)
-			reimagined_ocean.apply(reimagined, model, road.track_name, track_root)   # Reimagined: the sea (off: nothing)
-			track_water.apply(model, road.track_name, variant, track_root, reimagined.active)   # the classic look's sea / lake (off, no water, Reimagined: nothing)
-			reimagined_rails.apply(reimagined, model, road.track_name, road, track_root)
-			reimagined_smooth.apply(reimagined, model, road.track_name)
-			reimagined_grass.apply(reimagined, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			remastered_ocean.apply(remastered, model, road.track_name, track_root)   # Remastered: the sea (off: nothing)
+			track_water.apply(model, road.track_name, variant, track_root, remastered.active or reimagined.active)   # the classic look's sea / lake (off, no water, Remastered, Reimagined: nothing)
+			remastered_rails.apply(remastered, model, road.track_name, road, track_root)
+			remastered_smooth.apply(remastered, model, road.track_name)
+			remastered_grass.apply(remastered, model, road.track_name, road, track_root, maxi(shot_seg, 0))
 			fx.load_track(road)                 # dust colour, the drawn terrain (TrackSurfaces: height, snow)
 			track_overlaps.load_track(model, road, GamePaths.track_file(road.track_name, "_overlaps.json"))
 			var anim := "%s/%s_anim.json" % [vdir, road.track_name]
 			if vdir == "" or not FileAccess.file_exists(anim): anim = GamePaths.track_file(road.track_name, "_anim.json")
 			_collect_prop_anim(anim)
-			reimagined_props.apply(reimagined, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # Reimagined (off: nothing)
-			reimagined_scatter.apply(reimagined, reimagined_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
-			reimagined_posts.apply(reimagined, reimagined_props, reimagined_rails, road, road.track_name, track_root)   # Reimagined: delineator posts
-			reimagined_horizon.apply(reimagined, reimagined_ocean, reimagined_props, model, road.track_name, road, track_root)   # Reimagined: the distant landscape
-			reimagined_forest.apply(reimagined, reimagined_props, reimagined_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
-			_build_lighthouse(model)
+			remastered_props.apply(remastered, road.track_name, variant, road, prop_meshes, _animated_prop_nodes(), model)   # Remastered (off: nothing)
+			remastered_scatter.apply(remastered, remastered_props, model, road.track_name, road, track_root, maxi(shot_seg, 0))
+			remastered_posts.apply(remastered, remastered_props, remastered_rails, road, road.track_name, track_root)   # Remastered: delineator posts
+			remastered_horizon.apply(remastered, remastered_ocean, remastered_props, model, road.track_name, road, track_root)   # Remastered: the distant landscape
+			remastered_forest.apply(remastered, remastered_props, remastered_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
+			if reimagined.active: reimagined.apply(road.track_name, road, model, track_root, prop_meshes, prop_rest, prop_anim, track_mat)   # Reimagined: the new world; the model stays, unseen
+			else: _build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:
 			status.text = "%s: no %s.glb found, virtual road only" % [road.track_name, road.track_name]
@@ -1113,17 +1118,18 @@ func _load_track(i: int) -> void:
 	if not has_horizon:      # test ground, or a track without a horizon picture: the procedural sky
 		env.sky = sky_flat
 		CarMesh.sky_top = Color(0.30, 0.45, 0.80); CarMesh.sky_horizon = Color(0.70, 0.75, 0.80); CarMesh.sky_material = null
-	if road != null and reimagined.apply_sky(env, scene_light, road.track_name):   # Reimagined: an HDRI instead (off: nothing)
+	if road != null and remastered.apply_sky(env, scene_light, road.track_name):   # Remastered: an HDRI instead (off: nothing)
 		# ... and the car's coat mirrors that sky, not the horizon picture (CarMesh SKY_GROUND_EST)
-		CarMesh.sky_material = reimagined.sky.sky_material
-		CarMesh.sky_top = reimagined.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
-	if road == null or track_root == null or reimagined_horizon.nodes.is_empty() or not is_instance_valid(reimagined_horizon.nodes[0]) \
-			or not track_root.is_ancestor_of(reimagined_horizon.nodes[0]): reimagined_horizon.active = false   # (no model: no landscape)
-	cam.far = reimagined_horizon.far_plane()         # the game's 3000 m; with Reimagined's distant landscape as far as that reaches
+		CarMesh.sky_material = remastered.sky.sky_material
+		CarMesh.sky_top = remastered.sky_zenith_color(); CarMesh.sky_horizon = scene_light.haze_auto_color
+	if road != null and reimagined.active: reimagined.apply_sky(env, scene_light)      # Reimagined: its own sky
+	if road == null or track_root == null or remastered_horizon.nodes.is_empty() or not is_instance_valid(remastered_horizon.nodes[0]) \
+			or not track_root.is_ancestor_of(remastered_horizon.nodes[0]): remastered_horizon.active = false   # (no model: no landscape)
+	cam.far = reimagined.far_plane(remastered_horizon.far_plane())         # the game's 3000 m; with Remastered's distant landscape as far as that reaches
 	if mirror_cam != null: mirror_cam.far = cam.far
-	if scene_light.haze_far != reimagined_horizon.haze_k():      # ... and the track's haze is thinner then
-		scene_light.haze_far = reimagined_horizon.haze_k(); scene_light.apply_haze(true)
-	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; Reimagined's sea's sky
+	if scene_light.haze_far != remastered_horizon.haze_k():      # ... and the track's haze is thinner then
+		scene_light.haze_far = remastered_horizon.haze_k(); scene_light.apply_haze(true)
+	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; Remastered's sea's sky
 	race_end.reset(car)
 	car.set_track(road)
 	_player_grid()                    # a single race: the player's slot of the staggered grid
@@ -1276,7 +1282,7 @@ func _collect_prop_anim(path: String) -> void:
 	if not track_mat.sprite_emit_mats.is_empty(): track_mat.set_glow(track_mat.glow_gain)
 	_apply_prop_anim()
 
-## The prop nodes of the animated descriptions (prop_anim) as a set: ReimaginedProps leaves them as they are.
+## The prop nodes of the animated descriptions (prop_anim) as a set: RemasteredProps leaves them as they are.
 func _animated_prop_nodes() -> Dictionary:
 	var out := {}
 	for a in prop_anim:
@@ -1667,8 +1673,9 @@ func _build_ui() -> void:
 	var g_post_adv := _group("Post FX", "Advanced: grading tuning", true)
 	var g_car := _group("Car", "Car look")
 	var g_paint := _group("Car", "Advanced: paint & reflections", true)
-	var g_re := _group("Reimagined", "Reimagined track")
-	var g_nature := _group("Reimagined", "Nature & landscape")
+	var g_re := _group("Track look", "Remastered track")
+	var g_nature := _group("Track look", "Nature & landscape")
+	var g_reimagined := _group("Track look", "Reimagined track")
 	_add_rubber_controls(g_opp, g_rb)
 	_add_traffic_controls(g_traffic)
 	cam_select = OptionButton.new(); cam_select.focus_mode = Control.FOCUS_NONE
@@ -1782,7 +1789,7 @@ func _build_ui() -> void:
 	lhb.toggled.connect(set_beam)
 	lhb.tooltip_text = "CL3's lighthouse turns two light beams. --nobeam"
 	g_scenery.add_child(lhb)
-	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; Reimagined has its own sea); --nosea / --sea; reloads the track
+	# Reloaded: the painted sea of CL1 / CL3 as water to the horizon (TrackWater; Remastered has its own sea); --nosea / --sea; reloads the track
 	var sea := CheckBox.new(); sea.text = "Sea to the horizon (CL1, CL3)"; sea.focus_mode = Control.FOCUS_NONE
 	sea.button_pressed = track_water.enabled
 	sea.tooltip_text = "The sea painted into the coast's outermost terrain strip becomes water (waves, sky reflection,\nfoam at the rocks) and goes on to the horizon. Reloads the track."
@@ -1911,11 +1918,16 @@ func _build_ui() -> void:
 	post.add_ao_control(g_quality)
 	sdfgi.add_controls(g_quality)
 	_add_horizon_mirror_control(g_gfx_adv)
-	reimagined.add_control(g_re, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	reimagined_grass.add_control(g_nature, func() -> int: return cam_seg)
-	reimagined_props.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	reimagined_smooth.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
-	reimagined_horizon.add_control(g_nature, reimagined, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	remastered.add_control(g_re, func() -> void:
+		if remastered.enabled: reimagined.switch_off()
+		run_load(_track_job.bind(track_select.selected)))
+	reimagined.add_control(g_reimagined, func() -> void:
+		if reimagined.enabled: remastered.switch_off()
+		run_load(_track_job.bind(track_select.selected)))
+	remastered_grass.add_control(g_nature, func() -> int: return cam_seg)
+	remastered_props.add_control(g_nature, remastered, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	remastered_smooth.add_control(g_nature, remastered, func() -> void: run_load(_track_job.bind(track_select.selected)))
+	remastered_horizon.add_control(g_nature, remastered, func() -> void: run_load(_track_job.bind(track_select.selected)))
 	_add_car_look_controls(g_car, g_paint)
 	var keys := Label.new(); keys.text = "F1 = this panel · F2 = physics panel · F3 = debug overlay · F8 = HUD"
 	keys.add_theme_font_size_override("font_size", 12); keys.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2070,7 +2082,7 @@ func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxC
 	box.add_child(reset)
 
 ## The game panel's tabs, in this order (one page each; docs/SETUP.md "Game panel").
-const PANEL_TABS := ["Driving", "Camera", "Sound", "HUD & Debug", "Graphics", "Lighting", "Post FX", "Car", "Reimagined"]
+const PANEL_TABS := ["Driving", "Camera", "Sound", "HUD & Debug", "Graphics", "Lighting", "Post FX", "Car", "Track look"]
 var panel_pages := {}                # tab -> its page (VBoxContainer, meta "panel_tab")
 var panel_tab_buttons := {}          # tab -> its button
 var panel_tab := ""                  # the tab shown
@@ -2423,7 +2435,7 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nThe same in every scene and in tunnels" % CarMesh.COAT_SKY_GAIN,
 			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the paint's clear coat (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nNot deep in tunnels (it is measured on the sky), not on the sun glint" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the paint's clear coat (%.2f = default, 0 = off; Remastered HDRI sky: × %.1f).\nNot deep in tunnels (it is measured on the sky), not on the sun glint" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
@@ -2902,9 +2914,9 @@ func _process(dt: float) -> void:
 	if traffic.active: traffic.cam_eye = cam.global_position   # one more eye of the traffic's "in view" (the start camera ...)
 	_place_listener(fdt)
 	track_overlaps.update(cam_seg)                        # after the camera: main view, mirror, look back
-	reimagined_grass.update(cam_seg)                          # Reimagined: grass around the camera (off: nothing)
-	reimagined_scatter.update(cam_seg)
-	reimagined_horizon.update(env)                            # ... its haze follows the scene's
+	remastered_grass.update(cam_seg)                          # Remastered: grass around the camera (off: nothing)
+	remastered_scatter.update(cam_seg)
+	remastered_horizon.update(env)                            # ... its haze follows the scene's
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})

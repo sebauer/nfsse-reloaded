@@ -16,7 +16,7 @@ var _meshes := {}            # "<material>|<width>|<height>|<depth>" -> Mesh, sh
 ## origin = the picture's top left corner, metres), [] if the plane has no picture.
 func build(mi: MeshInstance3D, depth: float) -> Array:
 	var bm := mi.mesh.surface_get_material(0) as BaseMaterial3D
-	var q := ReimaginedProps.quad_frame(mi)
+	var q := RemasteredProps.quad_frame(mi)
 	if bm == null or bm.albedo_texture == null or q.is_empty(): return []
 	var pu: Vector3 = q[1]; var pv: Vector3 = q[2]
 	var w := pu.length(); var h := pv.length()
