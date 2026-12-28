@@ -18,7 +18,7 @@
 ## `python3 toolkit/nfsse/maskhi.py <game>/SIMDATA/MISC/MASKHI.FSH gamedata/cars/hud` (EA data, ignored by git):
 ## res://gamedata/cars/hud/hud.json plus one PNG per shape, positions on the 640x480 screen.
 ##
-## Layout: the 640x480 positions scaled like the cockpit art (as large as the window allows, centred
+## Layout: the 640x480 positions scaled like the whole cockpit art (as large as the window allows, centred
 ## vertically); on a window wider than 4:3 the bar's groups, the tachometer and the map are spread over the
 ## width the way the Enhanced patch spreads them (patcher nfsse/hud.py, 1024x768 reference layout).
 ## Tachometer and map are scaled by `element_scale` (Reloaded option "HUD scale", default 0.65; 1.0 = the game's
@@ -194,6 +194,7 @@ const MAP_BUF_AT := Vector2(518, 304)      # screen position of the buffer (0x31
 const MAP_BUF_SIZE := Vector2(116, 142)    # buffer size (0x5bb06)
 const MAP_ORIGIN := Vector2(2, 2)          # buffer origin of the board and of everything below (0x31cc9)
 const MAP_COCKPIT_CROP := Rect2(520, 306, 113, 140)   # dashboard crop [0x14580] (0x300db, 0x5bae2)
+const MAP_COCKPIT_MARGIN := 6.0           # art rows kept free below a moved map (Reloaded; = the 6 columns right of it)
 const MAP_COCKPIT_SHADE := 0.6 * 0.6      # two shade passes of × 0.6 (0x30128, 0x3019d; table 0x89f98(0x9999))
 const MAP_FRAME_COLOR := Color8(104, 104, 104)        # [0x4ba08] = nearest to VGA (26, 26, 26)
 const MAP_CENTRE := Vector2(56.5, 69.5)    # middle of pixel (56, 69): the player's place on the road line and its dot
@@ -266,6 +267,7 @@ var _last_seg := -1
 var _fresh := true             # first update after a reset
 var _lap_valid := false        # the current lap began at the line or at the race start (else no best lap)
 var _map: Control              # child with clip_contents: the map's frame, lines and dots
+var _map_up := 0.0             # cockpit view: art rows the map is moved up (Cockpit.zoom cuts the rows below)
 var _board: ColorRect          # its background outside the cockpit view (hud_map_board.gdshader), behind it
 var _road_pts := PackedVector2Array()    # the nodes (x, z) of _road_for; circuits: continued past the line for the wrap
 var _road_for: TrackRoad
@@ -419,10 +421,12 @@ func _draw() -> void:
 	_board.visible = exterior
 	if _map.visible and in_cockpit:
 		# cockpit view: the buffer sits at (518, 304) of the dashboard art and scales with it (cockpit.gd
-		# art_rect: 4:3, centred); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels
+		# art_rect); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels. Reloaded: where
+		# the window cuts the art's bottom rows (Cockpit.zoom), moved up until it is completely visible
 		var a := cockpit.art_rect(); var kc := a.size.x / ART_SIZE.x
 		_map_k = kc
-		_map.position = a.position + MAP_BUF_AT * kc
+		_map_up = maxf(MAP_BUF_AT.y + MAP_BUF_SIZE.y + MAP_COCKPIT_MARGIN - (get_viewport_rect().size.y - a.position.y) / kc, 0.0)
+		_map.position = a.position + (MAP_BUF_AT - Vector2(0.0, _map_up)) * kc
 		_map.size = MAP_BUF_SIZE * kc
 	elif _map.visible:
 		# outside the cockpit: the same place, moved with the bar's right group on wide windows (Reloaded) and
@@ -705,12 +709,15 @@ func _draw_map() -> void:
 	if road == null or car == null: return
 	var k := _map_k
 	if not exterior and cockpit != null and cockpit.loaded():
-		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it
+		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it (also under a moved map: there
+		# it can reach the windscreen, where the 3D view is darkened the same way)
 		var dash: Texture2D = cockpit.tex.get("dash")
 		if dash != null:
 			var sh := MAP_COCKPIT_SHADE
-			var at := cockpit.art_rect().position + MAP_COCKPIT_CROP.position * k - _map.position
-			_map.draw_texture_rect_region(dash, Rect2(at, MAP_COCKPIT_CROP.size * k), MAP_COCKPIT_CROP, Color(sh, sh, sh))
+			var crop := MAP_COCKPIT_CROP; crop.position.y -= _map_up
+			var at := cockpit.art_rect().position + crop.position * k - _map.position
+			if _map_up > 0.0: _map.draw_rect(Rect2(at, crop.size * k), Color(0, 0, 0, 1.0 - sh))
+			_map.draw_texture_rect_region(dash, Rect2(at, crop.size * k), crop, Color(sh, sh, sh))
 	# the player's place: a fractional node; the map turns with the road's direction there and is centred on it
 	var f := _road_f(car)
 	var i0 := floori(f)

@@ -605,8 +605,15 @@ after a long jump (`0x316af`). Mode 0 (fov 85) draws the dashboard of
 `cockpit.gd` over the 3D view, mode 1 (fov 96) nothing. From the EXE (toolkit/docs/EXE.md "Cockpit view", read from
 the code) and the cockpit archive:
 
-- The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
-  colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- The 640×480 art with square pixels; the 3D view's fov is fitted to it, so the windows show what the game shows.
+- Wide windows (Reloaded, panel Lighting → Cockpit "Cockpit fills wide windows", default on; `--nocockpitzoom` =
+  off): on a window wider than 4:3 the art is scaled up to the window's width and its top and bottom rows fall out
+  of the window, at most a quarter (360 of 480 rows stay = 16:9). The rows are chosen per car from its JSON
+  (`cockpit.gd` `crop_top`): the middle, moved up until the mirror's frame lies below the HUD bar, but never so far
+  that the needles' lowest reach or the digits are cut. At 16:9 only the Viper cannot have both (the bar covers the
+  top 9 of its mirror's 43 rows); the lowest rows of the dials' bitmaps, below the needles, are cut on the ANSX (5), CZR1
+  (4) and DVIPER (7). Strips the art does not cover (wider than 16:9, taller than 4:3) have a neutral colour
+  (`BORDER_COLOR`). Off: the whole art, centred, as large as the window allows.
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
@@ -657,8 +664,11 @@ the game:
   `aru1` top = ahead) when off the map; police (head-to-head) as a blinking dot. Reloaded: the same range through every node, the cars' drawn positions
   between the nodes and the road direction interpolated between two nodes (smooth scrolling and turning); dots
   and arrows are own shapes in the same size. Details: hud.gd map notes.
-- Laid out like the cockpit art (640×480 scaled to the window height); on a window wider than 4:3 the bar's
+- Laid out on the game's screen (640×480 scaled to the window height); on a window wider than 4:3 the bar's
   groups, the tachometer and the map are spread over the width as the Enhanced patch does it at 1024×768.
+- Map in the cockpit view: at its place on the dashboard art, whatever the art's scale; where "Cockpit fills wide
+  windows" cuts the art below it, it moves up until it is completely visible (Reloaded), over the darkened art of
+  the new place; over the windscreen the 3D view is darkened the same way.
 - HUD scale (Reloaded, slider in the game settings panel, `--hudscale=<0.4..1>`, default 0.65): the tachometer and
   the map are drawn at that fraction of the game's size, anchored at their outer bottom corner (tachometer bottom
   left, map bottom right), so they keep their distance to the window's edges. The bar and the start lights keep

@@ -577,9 +577,13 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   gate (only the cockpit's gear lever, `cockpit.gd`, not scaled). Open: the game panel (right edge, full height)
   covers the map bottom right while it is open (as before; F1 hides it).
 
+- [x] Cockpit view on wide windows (the author, 2026-12-28; `cockpit.gd` `zoom`, docs/PORT_STATUS.md "Cockpit view"):
+  the dashboard fills the width up to 16:9 instead of leaving strips beside a 4:3 picture, its top and bottom rows are
+  cut per car (mirror below the HUD bar, dials readable), the map moves up with it; panel "Cockpit fills wide windows",
+  `--nocockpitzoom`. Wider than 16:9 strips remain.
 - [ ] Ultrawide screens (the author, 2026-12-07; later): rendering over the full width is fine, but the HUD
   (tachometer, minimap etc.) should move further in from the screen edges there, e.g. a maximum HUD width / aspect or
-  an adjustable side margin. Check the cockpit view and 16:9 stays as it is.
+  an adjustable side margin. 16:9 stays as it is.
 - [ ] HUD modes (the author, 2026-12-03): implement every HUD mode the game cycles through with F8 (today
   Reloaded has the one default bar, tachometer and map). First find them in the EXE (the F8 handler and what each
   mode draws; EXE.md already mentions an acceleration display "F8" in the patch table, `0x2d913..0x2da3e`, and a

@@ -3110,7 +3110,7 @@ func cockpit_centre_row() -> float:
 
 ## The game's projection for view `mode`: f = 320 / tan(fov / 2) px across the 640-wide 4:3 frame (square
 ## pixels), centre at (320, row) of that frame. The frame is the cockpit's 4:3 art rectangle in the cockpit
-## view, else the window height with the width 4/3 of it centred (Hor+: wider windows see more at the sides).
+## view (it can reach beyond the window, Cockpit.zoom), else the window height with the width 4/3 of it centred (Hor+: wider windows see more at the sides).
 ## Godot: an off-centre frustum, keep height; near-plane height and offset scale with near / f.
 func _game_projection(mode: int) -> void:
 	var hfov: float = GAME_CAMS[mode][2]

@@ -7,14 +7,21 @@
 ## res://gamedata/cars/dash/<CAR>/<CAR>.json plus one PNG per shape, all positions in 640x480 screen pixels.
 ## The PNGs are read directly (Image.load_from_file), so they need no import by the editor.
 ##
-## The 640x480 picture is drawn at 4:3, centred and as large as the window allows; the strips beside it
-## (or above and below it) get BORDER_COLOR. The 3D view behind it uses the whole window.
+## The 640x480 picture is drawn with square pixels. On a window wider than 4:3 it is scaled up to the window's width
+## (Reloaded, `zoom`): rows at the top and bottom fall out of the window, at most a quarter of them (= 16:9); which ones
+## depends on the car (crop_top). Without `zoom` the whole picture is shown, as large as the window allows, centred.
+## Strips the picture does not cover (window wider than 16:9, or taller than 4:3) get BORDER_COLOR. The 3D view
+## behind it uses the whole window and is fitted to art_rect (main.gd _game_projection), like the mirror.
 class_name Cockpit
 extends Control
 
 const DASH_DIR := GamePaths.CARS + "/dash"
 const ART_SIZE := Vector2(640, 480)
-## Neutral colour of the strips beside the 4:3 dashboard on a wider (or taller) window. Not from the game.
+## Fewest art rows `zoom` leaves in the window: 640 x 360 = 16:9.
+const ZOOM_ROWS := 360.0
+## Rows of the mirror's frame above the mirror rectangle (measured on the art of the eight cars).
+const MIRROR_FRAME := 3.0
+## Neutral colour of the strips beside (or above and below) the dashboard. Not from the game.
 const BORDER_COLOR := Color(0.06, 0.06, 0.07)
 ## Filter for the upscaled 640x480 art. Linear: smooth at any window size (the game shows the pixels 1:1).
 const ART_FILTER := CanvasItem.TEXTURE_FILTER_LINEAR
@@ -29,11 +36,14 @@ var info := {}                 # the car's JSON, empty = no cockpit
 var tex := {}                  # shape name -> ImageTexture
 var car: CarModel
 var mirror_texture: Texture2D  # the rear view (a SubViewport of main.gd), drawn into the mirror rectangle
+static var zoom := true        # "Cockpit fills wide windows" (--nocockpitzoom = off: the whole 4:3 picture)
+var _mirror_top := 0.0         # art row of the mirror frame's top edge (load_car)
+var _dials_end := 0.0          # art row below the needles' lowest reach and the digits (load_car)
 var car_name := ""
 var hint := ""                 # why there is no cockpit (status line), "" = fine
 ## The game's map is on (GameHud.map_on, [0x4b988]). FACT (static reading): the gear lever routine 0x2e4f0 returns
 ## at once while it is set (0x2e522), so the lever is not animated; the map (hud.gd, drawn over this overlay at
-## (518, 304)) covers its gate anyway.
+## (518, 304), higher with `zoom`) covers its gate anyway.
 var map_on := false
 var _gear_now := 0             # car +0x3ed as last seen
 var _gear_from := 0            # car +0x41d: the gear before the last change (0x40c55)
@@ -156,6 +166,8 @@ func load_car(c: CarModel, name: String) -> String:
 		img.fix_alpha_edges()   # transparent texels take their neighbours' colour: no fringe when filtered
 		tex[n] = ImageTexture.create_from_image(img)
 	info = data
+	_mirror_top = float(((info["mirror"] as Dictionary)["rect"] as Array)[1]) - MIRROR_FRAME
+	_dials_end = _dials_bottom()
 	queue_redraw()
 	return ""
 
@@ -166,11 +178,38 @@ func loaded() -> bool:
 func screen_size() -> Vector2:
 	return get_viewport_rect().size if is_inside_tree() else size
 
-## The 4:3 rectangle of the 640x480 art in the window.
+## The 4:3 rectangle of the 640x480 art in window pixels; with `zoom` it is taller than a window wider than 4:3
+## (negative y, its end below the window).
 func art_rect() -> Rect2:
 	var w := screen_size()
-	var sz := ART_SIZE * minf(w.x / ART_SIZE.x, w.y / ART_SIZE.y)
-	return Rect2((w - sz) * 0.5, sz)
+	var sz := ART_SIZE * minf(w.x / ART_SIZE.x, w.y / (ZOOM_ROWS if zoom else ART_SIZE.y))
+	var r := Rect2((w - sz) * 0.5, sz)
+	if sz.y > w.y:
+		var k := sz.x / ART_SIZE.x
+		r.position.y = -crop_top(w.y / k) * k
+	return r
+
+## First visible art row when only `rows` of the 480 fit (`zoom`): the middle of the picture, moved up as far as the
+## mirror needs to lie below the HUD bar, but never so far that the needles or digits leave the window at the bottom.
+## Only the Viper's art is too tall for both at 16:9: the bar covers the top fifth of its mirror. The bar counts also
+## while the HUD is hidden: F8 does not move the dashboard.
+func crop_top(rows: float) -> float:
+	var bar := rows * GameHud.BAR_ROWS / GameHud.ART_SIZE.y      # the bar scales with the window's height
+	var top := minf((ART_SIZE.y - rows) * 0.5, _mirror_top - bar)
+	return clampf(maxf(top, _dials_end - rows), 0.0, ART_SIZE.y - rows)
+
+## Art row below everything the instruments show: the lowest needle tip (+ half the needle's width) and the digits of
+## a digital speedometer. The dials' bitmaps end a few rows lower (rim and dashboard round the dial).
+func _dials_bottom() -> float:
+	var s: Dictionary = info["speedo"]
+	var tips: Array = (info["tach"] as Dictionary)["tips"]
+	var y := 0.0
+	if bool(s["analog"]): tips = tips + (s["tips"] as Array)
+	else:
+		var dg: Dictionary = s["digital"]
+		y = float(dg["y"]) + float(((info["shapes"] as Dictionary)[str((dg["digits"] as Array)[0])] as Dictionary)["h"])
+	for t in tips: y = maxf(y, _pt(t).y + float((info["needle"] as Dictionary)["width"]) * 0.5)
+	return y
 
 ## The mirror rectangle in window pixels (640x480 corners inclusive, toolkit/docs/FORMATS.md).
 func mirror_rect() -> Rect2:
@@ -186,7 +225,7 @@ func _process(_dt: float) -> void:
 
 func _draw() -> void:
 	var a := art_rect(); var w := screen_size()
-	# borders beside (or above and below) the 4:3 picture
+	# borders beside (or above and below) the picture
 	if a.position.x > 0.0:
 		draw_rect(Rect2(0, 0, a.position.x, w.y), BORDER_COLOR)
 		draw_rect(Rect2(a.end.x, 0, w.x - a.end.x, w.y), BORDER_COLOR)
@@ -543,7 +582,8 @@ func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	elif _probe_due: probe_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	if _probe_due: _probe_frames += 1
 
-## Game panel, Lighting → "Cockpit" (Reloaded only): "Cockpit light" (light_strength 0 ... 1, default 1,
+## Game panel, Lighting → "Cockpit" (Reloaded only): "Cockpit fills wide windows" (`zoom`, default on,
+## --nocockpitzoom = off), "Cockpit light" (light_strength 0 ... 1, default 1,
 ## --cockpitlight=<k>; 0 = the dashboard exactly as the game draws it), "Cockpit light range" (range_k 0 ... 1,
 ## default COCKPIT_RANGE, --cockpitrange=<k>: share of the measured swing) and "Cockpit lamp light" (lamp_k 0 ...
 ## COCKPIT_LAMP_MAX, default 1, --cockpitlamps=<k>: × the measured lamp light). --cockpitprobe=<n>: the probe renders
@@ -554,7 +594,16 @@ static func add_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--cockpitrange="): Cockpit.range_k = clampf(float(a.substr(15)), 0.0, 1.0)
 		if a.begins_with("--cockpitlamps="): Cockpit.lamp_k = clampf(float(a.substr(15)), 0.0, COCKPIT_LAMP_MAX)
 		if a.begins_with("--cockpitprobe="): Cockpit.probe_every = maxi(int(a.substr(15)), 0)
+		if a == "--nocockpitzoom": Cockpit.zoom = false
 	var yellow := Color(1, 0.85, 0.3)
+	var zb := CheckBox.new(); zb.text = "Cockpit fills wide windows"
+	zb.tooltip_text = ("Cockpit view on a window wider than 4:3: the dashboard is scaled up to the window's width; its top and\n"
+		+ "bottom rows fall out of the window. Off: the whole 4:3 picture with strips beside it. --nocockpitzoom")
+	zb.focus_mode = Control.FOCUS_NONE; zb.button_pressed = Cockpit.zoom
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		zb.add_theme_color_override(k, yellow)
+	zb.toggled.connect(func(on: bool) -> void: Cockpit.zoom = on)
+	box.add_child(zb)
 	var mk := func(lo: float, hi: float, v: float, tip: String, on_change: Callable) -> Label:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", yellow)
