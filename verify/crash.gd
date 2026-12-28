@@ -18,9 +18,9 @@ func _init() -> void:
 	for ri in runs.size():
 		var cfg: Dictionary = runs[ri]
 		if not roads.has(cfg.track):
-			roads[cfg.track] = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [cfg.track, cfg.track])
+			roads[cfg.track] = TrackRoad.load_json(GamePaths.road_json(cfg.track))
 		if not cars.has(cfg.car):
-			cars[cfg.car] = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cfg.car))
+			cars[cfg.car] = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cfg.car)))
 		var road: TrackRoad = roads[cfg.track]
 		road.knocked.fill(0)
 		var car := CarModel.new()

@@ -22,7 +22,7 @@ Files: `sound_logic.gd` (`SoundLogic`: the game's logic per car, its integer tar
 and every opponent), `sound_buses.gd` (`SoundBuses`: bus layout, sliders, tunnel reverb, closed-cabin stage).
 `verify/sound_logic.gd` proves that the logic layer still produces the old integers (section 5).
 
-## 2. Buses (AudioServer) and sliders (game panel, section "Sound")
+## 2. Buses (AudioServer) and sliders (game panel, tab Sound)
 
 ```
 Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
@@ -38,7 +38,7 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
     ├ Reflections       the own engine's echoes (section 4, "Reflections: engine echoes") (+ cabin low-pass)
     │  └ Echo left / right / up A, B   six delay lines (AudioEffectDelay, low-pass); no sliders
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
-       ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass: CABIN_OUTSIDE_CUTOFF_HZ, faded)
+       ├ Opponent Engine   the opponents' engine loops, the traffic's    (+ cabin low-pass: CABIN_OUTSIDE_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
        └ Opponent FX       the opponents' one-shots and horn             (+ cabin low-pass)
 ```
@@ -60,8 +60,8 @@ car is heard through it. Not in the bumper camera (mode 1), not in the look-back
 the chase / crash / start views and not in mode 3 as the cockpit's fallback without a dashboard export. main.gd sets
 `CarSound.closed_cabin` per frame; the player's `CarSound.tick` passes it to `SoundBuses.set_cabin`. It is separate
 from `in_car` (the game's cockpit logic: shift sound, wind x 6 / 10, pan), which stays on in the bumper camera. The
-panel's sound view override applies to both: "Always cockpit sound" (`sound_view` 1) = closed cabin in every view,
-"Always outside sound" (2) = never.
+panel's sound view override applies to both: "Always cockpit" (`sound_view` 1) = closed cabin in every view,
+"Always outside" (2) = never.
 
 Basis: a car body's sound insulation rises with frequency roughly by the mass law, about 5-6 dB per octave from a few
 hundred Hz; material figures relative to 125 Hz are about -7 dB at 500 Hz, -15 at 1 kHz, -17 at 2 kHz and -19 at
@@ -433,6 +433,11 @@ lockstep); its horn sounds while its own tactics honk (`AiTactics.honking`, slot
 each opponent its own car's horn, where the game plays slot 63 of the collision bank for cars 2 ... 9). Removing the
 opponents (a new field, a duel, Cancel Race: main.gd `_clear_opponents`) silences their voices and frees them with
 the opponent; a field kept for a new race only `reset()`s them.
+
+**Traffic** (`traffic.gd`, docs/TRAFFIC.md): the honks (Opponent FX, up to `HORN_VOICES` 4) and the engines (Opponent
+Engine, up to `ENGINE_VOICES` 4: the nearest driving cars within 60 m, an `O<car>MB` engine loop pitched by a virtual
+gearbox, the opponents' distance law, view level, budget gain and shelf at -6 dB). Their engines do not count into the
+opponents' level budget (`field_sum` takes the CarSounds only). Both follow "Stereo width" (below), not "Rear shading".
 
 ### Stereo width (2026-12-15, Reloaded only)
 

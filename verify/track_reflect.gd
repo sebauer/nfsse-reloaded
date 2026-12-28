@@ -16,8 +16,8 @@ const FENCE := Vector2i(81, 115)
 const FENCE_TOL := 1.0
 
 func _initialize() -> void:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	var tab := TrackReflect.load_track("res://tracks", "AL1")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
+	var tab := TrackReflect.load_track(GamePaths.TRACKS, "AL1")
 	if road == null or tab == null:
 		print("FAIL: AL1 road or reflect table missing"); quit(1); return
 	var ok := true
@@ -48,7 +48,7 @@ func _initialize() -> void:
 		OPEN.x, OPEN.y, hits, tab.max_side, TrackReflect.text(s), "ok" if hits == 0 else "FAIL"])
 	ok = ok and hits == 0
 	# fence
-	var sc: PackedScene = load("res://tracks/AL1/AL1.glb")
+	var sc: PackedScene = load(GamePaths.track_glb("AL1"))
 	var model := sc.instantiate() as Node3D
 	model.rotation.y = PI / 2.0                     # as main.gd
 	root.add_child(model)

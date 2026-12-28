@@ -1,8 +1,8 @@
 extends SceneTree
-# Car lights (car_lights.gd, lights/cars.json, scene_light.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
+# Car lights (car_lights.gd, data/lights/cars.json, scene_light.gd LIGHT_SCENE "dark", car_mesh.gd LAMP_GLSL). Headless:
 #   Godot --headless --path . -s res://verify/car_lights.gd [-- --track=TR4]
-#   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures lights/cars.json, see below)
-#     1. Lamps: for every car of cars/ with an exported model, lights/cars.json has an entry and it is our measurement
+#   Godot --headless --path . -s res://verify/car_lights.gd -- --write     (re-measures data/lights/cars.json, see below)
+#     1. Lamps: for every car of gamedata/cars/ with an exported model, data/lights/cars.json has an entry and it is our measurement
 #        (measure(): the left / right centroids of the front lens texels and of the tail mask texels (palette index
 #        254) of the high model, sampled over its triangles; front lens = the entry's rule: class "light" (auto) or
 #        another class, both within FRONT_ZONE m of the body's front end, optionally only the texels of one "texture"
@@ -10,7 +10,7 @@ extends SceneTree
 #        of a texture (the lamp painted there, front-most hit on the left)): stored position = measured within 1 cm, the right lamp the left
 #        one mirrored within SYM m; front lamps in the front quarter of the body, tail lamps in the rear quarter, both
 #        inside the body's width and height, the two lamps at least 0.4 m apart.
-#     2. When: every T variant (tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
+#     2. When: every T variant (gamedata/tracks/<T>/var/T) and TR3, TR4, TR7 are LIGHT_SCENE "dark", every other standard track
 #        not; LIGHT_SCENE "head" (headlight factor) 0.5 on every T variant, 1 on every standard track (TR3, TR4, TR7
 #        included); CarLights.target: On 1, Off 0, Auto 1 when dark, else Auto's tunnel switch (CarLights.auto_step,
 #        checked by verify/head_auto.gd).
@@ -26,14 +26,17 @@ extends SceneTree
 #     4. With --track=<T>: main.gd live: headlights on / off by the scene (and --headlights), the sun ignores
 #        HEAD_SHADOW_LAYER; the car parked where one-plane bitmaps stand within 40 m ahead (TR4): lamp-facing shadow copies placed (shadows only, layer
 #        HEAD_SHADOW_LAYER only, within range ahead, turned to face the lamps), 3D / two-sided props on the layer.
-#     3b. Third brake lights (lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
+#     3b. Third brake lights (data/lights/cars.json "brake_only", car_mesh.gd brake_mask): the listed cars have brake-only
 #        texels (tail mask green, inside the 254 mask), the others none; lights on without brake: those texels dark
 #        (tail_glow - tail_only = 0), braking: lit above the bloom threshold.
 #     3c. Glare and fog cones (DVIPER): one glare quad and one fog cone per head lamp (at the lamp, mirrored; layer
 #        CarLights.GLARE_LAYER, no shadows); lights off: none shown; lights on: both (haze 0.004); "Headlight glare" 0:
 #        no glare and no lens glow; "Beam in fog" 0 or haze 0: no cone (the glare stays); the cone grows with the haze
 #        density (0.0006 < 0.0025 < 0.010); the lens glow does not change with "Headlight strength".
-#     --write: re-measures every car by its rule (keeps rules, brake_only and notes) and writes lights/cars.json.
+#     1b. Traffic lamps: every model of Traffic.MODELS has an entry in data/lights/cars.json "traffic": head, tail, front and
+#        rear indicators, their stored centres (l, r) = measured from the texel rects within 1 cm, left x > 0 > right, the
+#        front lamps in the front quarter of the model, the rear ones in the rear quarter.
+#     --write: re-measures every car by its rule (the traffic models' lamp centres by their rects too) (keeps rules, brake_only and notes) and writes data/lights/cars.json.
 #     Prints PASS / FAIL, exits 1 on a FAIL.
 const FRONT_ZONE := 0.6       # m from the body's front / rear end: where the lens / tail texels are taken
 const SYM := 0.03             # m: left and right lamp measured separately, mirrored
@@ -44,13 +47,14 @@ var f := 0
 var track := ""
 
 func _initialize() -> void:
-	CarLights.head_strength = 1.0   # the checks' expected values are for strength 1 (the game default is 0.15)
+	CarLights.head_strength = 1.0   # the checks' expected values are for strength 1 (the game default is 0.35)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--track="): track = a.substr(8)
 	if "--write" in args:
 		_write(); quit(); return
 	_check_lamps()
+	_check_traffic_lamps()
 	_check_when()
 	_check_states()
 	_check_brake_only()
@@ -75,7 +79,7 @@ func _finish() -> void:
 ## The cars with an exported model.
 func _cars() -> Array[String]:
 	var out: Array[String] = []
-	for fn in DirAccess.get_files_at("res://cars"):
+	for fn in DirAccess.get_files_at(GamePaths.CARS):
 		if fn.ends_with(".json") and not CarMesh._load_json(fn.get_basename()).is_empty(): out.append(fn.get_basename())
 	return out
 
@@ -209,10 +213,10 @@ func _one_line(v: Variant) -> String:
 
 func _check_lamps() -> void:
 	var cars := CarLights.data()
-	_expect(not cars.is_empty(), "lights/cars.json missing or empty")
+	_expect(not cars.is_empty(), "data/lights/cars.json missing or empty")
 	for car in _cars():
 		var e: Dictionary = cars.get(car, {})
-		_expect(not e.is_empty(), "%s: no entry in lights/cars.json" % car)
+		_expect(not e.is_empty(), "%s: no entry in data/lights/cars.json" % car)
 		if e.is_empty(): continue
 		var fr: Dictionary = e.get("front", {}); var tl: Dictionary = e.get("tail", {})
 		var m := measure(car, fr.get("rule", {}))
@@ -235,6 +239,54 @@ func _check_lamps() -> void:
 				_expect(str(fe.get("cls", "")) == str(me.cls) and absf(float(fe.get("r", 0.0)) - float(me.rad)) < 0.01,
 						"%s front: cls / r %s %s, measured %s %s" % [car, fe.get("cls"), fe.get("r"), me.cls, me.rad])
 		print("  %-7s front %s (%s, %s) tail %s" % [car, fr.get("pos"), fr.get("how", "?"), fr.get("cls", "?"), tl.get("pos")])
+
+## --- 1b. traffic lamps --------------------------------------------------------------------------------------------
+
+## The lamp kinds of a traffic entry: [key, at the front].
+const TRAFFIC_LAMPS := [["head", true], ["ind_f", true], ["tail", false], ["ind_r", false]]
+
+## Left / right centroid (_centroids) of the texels inside `rects` ([texture, x0, y0, x1, y1]).
+func _rect_centroids(o: Dictionary, rects: Array) -> Dictionary:
+	return _centroids(o, func(i: int) -> bool:
+		for a: Array in rects:
+			if o.tex[i] == str(a[0]) and o.px[i] >= int(a[1]) and o.py[i] >= int(a[2]) and o.px[i] <= int(a[3]) \
+					and o.py[i] <= int(a[4]): return true
+		return false)
+
+func _check_traffic_lamps() -> void:
+	var data := CarLights.traffic_data()
+	for mdl: String in Traffic.MODELS:
+		if CarMesh._load_json(mdl).is_empty(): print("  SKIP %s (model missing)" % mdl); continue
+		var e: Dictionary = data.get(mdl, {})
+		_expect(not e.is_empty(), "%s: no traffic entry in data/lights/cars.json" % mdl)
+		var o := _samples(mdl); var box: AABB = o.box
+		for k: Array in TRAFFIC_LAMPS:
+			var le: Dictionary = e.get(k[0], {})
+			var m := _rect_centroids(o, le.get("rects", []))
+			_expect(not m.is_empty(), "%s %s: no texels on both sides" % [mdl, k[0]])
+			if m.is_empty(): continue
+			for s in ["l", "r"]:
+				var p := CarLights.vec(le.get(s), Vector3.INF); var q: Vector3 = m[s]
+				_expect(p != Vector3.INF and p.distance_to(q) < 0.01, "%s %s %s: stored %s, measured %s" % [mdl, k[0], s, p, q])
+				_expect(absf(q.x) > 0.2 and (q.x > 0.0) == (s == "l"), "%s %s %s: x %.2f" % [mdl, k[0], s, q.x])
+				_expect(q.z > box.end.z - 0.25 * box.size.z if k[1] else q.z < box.position.z + 0.25 * box.size.z,
+						"%s %s %s: z %.2f (box %.2f ... %.2f)" % [mdl, k[0], s, q.z, box.position.z, box.end.z])
+
+## The traffic entries with their lamp centres measured anew.
+func _measure_traffic() -> Dictionary:
+	var out := {}
+	var data := CarLights.traffic_data()
+	for mdl: String in data:
+		var e: Dictionary = (data[mdl] as Dictionary).duplicate(true)
+		if not CarMesh._load_json(mdl).is_empty():
+			var o := _samples(mdl)
+			for k: Array in TRAFFIC_LAMPS:
+				var m := _rect_centroids(o, (e.get(k[0], {}) as Dictionary).get("rects", []))
+				if m.is_empty(): print("%s %s: nothing measured" % [mdl, k[0]]); continue
+				e[k[0]].l = _r3(m.l); e[k[0]].r = _r3(m.r)
+				print("%s %s %s %s" % [mdl, k[0], e[k[0]].l, e[k[0]].r])
+		out[mdl] = e
+	return out
 
 func _write() -> void:
 	var old := CarLights.data()
@@ -268,6 +320,10 @@ func _write() -> void:
 	var js: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(CarLights.DATA)) if FileAccess.file_exists(CarLights.DATA) else {}
 	js.format = "nfsse-car-lights/1"
 	js.cars = cars
+	var tr := _measure_traffic()
+	js.traffic = {}
+	for mdl: String in tr:
+		flat["@flat%d" % flat.size()] = tr[mdl]; js.traffic[mdl] = flat.keys()[flat.size() - 1]
 	var fa := FileAccess.open(CarLights.DATA, FileAccess.WRITE)
 	# short arrays and rules on one line
 	var txt := JSON.stringify(js, " ", false)
@@ -279,20 +335,22 @@ func _write() -> void:
 		at = mt.get_end()
 	out += txt.substr(at)
 	for k: String in flat: out = out.replace(JSON.stringify(k), _one_line(flat[k]))
+	for mdl: String in tr: out = out.replace('"%s": {"head"' % mdl, '\n  "%s": {"head"' % mdl)   # one line per traffic model
+	out = out.replace(", \n", ",\n")
 	fa.store_string(out + "\n")
 	fa.close()
 
 ## --- 2. when ---------------------------------------------------------------------------------------------------
 
 func _check_when() -> void:
-	for t in DirAccess.get_directories_at("res://tracks"):
+	for t in DirAccess.get_directories_at(GamePaths.TRACKS):
 		var std_dark: bool = SceneLight.light_scene(t, "").get("dark", false)
 		_expect(std_dark == (t in ["TR3", "TR4", "TR7"]), "%s: dark %s" % [t, std_dark])
 		_expect(float(SceneLight.light_scene(t, "").get("head", 1.0)) == 1.0, "%s: headlight factor not 1" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/T" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "T")):
 			_expect(SceneLight.light_scene(t, "T").get("dark", false) == true, "%s T: not dark" % t)
 			_expect(float(SceneLight.light_scene(t, "T").get("head", 1.0)) == 0.5, "%s T: headlight factor not 0.5" % t)
-		if DirAccess.dir_exists_absolute("res://tracks/%s/var/R" % t):
+		if DirAccess.dir_exists_absolute(GamePaths.variant_dir(t, "R")):
 			_expect(SceneLight.light_scene(t, "R").get("dark", false) == std_dark, "%s R: dark differs from the standard" % t)
 	var m0 := CarLights.mode
 	CarLights.mode = CarLights.ON; _expect(CarLights.target(false, 0.0) == 1.0, "On: target not 1")
@@ -311,7 +369,7 @@ func _emis(m: ShaderMaterial, which: String) -> float:
 
 ## --- 3b. third brake lights -------------------------------------------------------------------------------------
 
-## The cars with "brake_only" in lights/cars.json (DVIPER, ANSX, MRX7, TSUPRA): the tail mask has brake-only texels
+## The cars with "brake_only" in data/lights/cars.json (DVIPER, ANSX, MRX7, TSUPRA): the tail mask has brake-only texels
 ## (green), each a whole 254 component inside a listed rect, the others none; with the tail lights on and no brake
 ## they get no glow (tail_glow - tail_only = 0), braking they glow like the rest (tail_only 0).
 func _check_brake_only() -> void:

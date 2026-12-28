@@ -11,8 +11,8 @@ func _init() -> void:
 	var car := CarModel.new()
 	car.auto_shift = true; car.ramp_pedals = false; car.steer_input = false
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % cfg.get("car", "DVIPER"))))
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [cfg.track, cfg.track])
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(cfg.get("car", "DVIPER")))))
+	var road := TrackRoad.load_json(GamePaths.road_json(cfg.track))
 	car.set_track(road)
 	# start: TRI x -> Reloaded -x, orientation -> -heading
 	car.pos = Vector2(-float(cfg.x), float(cfg.z)); car.heading = -float(cfg.head) * TAU / 256.0

@@ -116,15 +116,15 @@ func _init() -> void:
 		if a.begins_with("--from="): real_from = int(a.substr(7))
 		if a.begins_with("--start="): real_start = int(a.substr(8))
 		if a.begins_with("--settle="): settle = int(a.substr(9))
-	pbs = JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json"))
+	pbs = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))
 	var ok := true
 	for trk: String in ["CY1", "AL1", "AL2"]:
-		if not FileAccess.file_exists("res://tracks/%s/%s_road.json" % [trk, trk]): print("ai_tactics: SKIP %s (missing)" % trk); continue
-		road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+		if not FileAccess.file_exists(GamePaths.road_json(trk)): print("ai_tactics: SKIP %s (missing)" % trk); continue
+		road = TrackRoad.load_json(GamePaths.road_json(trk))
 		if only in ["", "pass"]:
 			for n: int in [40, 300]:
 				if pass_only == "" or pass_only == "%s%d" % [trk, n]: ok = _pass(trk, n) and ok
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only in ["", "outcome"]: _outcome_all()
 	if only == "outcome1": _outcome(OUTCOME[0], 5.0)
 	if only == "pit":
@@ -167,7 +167,7 @@ func _init() -> void:
 	if only in ["real", "real-s"]: _real("s", "AL1")
 	if only in ["real", "real-pass"]:
 		for n: int in [40, 300]: _real("pass%d" % n, "AL2")
-		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+		road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only == "slow":
 		# [what, AI from node, its speed, cars: [m ahead (centres), m right of the racing line, speed (0: standing, brake held)]]
 		_slow("AL1 220 at 45 m/s, a car at 20 m/s on the AI's line", 220, 45.0, [[150.0, 0.0, 20.0]])
@@ -181,10 +181,10 @@ func _init() -> void:
 		# its own pace; and the same car where the road shows it from afar. [track, the car's node, what]
 		for c: Array in [["AL1", 357, "behind a crest on a straight (a standing car there is in sight from 48 m)"], ["AL1", 1588, "behind a crest on a straight (48 m)"],
 				["AL2", 688, "behind a crest on a straight (54 m)"], ["AL1", 405, "on an open rise (in sight from more than 300 m)"]]:
-			road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [c[0], c[0]])
+			road = TrackRoad.load_json(GamePaths.road_json(c[0]))
 			for vc: float in [0.0, 15.0]:
 				_slow("%s, %s car at node %d %s" % [c[0], "a standing" if vc == 0.0 else "a 15 m/s", c[1], c[2]], int(c[1]) - 50, 0.0, [[300.0, 0.0, vc]])
-		road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+		road = TrackRoad.load_json(GamePaths.road_json("AL1"))
 	if only in ["", "weave"]: ok = _weave() and ok
 	if only in ["", "beside"]:
 		for s: float in [-1.0, 1.0]: ok = _beside(s) and ok
@@ -230,7 +230,7 @@ func _run(ai: AiDriver, pups: Array, script: Callable, until: Callable, max_t: i
 		col.step(cars)
 		for e: Dictionary in col.last_events:
 			if e.a == ai.car or e.b == ai.car:
-				ai.contact(e.j); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
+				ai.contact(e.j_ai); st.contacts += 1; st.jmax = maxf(st.jmax, e.j)
 				if contact_hook.is_valid(): contact_hook.call(t, ai, pups, e)
 				if e.crash: st.crashes += 1
 			for p in pups:
@@ -448,7 +448,7 @@ func _lean_real(into: float) -> void:
 		pu.tick(); ai.tick()
 		col.step([ai.car, pu.car])
 		for e: Dictionary in col.last_events:
-			ai.contact(e.j); pu.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+			ai.contact(e.j_ai); pu.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		if t >= 30 and t < 180:
 			if ai.car.pedal_pos < 255: lifts += 1
 			if ai.car.brake_pos > 20: brakes += 1
@@ -473,7 +473,7 @@ func _lean_real(into: float) -> void:
 ## to 6 m/s below the speed at full throttle, its acceleration over the 0.4 s around the speed.
 func _accel_model() -> void:
 	for name: String in ["F512TR", "LDIABL", "CZR1"]:
-		var p: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % name))
+		var p: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(name)))
 		p["_name"] = name
 		var cal := AiDriver.calibrate(p)
 		var vt := float(cal.vtop)
@@ -535,7 +535,7 @@ func _push_hard(v0: float, ang: float) -> void:
 		if t == 150: v_out = ai.car.v_long; pv_out = pc.v_long
 		col.step([ai.car, pc])
 		for e: Dictionary in col.last_events:
-			ai.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+			ai.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		if t >= 30 and t < 150:
 			if ai.car.pedal_pos < 255: lifts += 1
 			if ai.car.brake_pos > 20: brakes += 1
@@ -573,7 +573,7 @@ func _tie(press: float) -> void:
 			a.tick(); b.tick()
 			if with_b:
 				col.step([a.car, b.car])
-				for e: Dictionary in col.last_events: a.contact(e.j); b.contact(e.j); contacts += 1
+				for e: Dictionary in col.last_events: a.contact(e.j_ai); b.contact(e.j_ai); contacts += 1
 		res.append([a.car.v_long, b.car.v_long, contacts, AiTactics._dist(a, a.car_f(), a.node_f(b.car))])
 	print("tie (A's reference %.1f m inside B's side): after 5 s A %.1f m/s, B %.1f m/s, A ahead by %.1f m, contacts %d; without contact A %.1f, B %.1f, A ahead by %.1f m" % [
 		press, res[1][0], res[1][1], -float(res[1][3]), res[1][2], res[0][0], res[0][1], -float(res[0][3])])
@@ -604,7 +604,7 @@ func _glue(off: float) -> void:
 	for t in 30 * 30:
 		ai.tick(); b.tick()
 		col.step([ai.car, b.car])
-		for e: Dictionary in col.last_events: ai.contact(e.j); b.contact(e.j); contacts += 1; jmax = maxf(jmax, e.j)
+		for e: Dictionary in col.last_events: ai.contact(e.j_ai); b.contact(e.j_ai); contacts += 1; jmax = maxf(jmax, e.j)
 		var dd := -AiTactics._dist(ai, ai.car_f(), ai.node_f(b.car))
 		var tac := ai.rc as AiTactics
 		runs[tac.cand_run] = int(runs.get(tac.cand_run, 0)) + 1
@@ -733,7 +733,7 @@ const REAL_STARTS := [[0.0, 0.0, 0.0], [7.0, 0.0, 0.0], [-7.0, 0.0, 0.0], [0.0, 
 ## in when the AI comes; s: a slower car on the inside line of a corner; pass40 / pass300: a car at 92 % pace on the
 ## line, AL2), each from REAL_STARTS. Median and worst.
 func _real(kind: String, trk: String, kdt := 0.6) -> void:
-	road = TrackRoad.load_json("res://tracks/%s/%s_road.json" % [trk, trk])
+	road = TrackRoad.load_json(GamePaths.road_json(trk))
 	var rows: Array = []
 	var vs := {}
 	var side_at := [0, 0, 0, 0]; var side_capped := 0

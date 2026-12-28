@@ -36,7 +36,7 @@ func _initialize() -> void:
 	root.add_child(main)
 
 func _road(t: String) -> TrackRoad:
-	return TrackRoad.load_json("res://tracks/%s/%s_road.json" % [t, t])
+	return TrackRoad.load_json(GamePaths.road_json(t))
 
 func _expect(ok: bool, what: String) -> void:
 	print(("ok   " if ok else "FAIL ") + what)
@@ -54,7 +54,7 @@ func _max_amount(r: TrackRoad, s0: int, s1: int) -> float:
 
 func _check_roads() -> void:
 	var tr1 := _road("TR1")
-	if tr1 == null: _expect(false, "tracks/TR1 missing"); return
+	if tr1 == null: _expect(false, "gamedata/tracks/TR1 missing"); return
 	_expect(_max_amount(tr1, 0, tr1.count) == 0.0, "TR1: no tunnel light on the whole lap (arches 18 / 42 m)")
 	var tr7 := _road("TR7")
 	if tr7 != null:
@@ -100,7 +100,7 @@ func _process_check() -> bool:
 		print("TR1 %d ... %d: light %s" % [arches[arch_i][0], arches[arch_i][1], "unchanged" if fails == 0 else "CHANGED"])
 		arch_i += 1; seg = 0
 		if arch_i >= arches.size():
-			_expect(ref == Vector2(SceneLight.AMBIENT_ENERGY, SceneLight.SUN_ENERGY), "open-road values = AMBIENT_ENERGY / SUN_ENERGY")
+			_expect(ref.is_equal_approx(SceneLight.scene_light("TR1", 1.0)), "open-road values = the scene's (SceneLight.scene_light)")
 			print("tunnel_light: " + ("PASS" if fails == 0 else "FAIL"))
 			return true
 	return false

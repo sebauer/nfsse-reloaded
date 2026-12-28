@@ -31,11 +31,11 @@ func _init() -> void:
 	for a in args:
 		if a.begins_with("--track="): tracks = [a.substr(8)]
 		if a.begins_with("--car="): car_id = a.substr(6).to_upper()
-	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % car_id))
+	var pbs: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(car_id)))
 	AiDriver.rb_reset()
 	var ok := true
 	for track in tracks:
-		var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+		var road := TrackRoad.load_json(GamePaths.road_json(track))
 		if road == null:
 			print("%s: not exported, skipped" % track)
 			ok = ok and track != "AL1"
@@ -95,9 +95,9 @@ func _track(road: TrackRoad, pbs: Dictionary) -> bool:
 ## Diablo pulls away; with it the gap must stay within MISMATCH_GAP_MAX after the first MISMATCH_SETTLE s. And the AI
 ## RX-7 against a player Diablo: the rubber band must bring the RX-7 closer than without (reported).
 func _mismatch(road: TrackRoad) -> bool:
-	if not FileAccess.file_exists("res://cars/LDIABL.json") or not FileAccess.file_exists("res://cars/MRX7.json"): return true
-	var dia: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/LDIABL.json"))
-	var rx7: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://cars/MRX7.json"))
+	if not FileAccess.file_exists(GamePaths.car_json("LDIABL")) or not FileAccess.file_exists(GamePaths.car_json("MRX7")): return true
+	var dia: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("LDIABL")))
+	var rx7: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("MRX7")))
 	var ticks := int(MISMATCH_SECONDS * AiDriver.TICK)
 	var ok := true
 	for c in [[dia, rx7, "AI Diablo vs player RX-7"], [rx7, dia, "AI RX-7 vs player Diablo"]]:

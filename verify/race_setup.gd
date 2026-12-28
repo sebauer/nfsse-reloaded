@@ -4,8 +4,10 @@ extends SceneTree
 # with the player as reference); a second Duel with another strength keeps the car; the "Rubber band" checkbox off
 # (selection rubber = false) keeps the car and switches the driver's rubber band off, the popup shows it unchecked;
 # Single race creates 7 opponents (the 7 cars other than the player's, one strength) and the popup shows it, a Duel
-# after it leaves one opponent; Laps 5 reach main and the race's standings (race_order.gd) and the popup shows them; Time
-# trial removes the opponent; end_race (the panel's "Cancel Race") switches the race simulation off.
+# after it leaves one opponent; Laps 5 reach main and the race's standings (race_order.gd) and the popup shows them;
+# "Road traffic" off gives main both densities 0 while the sliders keep theirs (disabled), reopening shows it unchecked
+# with the sliders not at 0, on again the slider values reach main; Time trial removes the opponent; end_race (the
+# panel's "Cancel Race") switches the race simulation off.
 # Stepped load (loading.gd, main.gd run_load; forced headless with main.load_stepped): "Start race" of a Single race
 # yields between its steps; while it runs the tree is paused, no car ticks and the race clock stands, a second load
 # request is ignored (run_load returns false; still 7 opponents after it); when it is done (main.load_finished) all 7
@@ -96,6 +98,22 @@ func _process(_d: float) -> bool:
 	print("laps 5: race_laps %d, standings %d, popup %s (disabled %s on a non-circuit)" % [main.get("race_laps"), rc.laps,
 		rs.laps_select.get_item_text(rs.laps_select.selected), rs.laps_select.disabled])
 	ok = ok and laps_ok
+	# road traffic checkbox: off = both densities 0, the sliders keep their values; on again = the slider values
+	rs.open()
+	rs.traffic_slider.value = 4.0; rs.traffic_onc_slider.value = 2.5
+	rs.traffic_check.button_pressed = false
+	var dis: bool = not rs.traffic_slider.editable and not rs.traffic_onc_slider.editable
+	rs.hide(); rs.apply(rs._selection())
+	var t_off: bool = main.get("traffic_own") == 0.0 and main.get("traffic_onc") == 0.0 and dis
+	rs.open()
+	var t_open: bool = not rs.traffic_check.button_pressed and rs.traffic_slider.value == 4.0 and rs.traffic_onc_slider.value == 2.5
+	print("traffic off: main %.1f / %.1f, sliders disabled %s; reopened: checkbox %s, sliders %.1f / %.1f" % [main.get("traffic_own"),
+		main.get("traffic_onc"), dis, rs.traffic_check.button_pressed, rs.traffic_slider.value, rs.traffic_onc_slider.value])
+	rs.traffic_check.button_pressed = true
+	rs.hide(); rs.apply(rs._selection())
+	var t_on: bool = main.get("traffic_own") == 4.0 and main.get("traffic_onc") == 2.5 and rs.traffic_slider.editable
+	print("traffic on again: main %.1f / %.1f" % [main.get("traffic_own"), main.get("traffic_onc")])
+	ok = ok and t_off and t_open and t_on
 	rs.apply({"opponent": ""})
 	var tt: bool = main.get("opponent") == null and main.get("race_on")
 	print("time trial: opponent %s race %s" % [main.get("opponent"), main.get("race_on")])

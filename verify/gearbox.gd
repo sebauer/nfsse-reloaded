@@ -10,7 +10,7 @@ func _init() -> void:
 	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(src))
 	var car := CarModel.new()
 	car.auto_shift = cfg.auto
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.steer_input = false
 	var out := ""
 	for seg in cfg.sched:

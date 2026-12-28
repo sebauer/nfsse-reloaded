@@ -63,8 +63,8 @@ func _settle(f: float) -> Array:
 	return ech.state()
 
 func _initialize() -> void:
-	road = TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
-	refl = TrackReflect.load_track("res://tracks", "AL1")
+	road = TrackRoad.load_json(GamePaths.road_json("AL1"))
+	refl = TrackReflect.load_track(GamePaths.TRACKS, "AL1")
 	ech = EngineEchoes.new(); root.add_child(ech)
 	ech.src_db[0] = 0.0
 	var tun_ok := true; var tun := []
@@ -97,7 +97,7 @@ func _initialize() -> void:
 			"table ceiling %.1f m kind %d -> %s" % [refl.up_d[1901], refl.up_k[1901], _fmt(banner)])
 	# TR3's grid: two sprites reach into the road (right side, nodes 24 and 29, inside the verge): no echo from them
 	var al1 := [road, refl]
-	road = TrackRoad.load_json("res://tracks/TR3/TR3_road.json"); refl = TrackReflect.load_track("res://tracks", "TR3")
+	road = TrackRoad.load_json(GamePaths.road_json("TR3")); refl = TrackReflect.load_track(GamePaths.TRACKS, "TR3")
 	var spr := [_settle(24.0), _settle(29.0)]
 	var spr_ok: bool = not spr[0][1].active and not spr[1][1].active and refl.right_k[24] == 4 and refl.right_d[24] < road.verge_r[24]
 	_check("sprites in the road", spr_ok, "TR3 24: table right %.1f m kind %d (verge %.1f m) -> %s; 29: %.1f m -> %s" % [
@@ -111,7 +111,7 @@ func _initialize() -> void:
 	_check("off", off_ok, "tunnel with Reflections off: %s" % _fmt(off))
 	# CarSound forwards the engine voices
 	var car := CarModel.new(); car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	car.set_track(road)
 	var me := CarSound.new(); root.add_child(me); me.car = car; me.load_car("DVIPER")
 	var e2 := EngineEchoes.new(); root.add_child(e2); me.echoes = e2

@@ -28,12 +28,15 @@ float port of the original car physics, and draws them with modern lighting, sha
 ## Improvements over the original
 
 - **Improved track appearance:** actual trackside lighting effects (street lamps, tunnel lights, burning oil barrels, neon lights, etc.) matching ambient lighting, fog, etc. to push for a much more atmospheric vibe and ambiance.
-- **Fog and haze:** distance haze that blends the scenery into each track's horizon picture, changing along the track: on TR3 the forest and the village down in the valley lie in thick mist, the forest a little darker, with the street lamps glowing in bells of volumetric fog, while the view clears on the heights; on AL2 / AL22 a light mist lies over the mountain lake; a light sea mist hangs over CL1's promenade; on CL3 sea mist lies on the coast, and the lighthouse comes out of it, sweeping two rotating beams through the haze that flash as they pass the driver; inside the mist the painted horizon fades into it too.
+- **Global illumination:** sunlight, sky and lamps light the scenery indirectly too, so an evening sky colors the road and tunnel walls catch the light of their lamps.
+- **Fog and haze:** distance haze that blends the scenery into each track's horizon picture, changing along the track: on TR3 the forest and the village down in the valley lie in thick mist, the forest a little darker, with the street lamps glowing in bells of volumetric fog, while the view clears on the heights; on AL2 / AL22 a light mist lies over the mountain lake; a light sea mist hangs over CL1's promenade; on CL3 sea mist lies on the coast, and the lighthouse comes out of it, sweeping two rotating beams through the haze that flash as they pass the driver, and in the evening the haze glows golden towards the low sun; inside the mist the painted horizon fades into it too.
+- **Modern image quality:** a film-like tone curve with richer colors and contrast, anti-aliased edges, soft contact shading under the cars and in corners, a short glare when driving out of a tunnel, a subtle color grade on some tracks, rough asphalt with a soft sheen from the sky, the sun and the lamps, and a soft glare when looking into the sun.
+- **Sea to the horizon:** the coast tracks' painted sea is now moving water with foam and sky reflections that stretches to the horizon; the mountain lake on AL2 is real water too.
 - **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
-- **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light.
+- **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light. The beams light up tunnels and covered roads more brightly, and cars in front are lit without glaring white.
 - **Particle effects:** tire smoke, plus dust and small stones kicked up on gravel shoulders and a fine spray of snow crumbs on snow.
 - **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
-- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars.
+- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings and the sun.
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Modern skid marks:** continuous tire marks that follow the road over crests and dips, darker and wider the harder the tires slide, softly edged with a rubber texture. On gravel shoulders they leave lighter brown ruts, in the snow of AL3 pressed tracks; wheels rolling there leave fainter tracks too and carry dirt or slush a few meters back onto the road.
@@ -43,6 +46,10 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
+- **Road traffic:** the open roads carry their own traffic that keeps to its lanes, signals, overtakes and makes room when you honk or flash your lights, with adjustable density.
+- **Inspection camera:** a free camera that pauses the game and flies around the car up close.
+- **Remastered tracks (experimental):** an optional switch adds photographed surface detail to the road and terrain, crisp road lines, a real sky and sea, grass on the verges, 3D trees, a forest in place of the painted tree walls, street lamps, guard rails and road signs, and land that goes on beyond the track to hazy hills on the horizon. So far only on CL1.
+- **Reimagined track (experimental):** an optional, completely new and realistic world around the original road, made in Blender. So far only for CL1 and off by default.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
@@ -59,7 +66,8 @@ Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs
 | Views and HUD | All four views, crash camera and HUD are ported. HUD information and HUD modes (F8) still incomplete until all race modes are implemented. |
 | Opponents | Up to seven AI opponents (duel: one; single race: the other seven cars) with fully rewritten, modern AI implemented. ([docs/AI_DRIVER.md](docs/AI_DRIVER.md)) |
 | Controls | Keyboard and controller support (currently only tested with gamepads) including adjustable rumble (hits, landings, crashes, shifts, tire slip, gravel); no force feedback yet |
-| Missing | Traffic, police, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
+| Traffic | Own road traffic on the open roads (densities for your direction and oncoming in the race setup and the panel, 0 = off; the race setup can switch it off). Duels with traffic drive well; in full races the AI still needs fine tuning around traffic cars ([docs/TRAFFIC.md](docs/TRAFFIC.md)) |
+| Missing | Police, menu screens (results and records screens included) and the tournament (a minimal "Configure Race…" popup exists) |
 
 ## Known issues
 
@@ -88,7 +96,7 @@ python3 build_assets.py --game <game folder> --cd <NFSSE.iso or CD folder>
 On Windows use `py` (or `python`) instead of `python3`, `` ` `` (PowerShell) or `^` (cmd) instead of `\` at the
 line ends, and quote paths with spaces (e.g. `--game "C:\Games\NFS SE"`).
 
-`build_assets.py` exports the data it needs from your own install into the git-ignored `cars/` and `tracks/`. To
+`build_assets.py` exports the data it needs from your own install into the git-ignored `gamedata/cars/` and `gamedata/tracks/`. To
 rebuild only the track models: `--only glb --force`. Then open the folder in
 Godot 4.7 and run it (F5).
 
@@ -103,15 +111,16 @@ godot --path .
 
 `godot` stands for your Godot 4.7 executable (Windows: the `..._console.exe` shows the log).
 
-Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `F1` game
-settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
+Controls in short: arrows to drive, `A` / `Z` to shift, `C` for the next view, `B` (held) to look back, `R` to reset, `H` horn, `L` headlight flash, `F1` game
+settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` the game's map, `P` pause (pad: Start), `W` the drive log on / off, `Q` a marker in the drive log, `I` a free inspection camera. `-- --track=AL1 --opponent=CZR1` adds one AI opponent beside you
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
-in collapsible sections (folded at startup), the opponent's strength and rubber band live in "Opponent / rubber band". Full list of controls, options and command line:
+in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, Track look) with collapsible groups; the
+opponent's strength is under Driving → "Opponents", the rubber band's knobs under Driving → "Advanced: rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
-Material map editor (a tool for `materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or
+Material map editor (a tool for `data/materials/<CAR>.json`, which texel of a car is paint, glass, trim, chrome, rubber or
 light): `godot --path . res://tools/material_editor.tscn -- --car=DVIPER`, see docs/GRAPHICS.md "Car materials".
 
 Drive log (telemetry): `W`, the checkbox "Drive log" in the physics panel (`F2`) or `--drivelog[=<path>]` (one and
@@ -145,11 +154,11 @@ log headless (docs/AI_DRIVER.md "Drive log").
 - Code: [PolyForm Noncommercial License 1.0.0](LICENSE) (free for any noncommercial purpose).
 - The project's own non-code assets (art, models, sounds made for this project): Creative Commons
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
-- `fonts/CopperplateCC-Bold.otf` (the HUD's text; `fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
-  the project's licences: see [fonts/CopperplateCC-OFL.txt](fonts/CopperplateCC-OFL.txt).
+- `assets/fonts/CopperplateCC-Bold.otf` (the HUD's text; `assets/fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
+  the project's licences: see [assets/fonts/CopperplateCC-OFL.txt](assets/fonts/CopperplateCC-OFL.txt).
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
-  your own game files and export them as described under "Setup". The exports (`cars/`, `tracks/`) are ignored by
+  your own game files and export them as described under "Setup". The exports (`gamedata/cars/`, `gamedata/tracks/`) are ignored by
   git; do not commit them. *The Need for
   Speed* is a trademark of Electronic Arts; this project is not affiliated with or endorsed by Electronic Arts.
 

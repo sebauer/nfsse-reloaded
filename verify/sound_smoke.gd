@@ -3,7 +3,7 @@ extends SceneTree
 func _initialize() -> void:
 	var car := CarModel.new()
 	car.start_in_gear = true
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/DVIPER.json")))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
 	var snd := CarSound.new()
 	root.add_child(snd)
 	snd.car = car

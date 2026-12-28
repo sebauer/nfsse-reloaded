@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The variant texture export reproduces the track models: toolkit `fam.py textures` of ETRACKFM/<T3>_001.FAM must give
-exactly the textures embedded in tracks/<T>/<T>.glb (pixel-identical RGB where opaque, the same alpha mask and size,
+exactly the textures embedded in gamedata/tracks/<T>/<T>.glb (pixel-identical RGB where opaque, the same alpha mask and size,
 every glb material found), so that a T01 / R01 variant exported the same way replaces them like for like (main.gd
 _apply_variant). Known exception: TR2 background/0/ga00, whose attached palette in 001 is broken; the converter took
 the listed !pal (the variants' ga00 are fine either way; toolkit docs/FORMATS.md "Track texture families").
@@ -21,7 +21,7 @@ def main(argv):
     game = os.environ.get('NFSSE_GAME')
     if not game:
         sys.exit('set NFSSE_GAME to the game folder (read only)')
-    tdir = os.path.join(ROOT, 'tracks')
+    tdir = os.path.join(ROOT, 'gamedata', 'tracks')
     tracks = argv or sorted(t for t in os.listdir(tdir) if os.path.exists(os.path.join(tdir, t, t + '.glb')))
     ok = True
     for t in tracks:

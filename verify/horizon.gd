@@ -1,12 +1,12 @@
 extends SceneTree
-# The horizon of every track in tracks/ that has <T>_horizon.png: main.gd's _set_horizon must set the horizon sky,
+# The horizon of every track in gamedata/tracks/ that has <T>_horizon.png: main.gd's _set_horizon must set the horizon sky,
 # and the picture must straddle the horizon line with a visible part above it (TR6/TR7 had horizon_row 0, the
 # whole picture below the horizon and hidden by the ground; TR1 ... TR5 reached 300 ... 444 rows of 480 above it,
 # TR3 visibly too high: the circuits ignored the 3D ring's placement). Per track it prints the image
 # row on the horizon, screen rows per image row and how many screen rows of 480 the picture reaches above and
 # below the horizon line (the game: open roads 2 rows per image row around the shape's centre row; circuits a
 # 3D ring from the line − (hi − lo) to + (hi + lo), main.gd HORIZON_RING_LO). The texture variants' pictures
-# (tracks/<T>/var/<V>/<T>_horizon.png, main.gd _apply_variant) as well, with the standard picture as fallback for a
+# (gamedata/tracks/<T>/var/<V>/<T>_horizon.png, main.gd _apply_variant) as well, with the standard picture as fallback for a
 # centre row 0 (CL3 T). Mirror: main.gd horizon_mirror resolves the HORIZON_MIRROR overrides (CL3/T, TR1/T, TR2/T,
 # TR6/T mirrored; CL3 and TR1 standard, CL3/R not; TR3 by its JSON flag) and the forced modes on / off; with the pictures
 # present, _set_horizon's shader flag follows them and the panel's mode switch re-applies it live.
@@ -22,7 +22,7 @@ func _initialize() -> void:
 func _process(_d: float) -> bool:
 	f += 1
 	if f < 3: return false
-	var tdir: String = main.get("TRACK_DIR")
+	var tdir: String = GamePaths.TRACKS
 	var names := DirAccess.get_directories_at(tdir)
 	names.sort()
 	var ok := true; var n := 0

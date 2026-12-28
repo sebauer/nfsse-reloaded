@@ -67,9 +67,12 @@ func _process(dt: float) -> bool:
 	car.set_speed(v)
 	var sl: SceneLight = main.get("scene_light")
 	var n := ck.probe_root.global_transform.basis.z.normalized() if ck.probe_root != null else Cockpit.probe_normal(main.get("cam"))
-	var ref := Cockpit.probe_ref(sl.track_name, n)
-	var open := Cockpit._lum(Cockpit.probe_light(n, sl.env.ambient_light_color * sl.env.ambient_light_energy,
-			sl.sun.light_color * sl.sun.light_energy, sl.sun.global_transform.basis.z.normalized())) / ref
+	var ref := Cockpit.probe_ref(sl.track_name, n, sl.variant)
+	# the reference counts sRGB colours, on a scene with SceneLight.DAY_SCENE linear ones (as Cockpit.probe_ref)
+	var ac := sl.env.ambient_light_color; var sc := sl.sun.light_color
+	if SceneLight.day_on(sl.track_name, sl.variant): ac = ac.srgb_to_linear(); sc = sc.srgb_to_linear()
+	var open := Cockpit._lum(Cockpit.probe_light(n, ac * sl.env.ambient_light_energy,
+			sc * sl.sun.light_energy, sl.sun.global_transform.basis.z.normalized())) / ref
 	# "pool": the pool lights' light at the probe as Godot's omni formula gives it (energy × falloff × N·L, white),
 	# / ref: what the "lamps" column should show (2 frames later: probe_lag) if the probe sees the lamps right
 	var pool := 0.0

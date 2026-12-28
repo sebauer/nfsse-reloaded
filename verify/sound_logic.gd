@@ -85,12 +85,12 @@ func _driver(car: CarModel, road: TrackRoad) -> float:
 
 func _car(id: String, road: TrackRoad) -> CarModel:
 	var car := CarModel.new(); car.start_in_gear = true; car.steer_input = false
-	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string("res://cars/%s.json" % id)))
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(id))))
 	if road != null: car.set_track(road)
 	return car
 
 func _drive() -> void:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	var car := _car("DVIPER", road)
 	var snd := _player(car)
 	for t in 3000:
@@ -108,7 +108,7 @@ func _drive() -> void:
 	snd.queue_free()
 
 func _sweep(track: String) -> void:
-	var road := TrackRoad.load_json("res://tracks/%s/%s_road.json" % [track, track])
+	var road := TrackRoad.load_json(GamePaths.road_json(track))
 	var car := _car("DVIPER", road)
 	var snd := _player(car)
 	snd.in_car = true
@@ -126,7 +126,7 @@ func _sweep(track: String) -> void:
 	snd.queue_free()
 
 func _opponent() -> void:
-	var road := TrackRoad.load_json("res://tracks/AL1/AL1_road.json")
+	var road := TrackRoad.load_json(GamePaths.road_json("AL1"))
 	var car := _car("LDIABL", road)
 	var s := _opp(car)
 	for t in 1500:
