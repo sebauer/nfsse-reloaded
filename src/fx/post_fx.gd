@@ -270,6 +270,7 @@ func camera_cut() -> void:
 func _pre_draw() -> void:
 	RenderingServer.global_shader_parameter_set("temporal_dither",
 		DITHER_STEP * float(Engine.get_frames_drawn() % 64) if temporal() and not dither_hold else 0.0)
+	if env != null: road_refl.update(env, scene_light.sun if scene_light != null else null)
 	if cam == null or not is_instance_valid(cam): return
 	var now := Time.get_ticks_usec()
 	var dt := clampf((now - _last_draw_us) * 1e-6, 1.0 / 240.0, 1.0 / 20.0) if _last_draw_us > 0 else 1.0 / 60.0

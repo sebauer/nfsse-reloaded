@@ -110,6 +110,11 @@ uniform vec3 sky_top : source_color = vec3(0.3, 0.45, 0.8);
 uniform vec3 sky_bottom : source_color = vec3(0.1, 0.2, 0.3);
 uniform vec3 sky_fog = vec3(0.0, 15.0, 0.0);              // horizon fog amount, fall (degrees)
 uniform vec3 sky_fog_col : source_color = vec3(0.7);
+// ... and its sun haze (HORIZON_SHADER sun_hazed)
+uniform vec2 sun_haze = vec2(0.0, 10.0);                 // amount straight at the sun, fall (degrees); 0 = off (unchanged)
+uniform vec3 sun_haze_base = vec3(0.0);                  // the haze's colour, the sun's part, the sun's direction
+uniform vec3 sun_haze_col = vec3(0.0);
+uniform vec3 sun_haze_dir = vec3(0.0, 1.0, 0.0);
 uniform vec3 horizon_col : source_color = vec3(0.6, 0.65, 0.72);
 // the environment's haze (SceneLight.apply_haze): density per m, colour
 uniform float fog_dens = 0.0;
@@ -132,6 +137,11 @@ float waves(vec2 p, float t) {
 		+ 0.5 * texture(noise_tex, p / 13.0 + t * vec2(-0.021, 0.015)).r
 		+ 0.25 * texture(noise_tex, p / 4.3 + t * vec2(0.03, -0.041)).r;
 }
+vec3 sun_hazed(vec3 c, vec3 d) {
+	float lobe = pow(max(dot(d, sun_haze_dir), 0.0), 4.0);       // its square = Godot's fog_sun_scatter lobe (^8)
+	float el = degrees(atan(d.y, max(length(d.xz), 1e-5)));
+	return mix(c, sun_haze_base + sun_haze_col * lobe * lobe, sun_haze.x * lobe * exp(-max(el, 0.0) / sun_haze.y));
+}
 vec3 sky_col(vec3 d) {
 	float u = atan(-d.x, d.z) / TAU * sky_map.x;
 	if (sky_mirror) {
@@ -149,6 +159,7 @@ vec3 sky_col(vec3 d) {
 		float el = degrees(atan(d.y, max(length(d.xz), 1e-5)));
 		c = mix(c, sky_fog_col, sky_fog.x * (1.0 - smoothstep(0.0, sky_fog.y, el)));
 	}
+	if (sun_haze.x > 0.0) c = sun_hazed(c, d);
 	return c;
 }
 void fragment() {
@@ -199,8 +210,8 @@ void fragment() {
 		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), land));
 	}
 #endif
-	// RoadReflections tags the road by roughness 0.99 in the normal-roughness buffer: keep the shore's blend off it
-	r = r > 0.98 ? 1.0 : min(r, 0.97);
+	// RoadReflections tags the road by roughness 0.96 ... 0.99 in the normal-roughness buffer: keep the shore's blend off it
+	r = r > 0.98 ? 1.0 : min(r, 0.95);
 	// towards the horizon: the sky picture's colour in this direction (where the plane ends, the sky goes on)
 	float far = smoothstep(fade.x, fade.y, dist);
 	vec3 vd = -to_cam / max(dist, 1e-3);
@@ -254,6 +265,7 @@ var active := false
 var mats: Array[ShaderMaterial] = []   # the planes' and the strips' water materials of the current track
 var planes: Array[MeshInstance3D] = []
 var _fog := Vector4(-1.0, 0.0, 0.0, 0.0)   # density, colour last set (set_fog)
+var _sun_haze := []                        # the sky's sun haze last copied
 
 func _init() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -374,7 +386,7 @@ func set_sky(sm: ShaderMaterial, sl: SceneLight) -> void:
 		m.set_shader_parameter("sky_map", Vector4(sm.get_shader_parameter("widths_per_turn"),
 				sm.get_shader_parameter("rows_per_tan"), sm.get_shader_parameter("horizon_row"),
 				sm.get_shader_parameter("height")))
-	_fog = Vector4(-1.0, 0.0, 0.0, 0.0)
+	_fog = Vector4(-1.0, 0.0, 0.0, 0.0); _sun_haze = []
 	set_fog(sl)
 
 ## The haze at the camera (the environment's fog density and colour, the sky's horizon fog) into the water's own fog
@@ -389,6 +401,11 @@ func set_fog(sl: SceneLight) -> void:
 	if sm != null and sm.shader != null and sm.shader.code.contains("fog_amount"):
 		var v: Variant = sm.get_shader_parameter("fog_amount")      # null until SceneLight.apply_horizon_fog set it
 		if v != null: fa = float(v)
+	var sh: Variant = sm.get_shader_parameter("sun_haze") if sm != null else null      # null: a sky without it
+	if sh != null and [sh, sl.sunhaze_now] != _sun_haze:
+		_sun_haze = [sh, sl.sunhaze_now]
+		for m in mats:
+			for p in ["sun_haze", "sun_haze_base", "sun_haze_col", "sun_haze_dir"]: m.set_shader_parameter(p, sm.get_shader_parameter(p))
 	var now := Vector4(d, c.r + 2.0 * c.g + 4.0 * c.b, fa, 0.0)
 	if now == _fog: return
 	_fog = now
