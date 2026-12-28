@@ -24,7 +24,7 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 | `--list` | the steps with source, output and consumer, and how many units exist in `--out`; builds nothing |
 | `--dry-run` | what would be built |
 | `--only pbs,glb,...` | only these steps (always in the fixed order below) |
-| `--cars DVIPER,CZR1` | only these cars (`pbs`, `bnk`: the car's bank plus the collision banks, `dash`, `cfm`, `materials`, `crash`) |
+| `--cars DVIPER,CZR1` | only these cars (`pbs`, `bnk`: the car's bank plus the collision banks, `dash`, `cfm`, `materials`) |
 | `--tracks AL1,TR7` | only these tracks (`road`, `horizon`, `glb`, `anim`, `variants`, `collision`, `anomalies`) |
 | `--out DIR` | another output root than `gamedata/` (e.g. a scratch folder to compare against); `DIR/cars`, `DIR/tracks`, `DIR/analysis` |
 | `--force` | overwrite existing outputs |
@@ -39,8 +39,8 @@ clone, after a change to an exporter, or with `--only` / `--cars` / `--tracks` f
 commit, the date and the files written (older manifests may still carry `converter`, `converter_version` and
 `blender` in the `glb` entries from the tailslab + Blender days; a rebuild replaces them).
 Units that were skipped keep their entry from an earlier run. At the end the script checks that every expected
-output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`, `GAP`). Exit code 1 only on errors;
-`MANUAL` (an input or tool is not available) and `GAP` (no exporter exists) are not errors.
+output exists and prints one line per step (`ok`, `MISSING n`, `MANUAL`). Exit code 1 only on errors;
+`MANUAL` (an input or tool is not available) is not an error.
 
 ## Steps (fixed order)
 
@@ -227,7 +227,7 @@ they hold material names and numbers we measured, no game pixels.
 
 | asset | source | state |
 |---|---|---|
-| `"crash"` entry of `gamedata/cars/<CAR>.json`: half extents, mass and inertia of the crash body | `SIMDATA/CARFAMS/<CAR>.PDN` (Huffman packed, read by EXE `0x1e9cc`) | **no exporter yet** (TODO.md, crash mode). `car_model.gd` `_crash_setup` falls back to the 3D model's box, mass 1, inertia 2 (Viper's PDN: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). The step `crash` reports it as `GAP`. |
+| the racers' crash body from their PDN | `SIMDATA/CARFAMS/<CAR>.PDN` (Huffman packed, read by EXE `0x1e9cc`; 16.16 at +0x00..+0x10 half extents, inertia, mass) | **not read** (TODO.md, crash mode). `car_model.gd` `_crash_setup` reads only a `"crash"` entry of `gamedata/cars/<CAR>.json` (nothing writes it) and else falls back to the 3D model's box, mass 1, inertia 2 (Viper's PDN: 0.962 / 0.574 / 2.262, mass 1.04, inertia 2.03). The traffic models' masses and inertias are a table in `traffic.gd` (`PDN_BODY`); the racers' could be hardcoded the same way. |
 
 ### Analysis output (optional, `--only collision,anomalies`)
 

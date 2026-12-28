@@ -2,7 +2,7 @@
 ## the car's 3D model (wheels, steering, suspension and brake lights through CarMesh.update) and its skid marks (main.gd's
 ## SkidMarks, the player's condition and look; kept on a player-only reset). Car lights as the player's
 ## (`lights`, car_lights.gd: beams, tail / brake glow, lens glow, red road light; the same "Headlights" settings, its own
-## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.shadow_lod; main.gd
+## Auto tunnel switch from its own segment; beam shadows only near the camera, CarLights.beam_lod; main.gd
 ## _car_lights calls step_lights). Engine, wind, tyre, crash and horn sounds in 3D (car_sound.gd, `sound`, after load_sound); car-to-car collisions with the player (car_collision.gd; main.gd ticks both cars in lockstep). With the
 ## race simulation on it waits for the start (race clock 310, as the game's opponents, 0x7d0a7: just past the green
 ## light at 300).
@@ -38,6 +38,7 @@ var sound: CarSound                # engine, wind, tyres, crashes and horn in 3D
 var slot := TrackRoad.GRID_OPPONENT_SLOT   # grid slot (toolkit docs/EXE.md "Start grid"; FIELD_SLOTS for a single race)
 var racers := 2                    # racers on the grid (> 2: the staggered grid)
 var field: Array = []              # Opponent: every opponent of the race, this one included (link_field)
+var traffic: Traffic = null        # the road traffic (main.gd); its cars near this one are in its racecraft (prepare)
 
 ## Grid slot of car k of a single race (0x370c0, type 2: car 0 = the player .. 7): slot 7, 6, 2, 3, 4, 5, 1, 0.
 const FIELD_SLOTS := [7, 6, 2, 3, 4, 5, 1, 0]
@@ -141,7 +142,11 @@ func prepare() -> void:
 	var others: Array = []
 	for c in race_cars:
 		if c != null and c != car: others.append(c)
-	ai.rc.others = others; ai.rc.players = humans; ai.rc.defend = defend
+	# road traffic (traffic.gd) near the car: hard cars in its racecraft (AiTactics.Kind.TRAFFIC); none: as before
+	ai.traffic_on = traffic != null and traffic.active
+	if traffic != null and traffic.active: traffic.ai_view(ai.rc, others, car.segment)
+	else: ai.rc.others = others
+	ai.rc.players = humans; ai.rc.defend = defend
 	var peers := {}
 	for o: Opponent in field:
 		if o != self and o.road != null: peers[o.car] = o.ai.rc
@@ -189,7 +194,7 @@ func step_lights(dt: float, dark: bool, scene_head: float, view: Vector3) -> voi
 	lights.scene_head = scene_head
 	var auto := lights.auto_update(road, car.segment, car.timer_ticks)
 	lights.step(dt, CarLights.target(dark, auto))
-	lights.shadow_lod(view)
+	lights.beam_lod(view)
 	lights.beam_fog_lod(view)
 
 ## The sun of the coat's glint changed (SceneLight.coat_sun_changed).

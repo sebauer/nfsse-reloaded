@@ -35,6 +35,8 @@ var half := Vector3(0.962, 0.574, 2.2617)   # half extents x width, y height, z 
 var inv_m := 1.0 / 1.0395            # +0x68, 1 / PDN +0x10
 var inv_i := 1.0 / 2.0345            # +0x6c, 1 / PDN +0x0c (one scalar inertia for all axes)
 var mass := 1.0395                   # +0x60 (the impact sound needs it below 8)
+var ai_inv_m := 1.0 / 1.0395         # 1 / mass and 1 / inertia the racers' AI judges a contact by (car_collision.gd
+var ai_inv_i := 1.0 / 2.0345         # j_ai): inv_m / inv_i, a traffic car's box estimate instead of its PDN values
 var timer := 0                       # +0x80
 var dist := 0.0                      # [0xa670]: signed distance of the deepest corner of the last plane test
 var impulse := 0.0                   # [0xa66c]: normal impulse of the last plane test, 0 = none
@@ -100,6 +102,7 @@ static func wall_point(fr: Dictionary, dist: int) -> Vector3:
 func setup(half_extents: Vector3, mass_raw: float, inertia_raw: float) -> void:
 	half = half_extents; mass = mass_raw
 	inv_m = 1.0 / mass_raw; inv_i = 1.0 / inertia_raw
+	ai_inv_m = inv_m; ai_inv_i = inv_i
 
 ## Car basis in Reloaded axes (columns: x left, y up, z forward) from the rows and back.
 func reloaded_basis() -> Basis:

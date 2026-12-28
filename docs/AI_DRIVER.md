@@ -173,7 +173,8 @@ The walls before, and what fixed them:
   path, whose throttle ramp made 1.0 unusable: 0.999 at most).
 - Steering: the reference is the line + `offset` + the rejoin shift (see "Rejoin"). Curvature = the reference's
   curvature 0.15 s ahead (feed-forward) + pure pursuit of the error to it:
-  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m;
+  2 (e − L sin ψ) / L² (e = distance right of the line, ψ = heading left of it, L = 5 m + 0.5 s of travel, 8 ... 55 m,
+  `look_at(v)`, which the tactics also use for how fast the error to the reference decays, design 14.17;
   the line's direction at the car is interpolated between the tangents of the two nodes, see "Steering reversals"),
   less the bank's roll pull (`CarModel._roll_pull`, 0x41565: on banked roads the heading turns by itself); → effective
   angle with the calibrated gain, plus a correction integrated from the measured yaw rate (0.05 per tick, up to
@@ -608,6 +609,12 @@ the finished cars):
   profile's brake pedal for the deceleration needed plus `FINISH_PARK_GAIN` × the speed error; it rolls when slower,
   creeps on below `FINISH_PARK_CREEP` 4 m/s). Without this (full braking for all, one queue per side) the later cars
   ran into the parked ones at 3 ... 7 m/s (impulses up to 16, CRASH_IMPULSE 20).
+- *With road traffic* (2026-12-13, `traffic_on`, set by `Opponent.prepare` while the traffic is active; open roads):
+  every car pulls over to the right and parks off the tarmac, its inner side `FINISH_SIDE_IN` (0.5 m) outside the
+  edge (at most as far as leaves the same to the wall; `_edges` gives the reference that range past the line), so the
+  traffic's lanes stay free and nobody crosses the oncoming lane. One row: the first place is 4 x `FINISH_PARK_GAP`
+  further out (295 m), the eighth at 225 m. Measured (`verify/ai_traffic.gd` scene `finish`): parked 0.54 m off the
+  tarmac, no traffic car stops behind it. Without traffic nothing changes.
 - Duel: the AI now pulls over and parks at 255 m (before: the line, about 215 m). A duel drive log recorded with the code
   before replays bit for bit up to the AI's own line (AL1, 5982 ticks: identical through tick 5043, the AI crossed on
   5041; the player behind, so the first rule did not act there).
@@ -962,6 +969,13 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   to, target, car, why; followed by a `#path` line), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
   road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race). `#cand <tick> o0 ...`:
   every decision of the tactics that had a choice, with its candidates (`AiTactics.cand_line`).
+- **Traffic** (with road traffic only; without it the log is as before): `#trf <tick> <car>;<car>...` after the tick's
+  data line, every traffic car within 150 m (along the road) of any racer: `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`
+  = its spawn number, +1 the player's direction / -1 oncoming, its lane (`<from>><to>` while changing lanes), `D` drive /
+  `P` passing on the oncoming lane (`Pb` returning, `Pa` aborted) / `S` shaken by a hit (driving) / `W` wreck, fractional node, lateral (m right of the
+  node line), world speed along its direction and across (m/s), its offset in the lane (evading, yielding). A contact
+  with a traffic car names it `t<n>` (before: `?`). `verify/replay_field.gd` replays such a log (the whole field and the
+  traffic, from the race start; see verify/README.md).
 - **Marker**: key `Q` (only while recording; else "no drive log running") writes `#mark <tick>` (after that tick), a `#snap` line (plan, tactics and rubber band text) and
   a `#path` line, flushes the file and shows "Marker n set" at the top of the screen.
 - **Path** `#path <tick> o0 kind=... pts=f:ref:line:v;...`: the path the AI steers to (`AiLines.path_samples`, 150 m in

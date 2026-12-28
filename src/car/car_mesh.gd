@@ -622,6 +622,7 @@ uniform float head_glow = 0.0;
 uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
 uniform vec4 head_ps = vec4(0.0, 0.0, 0.0, 0.0);    // the left head lamp (model frame, m), radius
 uniform int head_cls = 5;
+bool lamps_on() { return tail_glow > 0.0 || head_glow > 0.0; }
 vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 	vec3 e = vec3(0.0);
 	if (tail_glow > 0.0) { vec2 tm = texture(tail_tex, uv).rg; e += tail_rgb * (tail_glow * tm.x - tail_only * tm.y); }
@@ -631,6 +632,46 @@ vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
 		e += head_rgb * head_glow * k * (0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11)));
 	}
 	return e;
+}
+"""
+
+## The traffic cars' lamp glow instead of LAMP_GLSL (use_lamp_map; traffic_lights.gd): the lamps are texel rects
+## (data/lights/cars.json "traffic"), their states per car as instance uniforms, since every car of a model shares
+## the materials. lamp_e: x head lenses, y tail + brake lamps, z / w the left / right indicators (front and rear;
+## mp.x > 0 = left); lamp_b: the third brake light. A rect smaller than a pixel (from about 60 m on) is widened to one
+## pixel: the lamp stays lit at full strength instead of flickering with the pixels that hit or miss it; nearer than
+## that nothing changes. Inwards from the outermost lamps (lamp_lo, lamp_hi: the body often ends there, above them the
+## texture goes on to the window) and a little wider than a pixel (the body ends up to 2 texels before the texture);
+## only on faces looking ahead or back: the hood and boot lid share the texture, and seen edge-on a pixel there spans
+## all of it. Widened lamps can overlap: the brighter one per colour channel, not the sum (red + amber = yellow).
+const LAMP_RECTS := 8          # array size in LAMP_MAP_GLSL: rects per texture (the models have up to 6)
+const LAMP_MAP_GLSL := """
+uniform int lamp_n = 0;
+uniform vec4 lamp_r[8];        // x0, y0, x1, y1 in texels (x1, y1 exclusive)
+uniform int lamp_c[8];         // 0 head, 1 tail / brake, 2 indicator, 3 third brake light
+uniform vec2 lamp_size = vec2(1.0);     // the texture's size, texels
+uniform vec2 lamp_lo = vec2(0.0);       // the widened rects stay within: the lamps' extent, down to the texture's end
+uniform vec2 lamp_hi = vec2(1.0);
+uniform vec3 tail_rgb = vec3(0.96, 0.007, 0.007);
+uniform vec3 head_rgb = vec3(1.0, 0.9, 0.7);
+uniform vec3 ind_rgb = vec3(1.0, 0.25, 0.0);
+instance uniform vec4 lamp_e = vec4(0.0);
+instance uniform float lamp_b = 0.0;
+bool lamps_on() { return lamp_e.x + lamp_e.y + lamp_e.z + lamp_e.w + lamp_b > 0.0; }
+vec3 lamp_glow(vec3 col, int id, vec3 mp, vec2 uv) {
+	vec4 m = vec4(0.0);
+	vec2 p = uv * lamp_size;
+	vec3 n = cross(dFdx(mp), dFdy(mp));         // the face's normal (model frame)
+	vec2 px = abs(n.z) > 0.4 * length(n) ? min(fwidth(p) * vec2(1.15, 1.0), lamp_hi - lamp_lo) : vec2(0.0);   // a pixel's size, texels
+	for (int i = 0; i < lamp_n; i++) {
+		vec4 r = lamp_r[i];
+		vec2 h = max(r.zw - r.xy, px) * 0.5;
+		vec2 d = p - clamp((r.xy + r.zw) * 0.5, lamp_lo + h, lamp_hi - h);
+		if (d.x >= -h.x && d.x < h.x && d.y >= -h.y && d.y < h.y) m[lamp_c[i]] = 1.0;
+	}
+	float k = 0.6 + 0.4 * dot(col, vec3(0.3, 0.59, 0.11));
+	return max(k * max(head_rgb * lamp_e.x * m.r, ind_rgb * (mp.x > 0.0 ? lamp_e.z : lamp_e.w) * m.b),
+			tail_rgb * max(lamp_e.y * m.g, lamp_b * m.a));
 }
 """
 
@@ -666,7 +707,7 @@ void fragment() {
 	vec4 c = texture(albedo_tex, UV);
 	if (c.a < 0.5) discard;
 	ALBEDO = c.rgb;
-	if (tail_glow > 0.0 || head_glow > 0.0) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
+	if (lamps_on()) ALBEDO += lamp_glow(c.rgb, int(texture(mat_tex, UV).r * 255.0 + 0.5), mpos, UV);
 }
 """
 
@@ -1137,7 +1178,7 @@ void fragment() {
 			mc = mk * ((1.0 - metal_mix.x) * c.rgb + fl);
 			ALBEDO *= 1.0 - mk * (1.0 - metal_mix.x);
 		}
-		if (tail_glow > 0.0 || head_glow > 0.0) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
+		if (lamps_on()) EMISSION = lamp_glow(c.rgb, id, mpos, UV);
 		if (a.w > 0.0) {
 			// the clear coat (COAT_F0, Schlick) rides on Godot's specular path, so it reflects what that path
 			// sees: the "Reflect scenery" probe (scenery and sky) or, without it, the sky's radiance cubemap.
@@ -1475,15 +1516,22 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				"on": ImageTexture.create_from_image(on_img) if on_img else null,
 				"key": str(f.file).get_basename(), "size": Vector2i(img.get_width(), img.get_height()), "mask": mask_tex}
 	var tyres: Dictionary = mdl.get("tyre_textures", {})
+	# the traffic models: wheels cut out of their side picture (traffic_wheels.gd); {} for every other car
+	var tw := TrafficWheels.prepare(mdl, car_name, dir)
+	if not tw.is_empty():
+		texs["@still"] = {"tex": tw.still}; texs["@blur"] = {"tex": tw.blur}
+		tyres = {"tire1": "@still", "tire4": "@blur"}
+		texs["side"].tex = tw.side
 	# body triangles in metres (Reloaded frame) for the arch rays; the tyre quads' corners and uvs per wheel
 	var tris := PackedVector3Array()
-	var quads := {}     # wheel key -> [positions, uvs] of the tyre quad
+	var quads: Dictionary = tw.get("quads", {})     # wheel key -> [positions, uvs] of the tyre quad
 	for s: Dictionary in mdl.submeshes:
 		var part: String = s.part
 		if part.begins_with("wheel_"):
 			if str(s.texture).begins_with("@") and not quads.has(part.substr(6)): quads[part.substr(6)] = [s.positions, s.uvs]
 			continue
 		if s.texture == null or str(s.texture) == "shad": continue
+		if not tw.is_empty() and str(s.texture) in TrafficWheels.UNDER: continue
 		for i in s.triangles: tris.append(_mv(s.positions[int(i)]))
 	# wheels: pivot (steering, at the kingpin) -> spin (roll) -> the 3D tyre; arch and well per wheel
 	var wheel_info: Dictionary = mdl.get("wheels", {})
@@ -1491,6 +1539,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 	var well_top := PackedFloat32Array()
 	var liner := PackedVector3Array()
 	var widths: Array = TYRE_WIDTH.get(car_name, [TYRE_WIDTH_DEFAULT, TYRE_WIDTH_DEFAULT])
+	if not tw.is_empty(): widths = [tw.width, tw.width]
 	for k in wheel_info:
 		var wi: Dictionary = wheel_info[k]
 		var front: bool = k.begins_with("f")
@@ -1504,13 +1553,14 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		var pivot := Node3D.new(); pivot.name = "wheel_" + k
 		pivot.position = centre - Vector3(sx * piv_in, 0, 0); root.add_child(pivot)
 		var spin := Node3D.new(); spin.name = "spin"; pivot.add_child(spin)
-		var sm := ShaderMaterial.new(); sm.shader = _shader(TYRE_SHADER)
-		look.append([sm, _shader(TYRE_LIT_SHADER), sm.shader])
+		var sm := ShaderMaterial.new()
+		sm.shader = _shader(TYRE_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_SHADER))
+		look.append([sm, _shader(TYRE_LIT_SHADER if tw.is_empty() else TrafficWheels.shader_code(TYRE_LIT_SHADER)), sm.shader])
 		var still: Variant = texs.get(str(tyres.get("tire1", "")), {}).get("tex")
 		var blur: Variant = texs.get(str(tyres.get("tire4", "")), {}).get("tex")
 		if still: sm.set_shader_parameter("tyre_still", still)
 		sm.set_shader_parameter("tyre_blur", blur if blur else still)
-		sm.set_shader_parameter("rubber", _rubber(still))
+		sm.set_shader_parameter("rubber", tw.rubber if not tw.is_empty() else _rubber(still))
 		sm.set_shader_parameter("inner_dark", TYRE_INNER_DARK)
 		sm.set_shader_parameter("grooves", float(TYRE_GROOVES))
 		var q: Array = quads.get(k, [])
@@ -1571,7 +1621,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 			lo = lo.min(c); hi = hi.max(c)
 		sprung_pivot = Vector3(0, (lo.y + hi.y) * 0.5, (lo.z + hi.z) * 0.5)
 		sprung = Node3D.new(); sprung.name = "sprung"; root.add_child(sprung)
-		sprung.position.y = RIDE_LIFT
+		sprung.position.y = RIDE_LIFT if tw.is_empty() else 0.0      # (traffic: no suspension, the lamps stay in place)
 		body_root = sprung
 	while well_a.size() < 4: well_a.append(Vector4(1, 1e6, 0, 0))
 	well_top.resize(ARCH_SAMPLES * 4)
@@ -1598,6 +1648,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		# height to the road, opaque only in its outer quarters = the tyres' width); with 3D tyres they are not
 		# drawn (inboard of the wells they hung below the body as dark blocks next to the tyres)
 		if t == "shad" and not wheels.is_empty(): continue
+		if not tw.is_empty() and t in TrafficWheels.STRIPS: continue
 		if not mats.has(t):
 			var tex: Texture2D = null
 			var size := Vector2i(1, 1)
@@ -1607,8 +1658,8 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 				tex = ImageTexture.create_from_image(im)
 			elif texs.has(t): tex = texs[t].tex; size = texs[t].size
 			if tex == null: continue
-			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER)
-			look.append([bm, _shader(BODY_LIT_SHADER), bm.shader])
+			var bm := ShaderMaterial.new(); bm.shader = _shader(BODY_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_SHADER))
+			look.append([bm, _shader(BODY_LIT_SHADER if tw.is_empty() else TrafficWheels.body_code(BODY_LIT_SHADER)), bm.shader])
 			bm.set_shader_parameter("albedo_tex", tex)
 			bm.set_shader_parameter("wells", wheel_info.size())
 			bm.set_shader_parameter("well_a", well_a)
@@ -1645,6 +1696,7 @@ func _build_model(mdl: Dictionary, dir: String, off: Color, on: Color, root: Nod
 		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		body.surface_set_material(body.get_surface_count() - 1, mats[pt[0]])
 	var bi := MeshInstance3D.new(); bi.mesh = body; bi.name = "body_mesh"; bi.layers = CAR_LAYER; body_root.add_child(bi)
+	if not tw.is_empty(): TrafficWheels.merge(self)
 
 ## A model vertex (units, game axes) in metres in the Reloaded frame (x negated).
 func _mv(p: Array) -> Vector3:
@@ -2199,6 +2251,39 @@ static func brake_mask(mask: Image, tex: String, rules: Array) -> Image:
 		if only:
 			for i in comp: out.set_pixel(i % w, i / w, Color(1, 1, 0, 1))
 	return out
+
+## Traffic models (traffic.gd): the lamp glow from the lamps' texel rects (`e` = the model's entry of
+## data/lights/cars.json "traffic") with per-car states (LAMP_MAP_GLSL) instead of the tail mask and one head lamp position.
+func use_lamp_map(e: Dictionary) -> void:
+	for l: Array in look:
+		for i in [1, 2]:
+			var code := (l[i] as Shader).code
+			if not code.contains("lamp_glow("): continue           # the tyres' shaders have no lamps
+			var to := code.replace(LAMP_GLSL, LAMP_MAP_GLSL)
+			assert(to != code and not to.contains("tail_glow") and not to.contains("head_glow"), "LAMP_MAP_GLSL does not fit the body shader")
+			l[i] = _shader(to)
+	for key: String in mat_keys:
+		for m: ShaderMaterial in mat_keys[key]:
+			var t := m.get_shader_parameter("albedo_tex") as Texture2D
+			_set_lamp_rects(m, e, key, t.get_size())
+			var ic := TrafficLights.IND_COLOR.srgb_to_linear()
+			m.set_shader_parameter("ind_rgb", Vector3(ic.r, ic.g, ic.b))
+	apply_look()
+
+## The lamps of texture `key` (`size` texels) as LAMP_MAP_GLSL's uniforms.
+static func _set_lamp_rects(m: ShaderMaterial, e: Dictionary, key: String, size: Vector2) -> void:
+	var rs := PackedVector4Array(); var cs := PackedInt32Array()
+	for k: Array in [["head", 0], ["tail", 1], ["ind_f", 2], ["ind_r", 2], ["brake", 3]]:
+		for a: Array in (e.get(k[0], {}) as Dictionary).get("rects", []):
+			if str(a[0]) == key: rs.append(Vector4(a[1], a[2], a[3] + 1, a[4] + 1)); cs.append(k[1])
+	assert(rs.size() <= LAMP_RECTS)
+	m.set_shader_parameter("lamp_n", mini(rs.size(), LAMP_RECTS))
+	var lo := size; var hi := Vector2(0.0, size.y)
+	for r in rs: lo = lo.min(Vector2(r.x, r.y)); hi.x = maxf(hi.x, r.z)
+	m.set_shader_parameter("lamp_lo", lo); m.set_shader_parameter("lamp_hi", hi)
+	rs.resize(LAMP_RECTS); cs.resize(LAMP_RECTS)
+	m.set_shader_parameter("lamp_r", rs); m.set_shader_parameter("lamp_c", cs)
+	m.set_shader_parameter("lamp_size", size)
 
 func _set_glow_params(m: ShaderMaterial) -> void:
 	var tl := tail_on.srgb_to_linear(); var hc := CarLights.LENS_COLOR.srgb_to_linear()

@@ -178,14 +178,6 @@ def units_materials(c):
         yield car, None, [], None
 
 
-def units_crash(c):
-    for car in c.dash_cars:
-        if c.cars and car not in c.cars:
-            continue
-        pdn = game_path(c, 'CARFAMS', car + '.PDN')
-        yield car, None, [pdn] if os.path.exists(pdn) else [], None
-
-
 def track_list(c):
     return [t for t in names(game_path(c, 'MISC', '*.TRI'), 4) if not c.tracks or t in c.tracks]
 
@@ -568,8 +560,6 @@ STEPS = [
      'cars/hud/', 'hud.gd'),
     ('materials', True, 'tracked', units_materials, 'car_materials.py check (when present)',
      'own work (from cars/model/<CAR>/)', 'data/materials/<CAR>.json (in the repo)', 'car_mesh.gd'),
-    ('crash', True, 'gap', units_crash, 'none (no PDN exporter yet)', 'SIMDATA/CARFAMS/<CAR>.PDN',
-     '"crash" entry of cars/<CAR>.json', 'car_model.gd _crash_setup'),
     ('road', True, 'auto', units_road, 'tri.py export', 'SIMDATA/MISC/<T>.TRI',
      'tracks/<T>/<T>_road.json', 'main.gd, track_road.gd, verify scripts'),
     ('horizon', True, 'auto', units_horizon, 'fam.py horizon', 'SIMDATA/ETRACKFM/<T3>_001.FAM',
@@ -768,11 +758,6 @@ def build(c, steps):
                 if status == 'error':
                     errors += 1
                 continue
-            if kind == 'gap':
-                t['gap'] = t.get('gap', 0) + 1
-                print('  %-9s GAP: no exporter for %s; car_model.gd falls back to the model box, mass 1, inertia 2'
-                      % (unit, srcs[0].split(os.sep)[-1] if srcs else unit + '.PDN'))
-                continue
             dst = os.path.join(c.out, marker)
             if os.path.exists(dst) and not c.force:
                 t['exists'] = t.get('exists', 0) + 1
@@ -837,8 +822,6 @@ def selfcheck(c, steps, tally, errors):
         if kind == 'tracked':
             have = sum(1 for u in us if os.path.exists(os.path.join(DATA, 'materials', u[0] + '.json')))
             state = 'ok' if have == len(us) else 'INCOMPLETE (own work, see ASSETS.md)'
-        elif kind == 'gap':
-            have, state = 0, 'GAP (no exporter; fallback values in car_model.gd)'
         else:
             miss = [u for u in us if not os.path.exists(os.path.join(c.out, u[1]))]
             have = len(us) - len(miss)

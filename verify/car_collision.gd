@@ -345,7 +345,7 @@ func _drive(kind: String, dv: float, off: float, collide: bool) -> Dictionary:
 		if collide:
 			col.step([p.car, ai.car])
 			for e: Dictionary in col.last_events:
-				ai.contact(e.j); ev = e
+				ai.contact(e.j_ai); ev = e
 		var touch := collide and CarCollision.contact(p.car, ai.car) != null or not ev.is_empty()
 		if touch:
 			if gap > 3: r.episodes += 1
@@ -466,7 +466,7 @@ func _log_run(road2: TrackRoad, ai_mode: bool, collide: bool) -> Dictionary:
 				if r.hits == 0: r.vn = e.vn; r.j = e.j
 				r.hits += 1
 				if e.crash: r.crashes += 1
-				if ai_mode: o.contact(e.j)
+				if ai_mode: o.contact(e.j_ai)
 		uo += wrapf(oc.heading - po, -PI, PI); up += wrapf(p.heading - pp, -PI, PI); po = oc.heading; pp = p.heading
 		r.ho.append(uo); r.hp.append(up)
 		r.yaw = maxf(r.yaw, absf(oc.yaw) * CarModel.YAW_UNIT); r.vmin = minf(r.vmin, oc.v_long)

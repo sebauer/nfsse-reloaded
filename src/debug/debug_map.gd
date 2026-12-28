@@ -1,5 +1,5 @@
 ## Reloaded's debug track map (F4, on at startup, `--nodebugmap` hides it): the whole track over the 3D view, for
-## balancing the AI. No background panel: the road is a light line with a dark outline, every car a dot with a dark
+## balancing the AI. No background panel: the road is a light line with a dark outline, every racer a dot with a dark
 ## rim, so both stay readable on bright and dark scenery. Placed at the left: below the debug text block (F3,
 ## debug_overlay.gd; else below the game HUD's bar) and above the game HUD's tachometer (bottom left; the strip ends
 ## above it). Open roads: a tall strip down the left edge; circuits: a compact square. The track is turned to fit
@@ -14,9 +14,9 @@
 ##
 ## Colours: the game's map colours by race slot (GameHud.MAP_SLOT_COLOURS; hud.gd has the facts and the one
 ## assumption): player = slot 0 (red), opponent = its race slot (`slot`: car 1 ... 7 of a single race, default 1, yellow), police = slot 2, blinking as on the game's map
-## between the slot-0 colour and palette index 252 (5 of 11 map draws in the slot-0 colour), traffic (never on
-## the game's map) cycles slots 3 .. 7. An entry's own `colour` wins. Dots: slightly wider than the road line,
-## with a dark rim; the player has a white ring instead of part of the rim (about the same size).
+## between the slot-0 colour and palette index 252 (5 of 11 map draws in the slot-0 colour). An entry's own `colour` wins. Dots: slightly wider than the road line,
+## with a dark rim; the player has a white ring instead of part of the rim (about the same size). Traffic (never on the
+## game's map): small plain grey dots without a rim. Drawn from the bottom up: traffic, the other cars, the player.
 class_name DebugMap
 extends Control
 
@@ -33,7 +33,8 @@ const LINE_COLOR := Color(0.92, 0.92, 0.92)
 const OUTLINE := Color(0, 0, 0, 0.75)
 const START_COLOR := Color(0.3, 1.0, 0.3)
 const FINISH_COLOR := Color(1.0, 0.3, 0.3)
-const TRAFFIC_SLOTS := [3, 4, 5, 6, 7]
+const TRAFFIC_R := 2.0              # traffic: a plain dot of this radius (no rim) ...
+const TRAFFIC_COLOR := Color(0.45, 0.45, 0.45)   # ... and colour
 
 var debug_box: Control              # main.gd: the debug overlay (its bottom is the map's top while it is shown)
 var hud: GameHud                    # main.gd: the game HUD (bar bottom, tachometer)
@@ -198,11 +199,10 @@ func _draw() -> void:
 			if g >= 0.0 and (ahead.is_empty() or g < ahead.gap): ahead = {"e": e, "gap": g}
 			if g < 0.0 and (behind.is_empty() or g > behind.gap): behind = {"e": e, "gap": g}
 	_blink = 0 if _blink >= 10 else _blink + 1
-	var ti := 0
-	for e: Dictionary in entries:          # traffic slots in entry order
-		if e.get("kind", "") == "traffic": e["_slot"] = TRAFFIC_SLOTS[ti % TRAFFIC_SLOTS.size()]; ti += 1
+	for e: Dictionary in entries:          # traffic first: at the bottom
+		if e.get("kind", "") == "traffic": draw_circle(_map(e.car.pos), TRAFFIC_R * k, TRAFFIC_COLOR)
 	for e: Dictionary in entries:          # player last: on top
-		if e.get("kind", "") != "player": _dot(e, k, false)
+		if not e.get("kind", "") in ["player", "traffic"]: _dot(e, k, false)
 	for e: Dictionary in entries:
 		if e.get("kind", "") == "player": _dot(e, k, true)
 	for a in [ahead, behind]:
@@ -230,5 +230,4 @@ func _colour(e: Dictionary) -> Color:
 		"player": return sc[0]
 		"opponent": return sc[int(e.get("slot", 1)) % sc.size()]
 		"police": return sc[0] if _blink > 5 else GameHud.MAP_INDEX_252
-		"traffic": return sc[int(e.get("_slot", 3))]
 	return Color.WHITE
