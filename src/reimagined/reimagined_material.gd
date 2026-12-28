@@ -331,8 +331,8 @@ void fragment() {
 	float rg = 0.5;
 	if (ROAD_MAIN) {
 		road_s = road_sheen; road_film = road_damp;
-		rg = clamp(road_gloss_at(world_p.xz, 0.0) - 3.0 * road_grain * (rough - 0.524), 0.0, 1.0);
-		road_g = mix(GRAIN.x, GRAIN.y, rg);
+		rg = clamp(clamp(0.5 + road_grain_at(world_p.xz, 0.0), 0.0, 1.0) - 3.0 * road_grain * (rough - 0.524), 0.0, 1.0);
+		road_g = mix(GRAIN_OWN.x, GRAIN_OWN.y, rg);
 		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
 		ALBEDO *= 1.0 - WET_DARK * road_film;
 	}

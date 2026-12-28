@@ -27,7 +27,7 @@ extends CompositorEffect
 ## The road's tag in the normal-roughness buffer. Godot stores roughness × 127 / 255 in 8 bits; the road strips
 ## (TrackMaterial road_tag) write one of the values 126 ... 122 (roughness 0.992 ... 0.961), which nothing else on the
 ## track uses: every other surface has 127 (roughness 1: track, props, particles, marks) or at most 121 (0.95: the cars,
-## Reimagined's ground, held there). The five values are the gloss at that pixel, 0 ... 1 (TrackMaterial road_gloss_at: the
+## Reimagined's ground, held there). The five values are the gloss at that pixel, 0 ... 1 (TrackMaterial road_grain_at: the
 ## grain; 0.5 = the mean), dithered in between by the material, averaged over the neighbours here. A surface that is not
 ## level (LEVEL_MIN) is no road whatever it wrote (a prop's roughness texture).
 const ROAD_TAG_8 := 126.0
@@ -53,7 +53,7 @@ const SKY_CALM := 0.85         # how far a sky colour bluer than the ambient goe
 var strength := 0.0            # × the reflection (TrackMaterial: "Road gloss"; 0 = off, no cost)
 var rough := 0.55              # the road's roughness (TrackMaterial ROAD_ROUGHNESS)
 var wet := 0.0                 # 0 dry ... 1 wet ("Road dampness"): WHITE, LAMP_GAIN
-var gloss := Vector2(1.0, 1.0) # × the reflection at the tag's gloss 0 and 1 (TrackMaterial ROAD_GRAIN)
+var gloss := Vector2(1.0, 1.0) # × the reflection at the tag's gloss 0 and 1 (TrackMaterial ROAD_GRAIN_GLOSS)
 var sky := 0.0                 # × what a ray without a hit reflects: the sky, or what stands before it ("Road sky reflection")
 var steps := 24                # march steps per ray ("Road reflection steps")
 var reach := 100.0             # m, the longest ray ("Road reflection reach")

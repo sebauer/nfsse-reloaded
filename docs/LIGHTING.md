@@ -1611,8 +1611,11 @@ places on AL1, AL2, CL1, CL2, CY2 (lane splits), strip 6 in 15 TR4 chunks; shoul
 take `TRACK_LIGHT` with the slot empty (matte). Reimagined (`--reimagined`, GRAPHICS.md "Reimagined") shares the sheen, the tag and the
 reflections (`TrackMaterial.ROAD_FUNCS`); its asphalt's own roughness and normal map are the grain there, without the stones.
 
-**Grain** (`road_gloss_at`): a mask on the gloss, 0 ... 1 (mean 0.5) = × `ROAD_GRAIN` 0.2 ... 1.8, in the highlight and in the
-reflections, never on the colour. World-anchored, so it does not swim:
+**Grain** (`road_grain_at`, changed 2026-12-28): a pattern of stones around 0, part of the surface. It varies the texture's brightness,
+× 1 + `ROAD_GRAIN` 0.27 × pattern (mean 1, standard deviation about 7 %, painted lines half), so it shows in every light: sun, shade and SDFGI's light,
+lamps, headlights, tail lights. The gloss varies only weakly with it, × `ROAD_GRAIN_GLOSS` 0.75 ... 1.25, in the highlight and in the reflections. (Until then it was in the
+gloss alone, × 0.2 ... 1.8: the red light behind the car, mostly gloss, showed pimples and the road beside it none.) No micro normal: a 2° sun
+would turn it into black and white. World-anchored, so it does not swim:
 
 ```
 stones  ROAD_STONE_M 2.2 cm: each its own gloss, duller between them        (weight 1.0)
@@ -1622,11 +1625,11 @@ noise   3 x = 6.6 cm, 8 x = 18 cm, 30 x = 66 cm                             (0.6
 The road textures' texels are 9.4 cm long (along the road) and 2.0 cm wide (measured from the meshes' uv; CL, AL, CY; TR 9 ... 12 and 2.0 ... 2.5 cm).
 The stones are a quarter of a texel's length: coarser than real grit (about 1 cm), which suits the textures, finer than the texels.
 At 7.5 cm they read as cobbles, at 3 cm with hard edges as a mosaic. Every size fades out
-(`smoothstep(0.5, 1.4)` of pixel / size) before a pixel covers it: the stones some 4 ... 7 m from the chase camera at 900 rows, the noise by about 10, 17 and 32 m. Beyond, the road is evenly rough.
+(`smoothstep(0.5, 1.4)` of pixel / size) before a pixel covers it: the stones some 4 ... 7 m from the chase camera at 900 rows, the noise by about 10, 17 and 32 m. Beyond, the road is evenly rough and has the texture's own colour, equally bright on average.
 
 **The tag.** The reflection pass sees no material, only depth and Godot's normal-roughness buffer. `ROUGHNESS` of the
-road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss mask
-0 ... 1, dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
+road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss
+from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Reimagined, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
 values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Reimagined, the water and the car paint
 are held at 0.95 or below. `StandardMaterial3D` props with a roughness texture cannot be held; the pass takes only surfaces less than about 45°
 from level (`LEVEL_MIN` 0.7) with a road neighbour. The tag survives MSAA (checked with 4x: the resolve picks one sample, it does not
@@ -1708,10 +1711,9 @@ unchanged, its dark pixels 15.1 -> 15.2.
 
 **Known limits.** Things outside the picture are not reflected (lamps through `light()` only). A tall thing just outside its edge
 does not hide the sky. A car standing in a shadow while the camera sees the low sun still has the path before it. Shoulders are no road strips and stay matte, so on
-tracks with a paved shoulder sheen and grain end at the line (seen on TR3 with a strong sheen). The grain shows only in what shines: in the shade of a high sun near the camera
-there is little of it.
+tracks with a paved shoulder sheen and grain end at the line (seen on TR3 with a strong sheen). At the very bottom of the picture single stones can be made out as cells.
 
-Debug: `--ssrview` shows on the road the reflection alone × 4, `--ssrview=gloss` the gloss mask read from the tag.
+Debug: `--ssrview` shows on the road the reflection alone × 4, `--ssrview=gloss` the gloss read from the tag.
 
 Cost: CL3 T drive (150 km/h, 540 frames, two runs each, median GPU ms, original -> now): 2560×1440 native without AA 3.03 / 3.03 ->
 3.42 / 3.25, FSR 2 at 0.67 3.02 / 2.99 -> 3.46 / 3.14: about +0.3 ms, the two runs apart by 0.2 ... 0.3 (edd66d6 in the same session, one run: 3.38 / 3.26).
@@ -2131,7 +2133,7 @@ shadow; `--perf` prints the probe's render time; `--png=<file>` a screenshot.
 | Glare clamp (Modern) | `LOOK_EXP_MAX`, `exp_max` | 1.5 | > 1 | upper clamp of the eye adaptation in Modern (Classic `EXP_MAX` 1.35) | the curve rolls the glare off | constant | tunnel exit |
 | "Road gloss" | track_material.gd `road_gloss`, `ROAD_GLOSS_DEFAULT`, `ROAD_GLOSS_MAX`, `ROAD_GLOSS_BASE`, `road_base`, `set_road_gloss`, `add_road_controls`; `LIGHT_SCENE` "road_gloss" | 1.0; the base of the road without sheen 0.125 (TR4 0.0625) | 0 ... 2 (0 = matte, dry, reflections off) | × the road's sheen (`ROAD_SPEC` × base) and its reflections | road strips only (`TrackSurfaces.road_strips`); not in the mirror's reflections (1.11.8) | panel (Lighting → "Road surface"), `--roadgloss=<k>` | `*_before_after.png` |
 | "Road sky reflection" | `road_sky`, `ROAD_SKY_MAX`, RoadReflections `sky` | 1.0 × the track's "road_sheen" | 0 ... 2 (0 = none) | the sky, what hides it and a low sun's path, where a ray hits nothing | × the reflections' strength | panel, `--roadsky=<k>` | AL3 seg 612 (canyon: none) |
-| "Road grain" | `road_grain`, `ROAD_GRAIN`, `ROAD_STONE_M`, `ROAD_STONE_MEAN`, `road_gloss_at` | 1.0; × 0.2 ... 1.8 on the gloss; stones 2.2 cm (texel 9.4 × 2.0 cm); mean 0.341 | 0 ... 1 (0 = evenly rough) | stony structure of the gloss near the camera | other stone shapes need a new mean (the sheen's level); coarser = cobbles | panel, `--roadgrain=<k>`; size: constant | `CL3_T_road_close.png` |
+| "Road grain" | `road_grain`, `ROAD_GRAIN`, `ROAD_GRAIN_GLOSS`, `ROAD_STONE_M`, `ROAD_STONE_MEAN`, `road_grain_at` | 1.0; 0.27 on the texture's brightness, × 0.75 ... 1.25 on the gloss; stones 2.2 cm (texel 9.4 × 2.0 cm); mean 0.341 | 0 ... 1 (0 = none, both parts) | stony structure of the road near the camera, in every light | other stone shapes need a new mean (the road's brightness); a wide gloss range = pimples in the red light behind the car; coarser = cobbles | panel, `--roadgrain=<k>`; strength, size: constants | `CY1_T_brake_close_before_after.png` |
 | "Road dampness" | `wetness`, `ROAD_WET_ROUGHNESS`, `ROAD_WET_DARK`, `ROAD_WET_WHITE`; RoadReflections `WHITE`.y, `LAMP_GAIN` | 0; 0.12, 0.3, 0.6; 12, 4 | 0 ... 1 | a film of water on every road, for the rain TODO | grip unchanged (looks only); the owner wants no track wet by default | panel, `--roadwet=<k>` | - |
 | Road sheen | `ROAD_ROUGHNESS`.y, `ROAD_LAMP_ROUGHNESS`, `ROAD_SHEEN_SPEC`, `ROAD_SHEEN_CAP`; `LIGHT_SCENE` "road_sheen" | 0.58, 0.40, sun 0.4 / lamps 6, 0.75; 1 (TR3 0.2, TR4 0) | roughness 0.45 ... 0.65; "road_sheen" 0 ... 1 | the broad glow of lamps and sun on the road | rougher lamps = even grey; a higher cap greys dark roads under lamps (TR3) | constants, table | CY1 seg 1120, TR3 seg 90 |
 | Low sun's path | road_reflections.gd `SUN_GAIN`, `SUN_WHITE`, `SUN_GRAZE`, `SUN_LOW` | 3, 3.5, 0.05, sine 0.14 ... 0.34 | - | its strength, knee, the least cosine on the road, the elevation where `light()` takes over | - | constants | CL3 T seg 121 |

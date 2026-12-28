@@ -1019,6 +1019,7 @@ func _load_track(i: int) -> void:
 			_fix_alpha_materials(model)
 			track_mat.apply_to(model, road.track_name, variant, road)
 			reimagined.apply_to(model, road.track_name, variant, track_mat)     # the optional Reimagined (nothing while it is off)
+			track_mat.set_road_gloss(track_mat.road_gloss)      # ... its road strips take the road's sheen too (apply_to ran before they joined)
 			track_root.add_child(model)
 			_collect_props(model)
 			reimagined_ocean.apply(reimagined, model, road.track_name, track_root)   # Reimagined: the sea (off: nothing)
