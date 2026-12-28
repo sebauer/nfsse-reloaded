@@ -2658,15 +2658,22 @@ model is drawn ("New car models" on). Otherwise the 2D cockpit; a file that cann
 - Code: `src/car/cockpit_3d.gd`. Frame of the GLB: that of the car's own model. Nodes: `cockpit_static`; `steering_wheel` (turns about its z,
   + = left); `needle_speed`, `needle_rpm` (about their z, 0 = 12 o'clock) with the extras `speed_deg` (degrees clockwise per
   10 mph) and `rpm_deg` (per dial step); `mirror_glass` (UV 0 ... 1, u from the driver's left to the right, v down); `eye`.
+  Vertex colours: baked ambient occlusion. Materials' extras `grain`, `tile` (metres), `bump`, `shade`: a picture `grain_<name>` of the GLB
+  (red, green = normal, blue = height), laid on from three sides, so no texture coordinates are needed.
+- Composition (DVIPER): wheel, gauges and the dashboard's upper edge stand where the game's picture has them (640x480: speedometer 221,364,
+  tachometer 416,365, rim 116 ... 517); the bonnet lies about 25 rows higher than in the picture, it is the real model's.
 - Camera: the game's angles, fov and centre row; only the eye is the GLB's. The view fills the window, without borders.
 - Placement: interior and body are placed against the camera, not by the suspension (`place`), so the cabin stands still in the
   picture. The shader takes each part's place in the view as a constant (`at_view`): AL1 is 10 km long, there a 32-bit world position has
   steps of 1 mm, which is about two pixels on the wheel.
-- The car's own model is shown too, without the parts in `HIDDEN_NODES` and `HIDDEN_SURFACES`. In this view it and the interior are on
+- The car's own model is shown too, without the parts in `HIDDEN_NODES` and `HIDDEN_SURFACES`; `SHADOW_NODES` (the hardtop) only cast. In this view it and the interior are on
   `Cockpit3D.LAYER`: they cast shadows, the mirror and the reflection probe do not see them.
 - Mirror: the picture of the 2D cockpit, drawn over the glass while all of it is in the window (wider than about 2.85:1), else as a
   framed inset at the game's place.
-- Tuning: `WHEEL_RATIO` (degrees per steering unit, the art's 22 at 19), `AMBIENT`, `LIFT`, `METAL`, `SPECULAR` (light in the cabin),
+- Light: sun and lamps as everywhere. The ambient is the shader's own (emission, so without the screen's ambient occlusion): the scene's ambient
+  light, mostly grey (`AMBIENT_HUE`), x `AMBIENT`, x the baked occlusion (at least `AO_FLOOR`), a little more from above (`AMBIENT_UP`), darker by a
+  power below a normal day (`AMBIENT_DARK`: tunnel, night). Glossy parts mirror no sky but a gradient, bright from the windscreen (`SHEEN`).
+- Tuning: `WHEEL_RATIO` (degrees per steering unit, the art's 22 at 19), those above, `LIFT`, `SPECULAR`, `GRAIN`,
   `FACE_GLOW`, `NEEDLE_GLOW` (gauges at night), `MIRROR_PX`. The 2D cockpit's light settings do nothing here.
 - Missing: radar detector, moving gear lever.
 
