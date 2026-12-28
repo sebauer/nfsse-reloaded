@@ -139,11 +139,11 @@ def fig(i):
 def fan_palm(h, seed):
     """Washingtonia: a very slim trunk, a small ball of stiff fans whose tips hang, a short skirt of dead leaves under it."""
     from flora import tint, trunk
-    rng = np.random.default_rng(seed); m = Mesh("rb_palm_bark"); top, d = trunk(m, h, rng.uniform(0.2, 1.0) * h * 0.07, 0.185, 0.125, 14, seed, 0.9, 14, (0.60, 0.63, 0.68)); C = Crown(seed + 400); n = 36; top = top + d * 0.1
+    rng = np.random.default_rng(seed); m = Mesh("rb_palm_bark"); top, d = trunk(m, h, rng.uniform(0.2, 1.0) * h * 0.07, 0.185, 0.125, 14, seed, 0.9, 14, (0.46, 0.52, 0.61)); C = Crown(seed + 400); n = 46; top = top + d * 0.1
     for i in range(n):
         q = (i + 0.5) / n; az = i * 2.39996 + rng.normal(0, 0.12); el = 1.40 - 2.15 * q ** 0.95 + rng.normal(0, 0.12); o = np.array([math.sin(az), 0, math.cos(az)]); f = o * math.cos(el) + np.array([0, math.sin(el), 0]); L = rng.uniform(0.62, 0.95) * (0.8 + 0.3 * q); base = top + d * (0.30 - 0.45 * q); hub = base + f * L - np.array([0, 0.10 * L * L, 0]); b = el - rng.uniform(0.15, 0.45) - 0.25 * q
-        up = o * math.cos(b) + np.array([0, math.sin(b), 0]); face = np.array([0, math.cos(b), 0]) - o * math.sin(b); s = rng.uniform(1.25, 1.55); cellno = 3 if q > 0.86 else (int(rng.choice([0, 0, 1])) if q < 0.45 else int(rng.choice([0, 1, 1, 2]))); m.tube([base, (base + hub) / 2 + (0, 0.05, 0), hub], [0.030, 0.022, 0.016], tint(0.42, 0.50, 0.20, 0.3), 4, True, False)
-        C.leaf("fan", cellno, hub, up, face, s, (1.10, 1.02, 1.05) if q < 0.8 else (1.15, 0.98, 0.9), f + (0, 0.35, 0))
+        up = o * math.cos(b) + np.array([0, math.sin(b), 0]); face = np.array([0, math.cos(b), 0]) - o * math.sin(b); s = rng.uniform(1.45, 1.80); cellno = 3 if q > 0.86 else (int(rng.choice([0, 0, 1])) if q < 0.45 else int(rng.choice([0, 1, 1, 2]))); m.tube([base, (base + hub) / 2 + (0, 0.05, 0), hub], [0.030, 0.022, 0.016], tint(0.42, 0.50, 0.20, 0.3), 4, True, False)
+        C.leaf("fan", cellno, hub, up, face, s, (1.45, 1.32, 1.30) if q < 0.8 else (1.15, 0.98, 0.9), f + (0, 0.35, 0))
     k = int(rng.integers(26, 44)); deep = rng.uniform(0.7, 2.2)
     for i in range(k):
         q = (i + 0.5) / k; az = i * 2.39996 + rng.normal(0, 0.2); o = np.array([math.sin(az), 0, math.cos(az)]); hang = rng.uniform(0.10, 0.45) * (1.2 - 0.5 * q); up = o * math.sin(hang) - np.array([0, math.cos(hang), 0]); hub = top - d * (0.12 + deep * q) + o * (0.30 - 0.10 * q); C.leaf("fandead", int(rng.integers(2)), hub, up, o + (0, 0.3, 0), rng.uniform(0.95, 1.35), np.array([0.80, 0.74, 0.70]) * (1 - 0.35 * q), o)
@@ -160,6 +160,11 @@ def bed(L, w, seed, flowers=True):
     if flowers:
         for j in range(int(L * 9)): a = r.uniform(-L / 2, L / 2); z = r.uniform(-0.5, 0.5) * w; C.add("bloom", "f", (a, r.uniform(0.10, 0.30), z), (r.normal(0, 0.3), 1, z / w * 1.4), r.uniform(0.32, 0.46), (0.95, 0.90, 0.88))
     return C.mesh(m, np.array([0, -0.4, 0]), 0.6, 0.4, 0.0)
+
+
+def turf(seed):
+    """A handful of mown lawn, half a metre across."""
+    m = straw(seed, "turf", 0.62, 0.52, 3, (0.95, 0.86, 0.95), 0.7); return m
 
 
 def hedge(i, L=2.0, w=0.80, h=0.95):

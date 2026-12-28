@@ -16,10 +16,10 @@ import scan_read
 SRC = os.path.abspath(sys.argv[sys.argv.index("--") + 1]); OUT = os.path.join(HERE, "..", "..", "assets", "rebuilt")
 # set: (download, material, size of the pictures)
 SETS = {"boulder": ("namaqualand_boulder_02", "", 1024), "stone": ("namaqualand_boulder_05", "", 512), "cobble": ("namaqualand_rocks_01", "", 512), "branch": ("dry_branches_medium_01", "", 512), "aircon": ("exterior_aircon_unit", "unit_01", 512), "aircon_old": ("exterior_aircon_unit", "rusted_01", 512),
-        "utility": ("utility_box_01", "", 512), "can": ("metal_trash_can", "rust", 512), "gutter": ("modular_metal_gutter", "", 512), "carton": ("cardboard_box_01", "", 512), "tarp_car": ("covered_car", "", 1024)}
+        "utility": ("utility_box_01", "", 512), "can": ("metal_trash_can", "rust", 512), "gutter": ("modular_metal_gutter", "", 512), "carton": ("cardboard_box_01", "", 512)}
 # thing: (set, object, triangles)
 THINGS = {"boulder": ("boulder", "", 2400), "stone": ("stone", "", 1100), "cobble_0": ("cobble", "_a", 260), "cobble_1": ("cobble", "_b", 260), "cobble_2": ("cobble", "_c", 260), "cobble_3": ("cobble", "_d", 260), "branch_0": ("branch", "_a", 620), "branch_1": ("branch", "_b", 420),
-          "aircon": ("aircon", "", 1900), "aircon_old": ("aircon_old", "", 1900), "utility": ("utility", "", 1300), "can": ("can", "", 1700), "downpipe": ("gutter", "_section", 150), "downpipe_bend": ("gutter", "_bend", 260), "gutter_outlet": ("gutter", "_funnel", 420), "carton": ("carton", "", 260), "tarp_car": ("tarp_car", "", 3600)}
+          "aircon": ("aircon", "", 1900), "aircon_old": ("aircon_old", "", 1900), "utility": ("utility", "", 1300), "can": ("can", "", 1700), "downpipe": ("gutter", "_section", 150), "downpipe_bend": ("gutter", "_bend", 260), "gutter_outlet": ("gutter", "_funnel", 420), "carton": ("carton", "", 260)}
 
 
 def reduce(v, u, f, n):

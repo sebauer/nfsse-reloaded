@@ -23,7 +23,7 @@ SPRIGS = {
     "oak": ("tree_small_02", "", 0.36, "ssff", 3), "chamise": ("searsia_burchellii", "large", 0.42, "ssff", 5), "toyon": ("searsia_lucida", "_a_", 0.50, "ssf", 2),
     "sage": ("othonna_cerarioides", "_a", 0.34, "sf", 4), "rooibos": ("wild_rooibos_bush", "_a", 0.30, "sf", 1), "laurel": ("island_tree_01", "", 0.42, "sff", 8),
     "bloom": ("leipoldtia_schultzei", "Large", 0.24, "ff", 11), "bare": ("searsia_burchellii", "medium", 0.50, "s", 9)}
-GRASS = {"straw": 3, "ears": 2}
+GRASS = {"straw": 3, "ears": 2, "turf": 2}
 FANS = [("fan", 0.05, 0.0, 0), ("fan", 0.55, 0.35, 0), ("fan", 0.95, 0.9, 0), ("fan", 0.30, -0.5, 1), ("fandead", 1.3, 0.5, 2), ("fandead", 1.6, 1.1, 2)]          # leaves of the fan palm: cell, droop, how far it is turned from the eye, age
 
 
@@ -96,7 +96,10 @@ def grass(st, name, n):
     """A tuft, 1 m wide in the picture: blades and ears of two scanned grasses, blown a little to one side."""
     q = scan_read.load(os.path.join(SRC, "grass_medium_01")); tall = [p for p in q if "_tall_" in p[0]]; mid = [p for p in q if "_mid_" in p[0]]; old = scan_read.load(os.path.join(SRC, "grass_medium_02")); rng = np.random.default_rng(len(name) + 17)
     for w in range(n):
-        out = []
+        out = []; short = [p for p in q if "_small_" in p[0] or "_mid_" in p[0] or "_large_" in p[0]]
+        if name == "turf":                                                    # mown, half a metre wide
+            for j in range(34): p = short[int(rng.integers(len(short)))]; v = (p[3] - np.array([p[3][:, 0].mean(), 0, p[3][:, 2].mean()])) * rng.uniform(0.75, 1.05); out.append((pictures("", p[2]), v + (np.clip(rng.normal(0, 0.10), -0.17, 0.17), -0.245, rng.normal(0, 0.08)), p[5], p[6]))
+            st.draw(out, 0.25, os.path.join(OUT, f"{name}_{w}s")); print(name, w, flush=True); continue
         for j in range(46 if name == "straw" else 60):
             p = (old if j % 3 else mid)[int(rng.integers(3))] if (name == "straw" and j % 5 < 3) else tall[int(rng.integers(len(tall)))]
             v = p[3] - np.array([p[3][:, 0].mean(), 0, p[3][:, 2].mean()]); a = rng.uniform(0, 6.28); R = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]]); k = rng.uniform(1.6, 2.6) if "_tall_" in p[0] else rng.uniform(1.3, 2.1)

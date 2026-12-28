@@ -23,13 +23,13 @@ const LOD := {"oak": 130.0, "scrub": 70.0, "street_": 110.0, "sycamore": 130.0, 
 ## Trees whose shadow is thrown by their far picture (4 triangles instead of a thousand leaf cards) where their near version ends.
 const CARD_SHADOW := ["oak", "street_", "sycamore", "pepper", "pine", "cypress", "gum", "redwood", "palm_"]
 ## What the car's paint does not need to reflect (ReimaginedMaterial.DETAIL_LAYER: its probe leaves that layer out).
-const NOT_MIRRORED := ["cobbles_", "branch_", "stone", "scrub", "meadow_", "bed_", "hedge_", "straw_", "ice_", "fern", "dune_grass", "grass_edge", "agave", "oak_far", "pine_far", "scrub_far"]
+const NOT_MIRRORED := ["turf_", "cobbles_", "branch_", "stone", "scrub", "meadow_", "bed_", "hedge_", "straw_", "ice_", "fern", "dune_grass", "grass_edge", "agave", "oak_far", "pine_far", "scrub_far"]
 const SHADE := 520.0             # m up to which trees throw shadows (the sun's shadow map ends at 500)
 ## How far instanced shapes are drawn (m; by the start of their name, everything else: always).
-const REACH := {"fern": 90.0, "straw_": 85.0, "meadow_": 190.0, "dune_grass": 260.0, "ice_": 160.0, "agave": 200.0, "bench": 300.0, "post": 300.0, "rock_": 1800.0, "lamp": 700.0, "pole": 900.0, "guard_tower": 1400.0, "grass_edge": 60.0, "hedge_": 500.0,
+const REACH := {"fern": 90.0, "straw_": 85.0, "meadow_": 190.0, "dune_grass": 260.0, "ice_": 160.0, "agave": 200.0, "bench": 300.0, "post": 300.0, "rock_": 1800.0, "lamp": 700.0, "pole": 900.0, "guard_tower": 1400.0, "grass_edge": 60.0, "turf_": 48.0, "hedge_": 500.0,
 	"bed_": 260.0, "planter": 600.0, "path_lamp": 450.0, "bin": 200.0, "bollard": 200.0, "beach_set": 900.0, "parasol_": 900.0, "towel_": 300.0, "table": 250.0, "crossing_sign": 400.0, "shelter": 600.0, "volleyball": 500.0, "flag_": 700.0,
 	"cobbles_": 110.0, "stone": 260.0, "branch_": 90.0, "hydrant": 200.0, "meter": 160.0, "news_": 200.0, "board_": 300.0, "picnic": 300.0, "scrub_": 900.0}
-const NO_SHADOW := ["cobbles_", "straw_", "meadow_", "grass_edge", "bed_", "fern", "ice_", "agave", "bin", "bollard", "crossing_sign", "volleyball", "sail_out", "oak_far", "pine_far", "scrub_far", "redwood_far", "meter", "news_", "hydrant", "towel_", "dune_grass"]
+const NO_SHADOW := ["turf_", "cobbles_", "straw_", "meadow_", "grass_edge", "bed_", "fern", "ice_", "agave", "bin", "bollard", "crossing_sign", "volleyball", "sail_out", "oak_far", "pine_far", "scrub_far", "redwood_far", "meter", "news_", "hydrant", "towel_", "dune_grass"]
 const ALIAS := {"twigs": "flora"}          # materials that share a shader
 
 var enabled := false             # --rebuilt / the panel's "Rebuilt track"

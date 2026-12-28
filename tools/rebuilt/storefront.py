@@ -121,7 +121,7 @@ def room(F, x0, x1, depth, h, kind, rng, z0):
 
 
 def shops(sh, w, d, col, acc, names, seed, art=True):
-    b = cal.B(sh, w, d, col, acc, seed); m = b.m; rng = np.random.default_rng(7000 + seed); (front, _), (right, _), (left, _), (back, _) = b.faces(w, d); g, H = 4.35, 5.45; W = w / len(names); wallc = [np.array(rgb(b.col)[:3]) * k for k in ((0.80, 0.79, 0.76), (0.62, 0.645, 0.62))]; trim = (0.34, 0.33, 0.30, 0.0); tile = [(0.030, 0.085, 0.090, 0.0), (0.150, 0.045, 0.032, 0.0)]
+    b = cal.B(sh, w, d, col, acc, seed); m = b.m; rng = np.random.default_rng(7000 + seed); (front, _), (right, _), (left, _), (back, _) = b.faces(w, d); g, H = 4.35, 5.45; W = w / len(names); wallc = [np.array(rgb(b.col)[:3]) * k for k in ((0.80, 0.79, 0.76), (0.62, 0.645, 0.62))]; trim = (0.34, 0.33, 0.30, 0.0); tile = [(0.024, 0.058, 0.062, 0.0), (0.090, 0.034, 0.027, 0.0)]
     for i, name in enumerate(names):
         x0, x1 = -w / 2 + i * W, -w / 2 + (i + 1) * W; skate = i % 2 == 0; c = (*wallc[i % 2], 0.0); e = 0.55; a, z1 = x0 + e, x1 - e; door = a + (z1 - a) * (0.60 if skate else 0.34); dw, rec, top = 0.92, 1.05, 3.12; fr = BRONZE if skate else ALU; t = tile[i % 2]; zg = -0.16
         wall(front, x0, x1, 0, H, "rb_stucco", c, [(a, z1, 0.0, top)]); reveal(front, a, z1, 0.0, top, 0.20, "rb_stucco", c, False)
@@ -143,7 +143,7 @@ def shops(sh, w, d, col, acc, names, seed, art=True):
         # the sign band
         cx = (x0 + x1) / 2
         if skate:
-            awning(front, a - 0.12, z1 + 0.12, 3.52, 1.25, 0.62, (0.205, 0.060, 0.050), rng); s = fit_text(name, 0.62, W * 0.52); v, _ = make_text(name, s, 0.1, True); half = np.ptp(v[:, 0]) / 2; front.box(cx - half - 0.12, cx + half + 0.12, 4.02, 4.16, 0.0, 0.10, "rb_paint", occ(trim, 0.1)); letters(b, front, name, cx, 3.86, 0.10, 0.62, W * 0.52, (0.310, 0.060, 0.040, 0), (0.030, 0.026, 0.024, 0))
+            awning(front, a - 0.12, z1 + 0.12, 3.52, 1.25, 0.62, (0.150, 0.046, 0.040), rng); s = fit_text(name, 0.62, W * 0.52); v, _ = make_text(name, s, 0.1, True); half = np.ptp(v[:, 0]) / 2; front.box(cx - half - 0.12, cx + half + 0.12, 4.02, 4.16, 0.0, 0.10, "rb_paint", occ(trim, 0.1)); letters(b, front, name, cx, 3.86, 0.10, 0.62, W * 0.52, (0.215, 0.048, 0.036, 0), (0.030, 0.026, 0.024, 0))
             cable(front, [(cx + half + 0.1, 4.09, 0.03), (cx + half + 0.55, 4.09, 0.03), (cx + half + 0.55, 5.2, 0.03)], 0.014, 0, (0.30, 0.29, 0.27, 0))
         else:
             sw = W * 0.60; front.box(cx - sw / 2, cx + sw / 2, 3.45, 4.42, 0.05, 0.27, "rb_paint", (0.10, 0.095, 0.09, 0.05), back=True); front.box(cx - sw / 2 + 0.06, cx + sw / 2 - 0.06, 3.51, 4.36, 0.26, 0.275, "rb_paint", (0.45, 0.40, 0.31, 0.0)); s = fit_text(name, 0.46, sw * 0.62); v, f = make_text(name, s, 0.01, True); front.m.add(np.array(v) * (1, 1, 0) + front.p(cx + 0.35, 3.72, 0.279), f, (0.030, 0.105, 0.120, 0), mat="rb_paint")
@@ -175,8 +175,11 @@ def shops(sh, w, d, col, acc, names, seed, art=True):
         for a, z1, y0, y1 in holes:
             reveal(F, a, z1, y0, y1, 0.18, "rb_stucco", rgb(b.col)); F.glass(a, z1, y0, y1, -0.17, (a - 1, 3, 0, 3, int(a + 9), 1)); F.box(a - 0.05, z1 + 0.05, y0 - 0.07, y0, 0, 0.09, "rb_concrete", occ(trim, 0.2)); [F.box(x - 0.009, x + 0.009, y0, y1, 0.03, 0.05, "rb_metal", BLACK) for x in np.linspace(a + 0.05, z1 - 0.05, 9)]
         if painted:
-            n = 24; xs = np.linspace(-L / 2 + 0.35, L / 2 - 0.35, n + 1); u0, v0, u1, v1 = print_uv("mural"); ys = (0.35, 1.2, 2.4, 3.6, 4.62); v = [F.p(x, q, 0.010) for q in ys for x in xs]; uv = [(u0 + (u1 - u0) * i / n, v1 + (v0 - v1) * (q - ys[0]) / (ys[-1] - ys[0])) for q in ys for i in range(n + 1)]; tr = [t for j in range(4) for i in range(n) for k in [j * (n + 1) + i] for t in ((k, k + 1, k + n + 2), (k, k + n + 2, k + n + 1))]; m.add(v, tr, (0.74, 0.74, 0.74, 0), uv=np.array(uv), mat="rb_print")
-        s = 1 if painted else -1; x = s * (L / 2 - 1.3); R = np.stack([F.r, [0, 1, 0], F.o], 1); things.add(m, "utility", F.p(x, 0.02, 0.24), R, 0.95, (0.80, 0.84, 0.82), 0.5); things.add(m, "aircon_old", F.p(x - s * 2.3, 2.9 if not painted else 4.72, 0.30), R, 0.9, (0.85, 0.84, 0.80)); [F.box(x - s * 2.3 + q - 0.02, x - s * 2.3 + q + 0.02, 2.55 if not painted else 4.37, 2.9 if not painted else 4.72, 0, 0.42, "rb_metal", ZINC) for q in (-0.3, 0.3)]
+            n = 24; xs = np.linspace(-L / 2 + 0.35, L / 2 - 0.35, n + 1); u0, v0, u1, v1 = print_uv("mural"); ys = (0.35, 1.2, 2.4, 3.6, 4.62); v = [F.p(x, q, 0.010) for q in ys for x in xs]; uv = [(u0 + (u1 - u0) * i / n, v1 + (v0 - v1) * (q - ys[0]) / (ys[-1] - ys[0])) for q in ys for i in range(n + 1)]; tr = [t for j in range(4) for i in range(n) for k in [j * (n + 1) + i] for t in ((k, k + 1, k + n + 2), (k, k + n + 2, k + n + 1))]; m.add(v, tr, (0.92, 0.92, 0.92, 0), uv=np.array(uv), mat="rb_print")
+        s = 1 if painted else -1; x = s * (L / 2 - 1.3); R = np.stack([F.r, [0, 1, 0], F.o], 1); things.add(m, "utility", F.p(x, 0.02, 0.24), R, 0.95, (0.80, 0.84, 0.82), 0.5);
+        if not painted:
+            things.add(m, "aircon_old", F.p(x - s * 2.3, 2.9, 0.30), R, 0.9, (0.85, 0.84, 0.80))
+            for q in (-0.3, 0.3): u = x - s * 2.3 + q; m.use("rb_metal").bar(F.p(u, 2.9, 0), F.p(u, 2.9, 0.5), 0.016, ZINC); m.bar(F.p(u, 2.55, 0), F.p(u, 2.9, 0.42), 0.014, ZINC); m.use("rb_solid")
         cable(F, [(x + 0.1, 1.05, 0.03), (x + 0.1, 4.95, 0.03), (-s * (L / 2 - 0.3), 4.95, 0.03)], 0.022, 0, (0.26, 0.255, 0.24, 0)); cable(F, [(x - 0.12, 1.05, 0.03), (x - 0.12, 3.9, 0.03), (x - s * 1.4, 4.75, 0.03)], 0.012, 0.0); pipe(F, -s * (L / 2 - 0.35), 0.10, 4.9)
         F.box(x + s * 0.55 - 0.14, x + s * 0.55 + 0.14, 1.35, 1.80, 0, 0.13, "rb_metal", (0.22, 0.225, 0.22, 0.1)); m.use("rb_metal").revolve([(0.09, 0.0), (0.09, 0.09), (0.0, 0.10)], (0.10, 0.10, 0.10, 0), 12, True, F.p(x + s * 0.55, 1.86, 0.10)); m.use("rb_solid")
     wall(back, -w / 2, w / 2, 0, H, "rb_stucco", b.col); b.top = H

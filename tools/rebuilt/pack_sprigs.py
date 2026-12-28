@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, "..", "..", "assets", "rebuilt", "sprigs")
-ORDER = ["oak", "chamise", "toyon", "sage", "rooibos", "laurel", "bare", "straw", "ears", "fan", "fandead", "bloom"]; ACROSS, C = 8, 512
+ORDER = ["oak", "chamise", "toyon", "sage", "rooibos", "laurel", "bare", "straw", "ears", "fan", "fandead", "bloom", "turf"]; ACROSS, C = 8, 512
 STRAW = {"mat": ((0.13, 0.090, 0.042), (0.56, 0.42, 0.235)), "straw": ((0.16, 0.105, 0.045), (0.62, 0.46, 0.25)), "ears": ((0.18, 0.120, 0.055), (0.70, 0.54, 0.31))}          # dry grass: the scans are green; dark to light, linear
 
 

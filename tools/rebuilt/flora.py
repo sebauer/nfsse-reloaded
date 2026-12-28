@@ -70,8 +70,8 @@ def palm(kind, h, seed, far=False):
             frond(m, top, i * 2.39996 + rng.normal(0, 0.12), up, (3.3 + 1.2 * math.sin(PI * min(q + 0.2, 1))) * rng.uniform(0.88, 1.10), 1.55 + 0.45 * q + rng.uniform(-0.15, 0.3), rng, old, 4 if far else 8, 0.40 if far else 0.31,
                   0.45, np.array([1.06, 0.98, 0.80] if old else [0.95 + 0.1 * (1 - q), 1.0, 0.95]) * g)
     elif kind == "date":
-        top, d = trunk(m, h, lean * 0.4, 0.40, 0.36, sides, seed, 0.25, 4 if far else 8, (0.78, 0.68, 0.56))
-        m.tube([top - d * 0.5, top + d * 0.25, top + d * 0.75], [0.37, 0.56, 0.25], tint(0.72, 0.58, 0.40, 0.45), sides, True, True)
+        top, d = trunk(m, h, lean * 0.4, 0.40, 0.36, sides, seed, 0.25, 4 if far else 8, (0.50, 0.49, 0.50))
+        m.tube([top - d * 0.5, top + d * 0.25, top + d * 0.75], [0.37, 0.56, 0.25], tint(0.46, 0.42, 0.36, 0.45), sides, True, True)
         n = 28 if far else 58
         for i in range(n):
             q = (i + 0.5) / n; old = q > 0.8; g = rng.uniform(0.88, 1.1); up = 1.4 - 1.95 * q ** 0.9 + rng.normal(0, 0.09)
@@ -79,7 +79,7 @@ def palm(kind, h, seed, far=False):
                   np.array([1.0, 0.90, 0.72] if old else [0.92, 0.96, 0.94]) * g)
         if not far:
             for i in range(26):                                                     # stubs of cut fronds
-                a = i * 2.39996; y = -0.15 - 0.9 * i / 26; b = top + d * y; o = np.array([math.sin(a), 0.75, math.cos(a)]); m.tube([b + o * (0.33, 0, 0.33), b + o * (0.62, 0.42, 0.62)], [0.075, 0.05], tint(0.66, 0.52, 0.36, 0.3), 4, False, True)
+                a = i * 2.39996; y = -0.15 - 0.9 * i / 26; b = top + d * y; o = np.array([math.sin(a), 0.75, math.cos(a)]); m.tube([b + o * (0.33, 0, 0.33), b + o * (0.62, 0.42, 0.62)], [0.075, 0.05], tint(0.42, 0.38, 0.33, 0.3), 4, False, True)
     else:
         top, d = trunk(m, h, lean, 0.185, 0.115, sides, seed, 0.7, 5 if far else 11, (0.66, 0.60, 0.53)); n = 20 if far else 42
         for i in range(n):

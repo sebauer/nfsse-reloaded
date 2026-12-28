@@ -26,8 +26,8 @@ uniform vec3 mat_mean;
 uniform vec3 asphalt = vec3(0.138, 0.135, 0.131);       // linear
 uniform vec3 paint = vec3(0.66, 0.65, 0.61);
 uniform vec3 yellow = vec3(0.62, 0.36, 0.045);
-uniform vec3 slab = vec3(0.40, 0.355, 0.285);
-uniform vec3 kerb = vec3(0.43, 0.415, 0.38);
+uniform vec3 slab = vec3(0.325, 0.305, 0.268);
+uniform vec3 kerb = vec3(0.34, 0.33, 0.305);
 uniform vec3 sand = vec3(0.60, 0.46, 0.29);
 uniform vec3 needles = vec3(0.15, 0.105, 0.05);
 uniform float crossings[8];                                // zebra crossings (m along the course; < -1e5 = none)

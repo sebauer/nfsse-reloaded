@@ -196,7 +196,7 @@ class Scenery:
         side: pavement with tree pits. Offsets are metres beyond the wall the road ends at."""
         t = self.t; n0, n1 = 246, 554; up = 0.16; rng = np.random.default_rng(41); K, S = fit.CONC, fit.STONE; mean = lambda k, f=1.0: tuple(np.array(k) * f) + (0.0,)
         w = lambda s: curve(t["profile_r"], s)[0] - 0.05
-        slab, cyc, lawn = (0.36, 0.340, 0.300, 0.0), (0.30, 0.285, 0.255, 0.0), (0.110, 0.125, 0.045, 0.0)
+        slab, cyc, lawn = (0.295, 0.283, 0.260, 0.0), (0.30, 0.285, 0.255, 0.0), (0.110, 0.125, 0.045, 0.0)
         self.strip(n0, n1, 1, 0.0, 0.0, -0.05, up, K, mat="rb_kerb"); self.strip(n0, n1, 1, 0.0, 0.30, up, up, K, mat="rb_kerb")
         self.strip(n0, n1, 1, 0.30, 2.4, up - 0.02, up + 0.05, lawn, mat="rb_lawn"); self.strip(n0, n1, 1, 2.4, 4.5, up + 0.05, up - 0.02, lawn, mat="rb_lawn")
         for a0 in (4.5, 7.55): self.strip(n0, n1, 1, a0, a0 + 0.13, up + 0.012, up + 0.012, K, mat="rb_kerb"); self.strip(n0, n1, 1, a0, a0, up - 0.05, up + 0.012, K, mat="rb_kerb")
@@ -222,6 +222,10 @@ class Scenery:
         for s in np.arange(n0 + 2, n1 - 1, 0.42):                                   # tufts the mower leaves along the kerb and round the palms
             for a in (0.40, 4.38):
                 if rng.uniform() < 0.8: p, _ = self.at(s + rng.uniform(-.2, .2), 1, a + rng.normal(0, 0.05)); self.put("grass_edge", p[0], p[1] + up - 0.02, p[2], rng.uniform(0, 6.28), rng.uniform(0.5, 0.95), rng.uniform(0.35, 0.75), tuple(np.full(3, rng.uniform(0.8, 1.05))), s)
+        for s in np.arange(n0 + 0.1, n1, 0.075):                                       # the lawn itself: short blades, thin where people walk and round the palms
+            for a in np.arange(0.45, 4.4, 0.42):
+                q = noise(s / 1.3, a / 2.0, 91); g = rng.uniform(0.75, 1.15) * (1 + 0.25 * noise(s / 3.1, a / 3.0, 92))
+                if q + rng.uniform(-0.3, 0.3) > -0.35: p, _ = self.at(s + rng.uniform(-.04, .04), 1, a + rng.uniform(-.2, .2)); self.put(f"turf_{int(rng.integers(2))}", p[0], p[1] + up - 0.03, p[2], rng.uniform(0, 6.28), rng.uniform(0.9, 1.35), rng.uniform(0.55, 0.95), (g * rng.uniform(0.95, 1.25), g, g * 0.95), s)
         # the town's side: pavement, broken by the streets
         gaps = [s["node"] for s in t["streets"]]; cuts = [n0] + [x for g in gaps for x in (g - 1.1, g + 1.1)] + [n1]
         for a, b in zip(cuts[::2], cuts[1::2]):
@@ -269,8 +273,8 @@ class Scenery:
             base = np.stack([p[:, 0], y, p[:, 2]], 1); side = np.repeat(d[None], len(a), 0); K = fit.CONC
             m.sweep(base, side, [(-3.9, 0.13), (3.9, 0.13)], (0.130, 0.127, 0.123, 0), mat="rb_asphalt"); m.sweep(base[2:], side[2:], [(-0.06, 0.145), (0.06, 0.145)], (0.6, 0.59, 0.55, 0), mat="rb_paint")
             for sg in (-1, 1):
-                m.sweep(base, side, [(sg * 3.9, 0.1), (sg * 3.9, 0.27), (sg * 4.2, 0.27)], K, mat="rb_kerb"); m.sweep(base, side, [(sg * 4.2, 0.27), (sg * 6.6, 0.27)], (0.36, 0.340, 0.300, 0.0), mat="rb_slabs"); m.sweep(base, side, [(sg * 6.6, 0.27), (sg * 6.6, -0.5)], K, mat="rb_concrete")
-            for s0, s1, col, mat, y1 in ((n - 0.66, n + 0.66, (0.130, 0.127, 0.123, 0), "rb_asphalt", 0.05), (n - 1.1, n - 0.66, (0.36, 0.340, 0.300, 0.0), "rb_slabs", 0.19), (n + 0.66, n + 1.1, (0.36, 0.340, 0.300, 0.0), "rb_slabs", 0.19)):
+                m.sweep(base, side, [(sg * 3.9, 0.1), (sg * 3.9, 0.27), (sg * 4.2, 0.27)], K, mat="rb_kerb"); m.sweep(base, side, [(sg * 4.2, 0.27), (sg * 6.6, 0.27)], (0.295, 0.283, 0.260, 0.0), mat="rb_slabs"); m.sweep(base, side, [(sg * 6.6, 0.27), (sg * 6.6, -0.5)], K, mat="rb_concrete")
+            for s0, s1, col, mat, y1 in ((n - 0.66, n + 0.66, (0.130, 0.127, 0.123, 0), "rb_asphalt", 0.05), (n - 1.1, n - 0.66, (0.295, 0.283, 0.260, 0.0), "rb_slabs", 0.19), (n + 0.66, n + 1.1, (0.295, 0.283, 0.260, 0.0), "rb_slabs", 0.19)):
                 self.strip(s0, s1, -1, 0.0, 0.0, -0.05, y1 - 0.02, col, 0.22, mat); self.strip(s0, s1, -1, 0.0, 0.9, y1 - 0.02, y1, col, 0.22, mat)                 # closes the wedge between the bend of the road and the straight street
             rng = np.random.default_rng(n)
             cross = self.t["town"]["cross"]
@@ -285,7 +289,7 @@ class Scenery:
 
     def cross_streets(self):
         """The streets that run along behind the front row, and the alley with its poles and wires."""
-        t = self.t; n0, n1 = t["town"]["nodes"]; rng = np.random.default_rng(9); nodes = [q["node"] for q in t["streets"]]; slab = (0.36, 0.340, 0.300, 0.0)
+        t = self.t; n0, n1 = t["town"]["nodes"]; rng = np.random.default_rng(9); nodes = [q["node"] for q in t["streets"]]; slab = (0.295, 0.283, 0.260, 0.0)
         for i, a in enumerate(t["town"]["cross"]):
             m0, m1 = min(q["node"] for q in t["streets"] if q["len"] >= a) - 1.2, max(q["node"] for q in t["streets"] if q["len"] >= a) + 1.2
             self.drape(m0, m1, -1, a - 3.9, a + 3.9, (0.125, 0.122, 0.118, 0), "rb_asphalt", 0.17, 3, 1.0)
@@ -356,7 +360,7 @@ class Scenery:
             for x in np.arange(s0 + 0.3, s1 - 0.2, 0.55):
                 if abs(x - n) > 0.4: put(f"bed_{int(rng.integers(6))}", x, st - 0.8, 0, 0.95)
         else:
-            self.strip(s0, s1, -1, 5.5, st + 0.4, up + 0.005, up + 0.01, (0.36, 0.340, 0.300, 0.0), mat="rb_slabs")
+            self.strip(s0, s1, -1, 5.5, st + 0.4, up + 0.005, up + 0.01, (0.295, 0.283, 0.260, 0.0), mat="rb_slabs")
             if kind == "shops":
                 for x in np.arange(s0 + 0.5, s1 - 0.3, 1.6): put(("table", "bench", "table_shade", "planter_pot")[int(rng.integers(4))], x, 4.6, rng.uniform(-0.1, 0.1))
 
@@ -772,8 +776,8 @@ class Scenery:
         for k, scale, sink in (("boulder", 1.0, 0.12), ("stone", 1.0, 0.08), ("branch_0", 1.5, 0.02), ("branch_1", 1.6, 0.02)): L[k] = one(things.one(k, scale, (1.12, 1.0, 0.86) if k in ("boulder", "stone") else (0.85, 0.82, 0.80), sink))
         for i in range(3): L[f"meadow_{i}"] = one(sprigs.straw(84 + i, ("straw", "ears", "straw")[i], 1.7, 0.95, 4, (0.95, 0.97, 0.95), 0.62))
         for i in range(6): L[f"bed_{i}"] = one(sprigs.bed(2.6, 1.0, 50 + i, i % 3 != 2))
-        for i in range(2): L[f"ice_{i}"] = one(trees.ice_plant(70 + i)); L[f"straw_{i}"] = one(sprigs.straw(74 + i, ("straw", "ears")[i])); L[f"news_{i}"] = one(us.news_box(((0.03, 0.10, 0.28, 0), (0.45, 0.10, 0.03, 0))[i]))
-        L["dune_grass"] = one(trees.grass(78, (0.40, 0.38, 0.23), 0.9, 1.0, 4, 0.5)); L["grass_edge"] = one(flora.tuft(1)); L["planter"] = one(fit.planter()); L["planter_pot"] = one(fit.pot())
+        for i in range(2): L[f"ice_{i}"] = one(trees.ice_plant(70 + i)); L[f"straw_{i}"] = one(sprigs.straw(74 + i, ("straw", "ears")[i])); L[f"news_{i}"] = one(us.news_box(((0.045, 0.075, 0.120, 0), (0.200, 0.075, 0.040, 0))[i]))
+        L["dune_grass"] = one(trees.grass(78, (0.40, 0.38, 0.23), 0.9, 1.0, 4, 0.5)); L["grass_edge"] = one(sprigs.turf(1)); L["turf_0"] = one(sprigs.turf(2)); L["turf_1"] = one(sprigs.turf(3)); L["planter"] = one(fit.planter()); L["planter_pot"] = one(fit.pot())
         for name, f in (("lamp", us.cobra), ("path_lamp", fit.path_lamp), ("bench", fit.bench), ("bin", fit.bin_), ("bollard", fit.bollard), ("guard_tower", fit.guard_tower), ("hydrant", us.hydrant), ("meter", us.meter), ("pole", us.pole), ("post", us.delineator), ("marker", us.object_marker), ("call_box", us.call_box), ("route", us.route),
                         ("shelter", fit.shelter), ("crossing_sign", fit.crossing_sign), ("volleyball", fit.volleyball), ("picnic", fit.picnic), ("table", fit.table_set)): L[name] = one(f())
         L["speed_35"], L["speed_55"], L["curve_l"], L["curve_r"], L["winding"] = [one(q) for q in (us.speed("35"), us.speed("55"), us.diamond("curve_l", "40"), us.diamond("curve_r", "40"), us.diamond("wind"))]; L["chevron_l"], L["chevron_r"] = one(us.chevron(False)), one(us.chevron(True))
