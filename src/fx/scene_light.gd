@@ -14,7 +14,6 @@ class_name SceneLight
 extends Node
 
 signal sun_moved            ## the sun's rotation changed since the props' shadow copies were turned (sun_shadow_rot)
-signal day_light_changed    ## "New day light" was switched: glare, cockpit and SDFGI take the scene's values again
 signal coat_sun_changed     ## CarMesh.sky (sun direction and colour of the coat's glint) was set again
 
 ## Light. The game draws its textures unlit at full brightness; Reloaded keeps a sun with shadows but
@@ -233,15 +232,17 @@ const LIGHT_PRESETS := {
 	"overcast": {"ambient": 1.7, "sun": 0.4, "contrast": -0.3, "sun_color": Color(0.9, 0.92, 0.95),
 		"ambient_color": Color(0.93, 0.95, 1.0), "glare": 0.0},
 }
-## New day light (Reloaded, 2026-12-27, for the owner's review; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the
-## track's LIGHT_SCENE entry on its standard textures and the R variant (day_fields; merged by light_scene), never on a
-## T variant and never under Reimagined's own light (look_track). Off = "New day light" / --olddaylight: LIGHT_SCENE alone,
-## the light of before. TEMPORARY switch: once the owner has decided, the winner goes into LIGHT_SCENE (mind that the
-## T entries inherit from there) and this table, day_light and the checkbox go.
+## Day light (Reloaded, 2026-12-27; docs/LIGHTING.md 1.1.3): DAY_SCENE lies over the track's LIGHT_SCENE entry on its
+## standard textures and the R variant (day_on, day_fields; merged by light_scene), never on a T variant and never under
+## Reimagined's own light (look_track). A table of its own because both start from the track's LIGHT_SCENE entry: in
+## there, these values would reach them too. So on the tracks listed here the LIGHT_SCENE entry is the base of the T variant
+## (also of its cockpit reference, Cockpit.probe_ref) and of the look, and holds what they share with the day (fog zones,
+## grade ...); tune the day here.
+## (TR4 and TR5 have no T: TR5's entry and TR4's haze_color and cockpit show nowhere.)
 ## The day tracks take DAY_PRESET first (a warm sun, a cool and weaker ambient: shadows cooler and deeper), then their own
 ## fields. "lit" (instead of "sun") = the luminance of a level sunlit white surface, sun and ambient together; the sun's
 ## factor is worked out from it (day_fields), because the light colours are less luminous than white (linear 0.90 and
-## 0.79): the old white light has 1.01, TR5 0.86. sun_rot: the heading of the brightest part of the painted sky; most
+## 0.79): SUN_ENERGY and AMBIENT_ENERGY in white at 50° give 1.01. sun_rot: the heading of the brightest part of the painted sky; most
 ## pictures repeat every 90°, of the equal headings the one that has the sun beside the road most of the way, on CY2 and
 ## CY3 behind the car (from the side the street walls shade the whole road). "ambient" 1.0 on AL2, AL3: their rock and
 ## forest are painted dark and shade much of the road. "tunnel_ambient" is worked out too (day_fields). haze_color: the painted hills or low sky just above the picture's skyline.
@@ -249,14 +250,18 @@ const LIGHT_PRESETS := {
 const DAY_PRESET := {"sun_rot": Vector3(-38, 30, 0), "sun_color": Color(1.0, 0.95, 0.87), "ambient": 0.8,
 	"ambient_color": Color(0.82, 0.91, 1.0), "lit": 1.08, "glare": 0.0}
 const DAY_SCENE := {
-	"AL1": {"sun_rot": Vector3(-38, 72, 0), "haze": 0.0005, "haze_color": Color(0.32, 0.42, 0.58)},
-	"AL2": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
-	"AL22": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG},
+	"AL1": {"sun_rot": Vector3(-38, 72, 0), "haze": 0.0004, "haze_color": Color(0.29, 0.39, 0.53),
+		"horizon_haze": {"dist": 1800.0, "row": 64.0, "fade": 12.0}},
+	"AL2": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG,
+		"horizon_haze": DAY_AL2_HORIZON_HAZE},
+	"AL22": {"sun_rot": Vector3(-42, 90, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.57), "horizon_fog": DAY_AL2_HORIZON_FOG,
+		"horizon_haze": DAY_AL2_HORIZON_HAZE},
 	"AL3": {"sun_rot": Vector3(-38, 72, 0), "ambient": 1.0, "haze": 0.0005, "haze_color": Color(0.36, 0.43, 0.58)},
 	"CL1": {"sun_rot": Vector3(-38, -130, 0)},
 	"CL2": {"sun_rot": Vector3(-35, -85, 0)},
 	"CL3": {"sun_rot": Vector3(-35, -86, 0)},
-	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60)},
+	"CY1": {"sun_rot": Vector3(-38, 95, 0), "haze": 0.0005, "haze_color": Color(0.56, 0.59, 0.60),
+		"horizon_haze": {"dist": 800.0, "row": 60.0, "fade": 20.0}},
 	"CY2": {"sun_rot": Vector3(-38, 170, 0)},
 	"CY3": {"sun_rot": Vector3(-38, 162, 0)},
 	"TR1": {"sun_rot": Vector3(-38, -135, 0), "lit": 1.0},
@@ -270,7 +275,8 @@ const DAY_SCENE := {
 }
 ## The lake zone's mist over AL2's thin haze gives the painted horizon the amount it had (0.63: only the extra counts).
 const DAY_AL2_HORIZON_FOG := {"dist": 2475.0, "max": 0.85, "fall": 25.0}
-static var day_light := not "--olddaylight" in OS.get_cmdline_user_args()
+## The painted forest and hills in the thin haze (0.45; "row" = their top edge). In the lake zone the fog's 0.63 is the larger one.
+const DAY_AL2_HORIZON_HAZE := {"dist": 1200.0, "row": 72.0, "fade": 10.0}
 static var look_track := ""           # the track Reimagined has its own look for (ReimaginedMaterial.begin_track): no DAY_SCENE there
 static var _day := {}                  # day_fields' results
 const AMBIENT_K_MAX := 1.5
@@ -337,6 +343,11 @@ const VOL_FOG_K_MAX := 3.0
 ## dist)) with the density at the camera (zones, × "Haze"; only the zones' extra mist counts, so the thin default
 ## haze leaves the horizon clear), full at and below eye level, fading out over "fall" degrees above it.
 ## Without the entry: 0, the shader's mix is skipped (bit-exact). A variant inherits the track's entry.
+## Horizon haze (Reloaded, 2026-12-27, docs/LIGHTING.md "Horizon haze"): the painted ground band (forest, city) in the
+## track's own constant haze, as the far 3D land before it. DAY_SCENE "horizon_haze" {"dist": m, "row": r, "fade": rows}:
+## amount = 1 - exp(-track haze × dist), i.e. the band stands "dist" m away, full from the picture's row "row" (the band's
+## top edge) down, fading out over "fade" rows above it. Zone and haze never add up: the shader takes the larger one.
+## None on AL3 (painted blue-grey mountains, the haze's own tone) and TR2 (no long views).
 ## Zone light (Reloaded, docs/LIGHTING.md "Zone light", 2026-12-10): LIGHT_SCENE "zone_light" {"from", "to", "fade",
 ## "fade_in", "fade_out" (segments, as a fog zone), "light": f} darkens (f < 1) or brightens the scene in its own
 ## stretch of road (or {"zone": i, "light": f}: the range of fog_zones[i]): factor = lerp(1, f, fog_zone_weight of
@@ -349,7 +360,7 @@ const VOL_LAMP_MARGIN := 25.0   # m: default "lamp_far" = length - this (the cla
 const VOL_LAMP_NEAR := 0.7      # default "lamp_near" = this × lamp_far
 ## Sun shafts (2026-12-10): the sun's light_volumetric_fog_energy = vol_fog "sun_energy" × the panel's "Sun shafts"
 ## (sunshaft_k, --sunshafts=<k>, 0 ... SUN_SHAFT_K_MAX) where a scene has volumetric fog, else 0. The sun's shadow
-## map (trees: alpha-cut sun-facing copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
+## map (trees: alpha-cut shadow copies of the bitmap props, main.gd _add_sun_facing_shadow; rock and terrain:
 ## the track model) cuts the lit mist into shafts.
 const SUN_SHAFT_K_MAX := 3.0
 const SUN_SHAFT_K_DEFAULT := 0.0
@@ -400,85 +411,59 @@ const SHADOW_CONTRAST_MIN_SIN := 0.05
 ## about 0.12 there: ambient about 6 % lower).
 const TUNNEL_AMBIENT_MIN := 1.0
 ## Sun shadow (Godot's defaults, bias 0.1 / normal bias 2.0 over 100 m in 4 splits, let the car's shadow
-## start well away from the tyres: peter-panning). Small biases need sharp near splits; the car at the chase
-## views is 3 ... 12 m from the camera and lies in the first two. Bias in m along the light, normal bias in
+## start well away from the tyres: peter-panning). Small biases need a sharp first split, which holds
+## the car (3 ... 12 m from the camera in the chase views). Bias in m along the light, normal bias in
 ## shadow texels along the surface normal.
 const SUN_SHADOW_BIAS := 0.02
-const SUN_SHADOW_NORMAL_BIAS := 0.5
-## Low sun: the biases tuned at 50° let the lit road shadow itself at a low sun (over one shadow texel / filter radius
-## a level receiver's depth changes by texel / tan(elevation)): at 12° (TR1 T) the blurred filter put about a quarter
-## of the sunlit road into its own shadow (lit road 5.8 % darker with shadows on than off, measured). From 2026-12-05
-## to 12-17 the DEPTH bias was scaled by cot(elevation) / cot(50°) (× 34 at 2°); Godot multiplies it by the blur, so at
-## 2° (CL3 T) it moved the car's shadow about 1.5 m along the nearly level light ray: a gap at the tyres, the car
-## floated. Since 2026-12-17 the depth bias stays at its 50° value and the NORMAL bias grows instead
-## (sun_normal_bias_for): + SUN_NORMAL_BIAS_LOW × max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)). Normal bias is
-## scaled by the shadow texel size (small in the near splits that hold the car), so it removes the acne without moving the car's shadow away
-## from the tyres. Measured (lit road, shadows on / off, every softness and hard shadows): 2° CL3 T 1.000, 12° TR1 T
-## 0.996 ... 0.999, 35° 0.998 (normal bias needed for a clean road: 2° about 8, 6° 6, 12° 5 ... 6, 25° 3 ... 4, 50° 0.5).
-const SUN_BIAS_REF_ELEV := 50.0
-const SUN_NORMAL_BIAS_LOW := 8.0
+const SUN_SHADOW_NORMAL_BIAS := 1.5      # the least; the level-ground rule alone (0.5 enough at a high sun) leaves banks facing away from the sun about 5 % too dark
+## The normal bias is the least that keeps lit level ground out of its own shadow (sun_normal_bias_for). In shadow
+## texels: the filter reaches r = Q × blur texels, and over that reach plus one texel the depth of level ground changes by
+## (r + 1) / tan(elevation). The depth bias covers Dt texels of it, the normal bias covers the rest:
+##   Dt = shadow_bias × 0.01 × blur × Q × (atlas / 2)      normal bias = (r + 1 - Dt × tan(elevation)) / cos(elevation)
+## (Godot's bias in m = shadow_bias / 100 × cascade depth × blur × Q; its pancake size is left out, which errs towards a
+## clean road.) Not less than SUN_SHADOW_NORMAL_BIAS. More than needed is harmful: every lit face is moved by it, so at
+## a low sun a shadow's edge reaches too far (docs/LIGHTING.md 1.5.1). A larger depth bias instead would move the car's
+## shadow away from the tyres along the nearly level light ray.
 ## Shadow distance (game panel "Shadow distance", --shadowdist=<m>; SUN_SHADOW_DIST_MIN ... _MAX, default
-## SUN_SHADOW_MAX_DISTANCE): at 80 m the shadow ended close enough that a rolling shadow edge ran ahead of the car
-## along rock walls. The split ends (Godot: fractions of the distance) and the fade scale with the distance d so
-## that d = SUN_SHADOW_REF_DISTANCE gives the old values exactly (splits 4.8 / 14.4 / 36 m, Godot's fade start 0.8):
-##   split_i [m] = SUN_SHADOW_SPLITS_i × 80 × (d / 80) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
-##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out, as at 80 m)
-## 110 m (the default until 2026-12-05): splits 5.6 / 17.4 / 45.6 m, fade from 94 m; 350 m: 10 / 35 / 104 m, fade
-## from 334 m; 500 m (the default, the author's choice): 12 / 43 / 135 m. The near splits grow much slower than d (square root for the
-## first); the doubled shadow atlas (project.godot, 8192) keeps the car's shadow as sharp.
+## SUN_SHADOW_MAX_DISTANCE): at 80 m a rolling shadow edge ran ahead of the car along rock walls. The ends of the
+## first three of Godot's four shadow ranges grow slower than the distance d:
+##   split_i [m] = SUN_SHADOW_SPLITS_i × (d / SUN_SHADOW_MAX_DISTANCE) ^ SUN_SHADOW_SPLIT_EXP_i   (fraction = split_i / d)
+##   fade start  = 1 - SUN_SHADOW_FADE_M / d            (the last 16 m fade out)
+## 80 m: 20 / 37 / 64 m; 110 m: 23 / 44 / 81 m; 350 m: 42 / 89 / 186 m; 500 m (default): 50 / 110 / 240 m.
+## The first range reaches to 50 m because the blur is a fixed number of texels and the texel jumps at each end: with an end at
+## 12 m, thin shadows (sign posts, lamps) were pale beyond it and turned dark right in front of the car. The 16384 atlas
+## (project.godot, 8192² per range) keeps the texel near the car small: 1.7 cm at 1600x900 in the chase view.
 const SUN_SHADOW_MAX_DISTANCE := 500.0
 const SUN_SHADOW_DIST_MIN := 80.0
 const SUN_SHADOW_DIST_MAX := 500.0
-const SUN_SHADOW_REF_DISTANCE := 80.0
-const SUN_SHADOW_SPLITS := Vector3(0.06, 0.18, 0.45)    # at 80 m: split ends × distance = 4.8, 14.4, 36 m
+const SUN_SHADOW_SPLITS := Vector3(50.0, 110.0, 240.0)    # range ends in m at SUN_SHADOW_MAX_DISTANCE
 const SUN_SHADOW_SPLIT_EXP := Vector3(0.5, 0.6, 0.72)
 const SUN_SHADOW_FADE_M := 16.0
 const SUN_SHADOW_BLUR := 0.5
 ## Soft shadows (Reloaded, game panel "Soft shadows", default on; off = the values above with Godot's default
-## filter, the old hard look): the High filter (also set in project.godot), a wider blur and a sun disc of
-## SUN_SOFT_ANGLE_DEG, so that a shadow gets softer with the distance from its caster (PCSS). Godot's directional
-## PCSS has a bug that made the softness depend on the place on the track (SUN_SOFT_REF_M below; the old notes
-## "0.1° is a smudge, 0.5° is gone" were that bug far from the world origin). The panel's softness slider k scales only the blur (blur = SUN_SOFT_BLUR × k, default
-## SUN_SOFT_DEFAULT_K); the angle has its own slider "Sun angle" (0 ... SUN_ANGLE_MAX_DEG°, default
-## SUN_SOFT_ANGLE_DEG). Soft shadows off = angle 0. Defaults k 1.5, 0° (was 0.39° until 2026-12-05: PCSS too expensive under high roofs), 500 m: the author's choice.
-## --hardshadows / --softness=<k> / --sunangle=<deg> on the command line.
+## filter, the old hard look): the High filter (also set in project.godot) and a wider blur, SUN_SOFT_BLUR × the
+## panel's softness slider k (default SUN_SOFT_DEFAULT_K, the author's choice). --hardshadows / --softness=<k> on the
+## command line. The sun has no disc size (light_angular_distance 0): Godot's distance-dependent softening (PCSS) cost up
+## to 3x the frame time under TR7's hall roof.
 ## Godot multiplies the depth bias by the blur (effective bias = shadow_bias × shadow_blur; tested: at blur 0 even
 ## bias 1.0 gives acne), so a small blur takes the bias with it and the road shadows itself (concentric moiré).
 ## Below SUN_SHADOW_BLUR the bias is raised to keep the hard values' product (0.01 m); the blur stays at least
 ## SUN_SOFT_BLUR_MIN (softness 0 = the sharpest shadow without acne). From softness 1/3 up the bias is unchanged.
 const SUN_SOFT_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_HIGH
 const SUN_HARD_FILTER := RenderingServer.SHADOW_QUALITY_SOFT_LOW   # Godot's default
+## Q of the bias rule: the filter's reach in texels per unit of blur, per Godot shadow quality.
+const SUN_FILTER_Q := {SUN_SOFT_FILTER: 3.0, SUN_HARD_FILTER: 2.0}
 const SUN_SOFT_BLUR := 1.5
 const SUN_SOFT_BLUR_MIN := 0.05
-const SUN_SOFT_DEFAULT_K := 1.5
-const SUN_SOFT_ANGLE_DEG := 0.0   # 2026-12-05 the author: was 0.39; PCSS cost up to 3x frame time under TR7's hall roof (44 -> 146 FPS)
-const SUN_ANGLE_MAX_DEG := 1.0
-## Godot 4.5 bug (scene_forward_clustered.glsl, directional PCSS): the blocker search radius is
-##   (range_pos - range_begin) × tan(angle),  range_pos = dot(light dir, vertex) in VIEW space,
-##   range_begin = z_max of the cascade (renderer_scene_cull.cpp) in WORLD space.
-## Mixing the spaces adds the camera's world position along the sun axis: |radius| = (C + z·cam) × tan(angle)
-## instead of C × tan(angle), C = the receiver's distance from the cascade's near plane (≈ cascade radius +
-## pancake 20 m, about 30 m for the car in the chase view). The softness therefore grew with the distance from
-## the world origin along the sun (TR3: start z·cam ≈ 0 sharp, segment 300 z·cam ≈ 855 m gone), not with the
-## caster-receiver gap. sun_softness gives Godot an angle with tan(a') = tan(angle) × SUN_SOFT_REF_M / |C + z·cam|
-## every frame, C computed as Godot does for the cascade holding the car: the car's shadow is the same everywhere,
-## as Godot shows it at |C + z·cam| = SUN_SOFT_REF_M (the panel's angle refers to that). Far cascades have a
-## larger C (less soft than near ones by C_near / C_far once |z·cam| ≫ C); not fixable from outside the shader.
-## Shown by moving the whole scene 800 m along the sun axis (TR3 segment 2, chase near): without the correction
-## the car's shadow went from shadow/lit 0.78 to 0.93 (gone), with it the two images are the same (mean 0.09/255).
-const SUN_SOFT_REF_M := 100.0
-const SUN_SOFT_MIN_M := 5.0            # |C + z·cam| floor (where z·cam ≈ -C the bug's radius passes through 0)
-const SUN_SOFT_MAX_DEG := 20.0         # cap of the angle handed to Godot
+const SUN_SOFT_DEFAULT_K := 0.65
 
 var sun: DirectionalLight3D
 var env: Environment                   # main.gd's environment (build)
 var mirror_env: Environment            # the mirror's own background in tunnels (main.gd _update_mirror, TrackModes.mirror_fill), else null
 var car_lights: CarLights              # main.gd's car lights: scene_head follows LIGHT_SCENE "head"
-var cam: Camera3D                      # main.gd's camera and car body (sun_softness: the cascade holding the car)
-var body: Node3D
 var track_name := ""                   # the loaded track ("" = test ground) and texture variant ("", "T", "R"; start_track)
 var variant := ""
-var sun_soft_angle := 0.0    # the panel's sun angle in degrees (0 = soft shadows off); sun_softness applies it
+var sun_filter := SUN_SOFT_FILTER      # the sun shadow's filter quality (set_soft_shadows)
 var dark := false            # LIGHT_SCENE "dark" of the loaded track and variant (headlights on in Auto)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
@@ -510,6 +495,8 @@ var fog_count := 0                     # node count and closed flag of the loade
 var fog_closed := false
 var horizon_mat: ShaderMaterial        # the sky material apply_horizon_fog last set, and what it set
 var horizon_amount_now := -1.0
+var horizon_haze_now := -1.0
+var horizon_rows_now := Vector2.ZERO
 var horizon_col_now := Color()
 var horizon_fall_now := 0.0
 var light_zone_now := 1.0              # zone light factor in use (zone_light_factor; sun, ambient and haze colour × it)
@@ -547,7 +534,7 @@ func build(e: Environment) -> void:
 	sun.shadow_enabled = true; sun.shadow_bias = SUN_SHADOW_BIAS; sun.shadow_normal_bias = SUN_SHADOW_NORMAL_BIAS
 	sun.shadow_blur = SUN_SHADOW_BLUR; sun.directional_shadow_blend_splits = true
 	sun.shadow_caster_mask = 0xFFFFF & ~CarLights.HEAD_SHADOW_LAYER   # the lamp-facing prop copies cast into the headlights only
-	add_child(sun); set_soft_shadows(true, SUN_SOFT_DEFAULT_K, SUN_SOFT_ANGLE_DEG); set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
+	add_child(sun); set_soft_shadows(true, SUN_SOFT_DEFAULT_K); set_shadow_distance(SUN_SHADOW_MAX_DISTANCE)
 	car_sun()      # the sun of the car coat's glint (car_mesh.gd COAT_SUN_RADIANCE)
 
 ## A track (or the test ground, "") and texture variant were selected: the sun sliders go back to the scene's values
@@ -560,11 +547,31 @@ func start_track(t: String, v: String) -> void:
 	apply_sun_dir()
 	sun_shadow_rot = sun.rotation_degrees
 
+## The glb materials of `track`'s one-plane roadside bitmaps whose sun shadow comes from a copy turned to the sun (plants,
+## bodies with depth), as a set; every other bitmap casts it as it stands (prop_shadow_depths). data/lights/prop_shadows.json, hand-made.
+static func turned_prop_shadows(track: String) -> Dictionary:
+	var out := {}
+	for m in prop_shadow_classes(track).get("turn", []): out[str(m)] = true
+	return out
+
+## The other bitmaps of `track`: glb material -> depth in m of the body that casts its sun shadow (0 = the plane alone).
+static func prop_shadow_depths(track: String) -> Dictionary:
+	return prop_shadow_classes(track).get("fixed", {})
+
+## The entry {"turn": [...], "fixed": {material: depth}} of `track` in prop_shadows.json ({} if none; a string = that track's).
+static func prop_shadow_classes(track: String) -> Dictionary:
+	var js: Variant = JSON.parse_string(FileAccess.get_file_as_string(GamePaths.PROP_SHADOWS))
+	if not js is Dictionary: push_warning("cannot read " + GamePaths.PROP_SHADOWS); return {}
+	var tracks: Dictionary = js.get("tracks", {})
+	var e: Variant = tracks.get(track, {})
+	if e is String: e = tracks.get(e, {})
+	return e if e is Dictionary else {}
+
 ## Global transform of the sun-facing shadow copy of plane `mi` standing at global transform `g` (its rest pose):
 ## turned about its vertical centre line to face the current sun. null if the plane or the sun is (near) vertical.
-func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D) -> Variant:
+func sun_shadow_xform(mi: MeshInstance3D, g: Transform3D, v := PackedVector3Array()) -> Variant:
 	var c := Vector3.ZERO; var t := Vector3.ZERO
-	var v: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if v.is_empty(): v = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]    # `v`: the caller has them already
 	for a in v.size():
 		c += g * v[a] / v.size()
 		for b in range(a + 1, v.size()):
@@ -648,21 +655,32 @@ static func horizon_fog_amount(ls: Dictionary, dens: float, base: float) -> floa
 	var a := 1.0 - exp(-(dens - base) * float(hf.get("dist", 350.0)))
 	return minf(float(hf.get("max", 0.6)), a)
 
-## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, fog_color, fog_fall), set only
-## when they change: amount from horizon_fog_amount, colour = the haze colour `col` as the 3D fog gets it (zones,
-## zone light).
+## Horizon haze amount of LIGHT_SCENE entry `ls` for the track's own haze `base` (per m, × "Haze" already): 1 - exp(-base ×
+## "dist"); 0 without "horizon_haze".
+static func horizon_haze_amount(ls: Dictionary, base: float) -> float:
+	if not ls.has("horizon_haze"): return 0.0
+	return 1.0 - exp(-maxf(base, 0.0) * float(ls.horizon_haze.dist))
+
+## The horizon fog uniforms of the sky's shader (main.gd HORIZON_SHADER: fog_amount, haze_amount, haze_rows, fog_color,
+## fog_fall), set only when they change: amounts from horizon_fog_amount and horizon_haze_amount, colour = the haze
+## colour `col` as the 3D fog gets it (zones, zone light).
 ## Skies without the uniforms (the flat test-ground sky) are left alone.
 func apply_horizon_fog(ls: Dictionary, dens: float, base: float, col: Color) -> void:
 	if env == null or env.sky == null or not (env.sky.sky_material is ShaderMaterial): return
 	var m := env.sky.sky_material as ShaderMaterial
 	if m.shader == null or not m.shader.code.contains("fog_amount"): return
 	var a := horizon_fog_amount(ls, dens, base) if track_name != "" else 0.0
+	var b := horizon_haze_amount(ls, base) if track_name != "" else 0.0
 	var q := Color(col.r, col.g, col.b)
 	var fall := float((ls.get("horizon_fog", {}) as Dictionary).get("fall", 15.0))
-	if m == horizon_mat and a == horizon_amount_now and (a == 0.0 or (q == horizon_col_now and fall == horizon_fall_now)): return
-	horizon_mat = m; horizon_amount_now = a; horizon_col_now = q; horizon_fall_now = fall
-	m.set_shader_parameter("fog_amount", a)
-	if a > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
+	var hh: Dictionary = ls.get("horizon_haze", {}); var r := float(hh.get("row", 1.0))
+	var rows := Vector2(r - float(hh.get("fade", 1.0)), r)      # the picture's rows without haze and with all of it
+	if m == horizon_mat and a == horizon_amount_now and b == horizon_haze_now \
+			and ((a == 0.0 and b == 0.0) or (q == horizon_col_now and fall == horizon_fall_now and rows == horizon_rows_now)): return
+	horizon_mat = m; horizon_amount_now = a; horizon_haze_now = b; horizon_rows_now = rows; horizon_col_now = q; horizon_fall_now = fall
+	m.set_shader_parameter("fog_amount", a); m.set_shader_parameter("haze_amount", b)
+	if a > 0.0 or b > 0.0: m.set_shader_parameter("fog_color", q); m.set_shader_parameter("fog_fall", fall)
+	if b > 0.0: m.set_shader_parameter("haze_rows", rows)
 
 ## The camera's place on the road for the fog zones (main.gd _tunnel_light, every frame): fractional segment `s`
 ## (TrackRoad.along_f), the road's node count and closed flag. Only tracks with "fog_zones" change anything.
@@ -761,7 +779,7 @@ func car_sun() -> void:
 ## The LIGHT_SCENE entry of track `track` in texture variant `v` ("" = standard, "T", "R"): the track's entry, then
 ## the variant entry's preset (LIGHT_PRESETS), then the variant entry itself, field by field. {} if nothing is listed.
 ## With Reimagined's look variant (look_scene; standard textures only) its fields lie over the track's. Between the two
-## DAY_SCENE where it applies (day_on), not with `day` false.
+## DAY_SCENE where it applies (day_on), not with `day` false (the T variants' base: Cockpit.probe_ref, day_fields).
 static var look_scene := {}            # {track: LIGHT_SCENE fields}: ReimaginedMaterial.begin_track ({} without Reimagined)
 static func light_scene(track: String, v: String = "", day := true) -> Dictionary:
 	var out: Dictionary = (LIGHT_SCENE.get(track, {}) as Dictionary).duplicate()
@@ -775,7 +793,7 @@ static func light_scene(track: String, v: String = "", day := true) -> Dictionar
 
 ## Whether DAY_SCENE lies over the light of track `track`, variant `v`.
 static func day_on(track: String, v: String = "") -> bool:
-	return day_light and v != "T" and track != look_track and DAY_SCENE.has(track)
+	return v != "T" and track != look_track and DAY_SCENE.has(track)
 
 ## The LIGHT_SCENE fields DAY_SCENE lays over track `track`: DAY_PRESET (not with "preset" false) and the track's own,
 ## with the sun's factor that gives a level sunlit surface the luminance "lit".
@@ -788,19 +806,12 @@ static func day_fields(track: String) -> Dictionary:
 		var amb := AMBIENT_ENERGY * float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance()
 		var full := sin(deg_to_rad(-(out.sun_rot as Vector3).x)) * (out.sun_color as Color).srgb_to_linear().get_luminance()
 		out["sun"] = (float(out.lit) - amb) / (full * SUN_ENERGY); out.erase("lit")
-	# deep in a tunnel the flat ambient stays what it was: many have no lamps, the sky's cooler light does not get there
+	# deep in a tunnel the flat ambient keeps LIGHT_SCENE's luminance: many have no lamps, the sky's cooler light does not get there
 	var was := light_scene(track, "", false)
 	out["tunnel_ambient"] = float(was.get("tunnel_ambient", TUNNEL_AMBIENT_MIN)) * float(was.get("ambient", 1.0)) \
 			/ (float(out.ambient) * (out.ambient_color as Color).srgb_to_linear().get_luminance())
 	_day[track] = out
 	return out
-
-## The panel's "New day light": the scene again with or without DAY_SCENE; main.gd takes the rest from day_light_changed.
-func set_day_light(on: bool) -> void:
-	if on == day_light: return
-	day_light = on
-	apply()
-	day_light_changed.emit()
 
 ## Ambient and sun of track `track` (variant `v`): AMBIENT_ENERGY / SUN_ENERGY × LIGHT_SCENE (1.0 if not listed), the
 ## ambient also × ak ("Ambient" slider), before the shadow contrast. Returns Vector2(ambient, sun energy).
@@ -884,7 +895,7 @@ func apply() -> void:
 	apply_sun_dir()
 	if sun.rotation_degrees != sun_shadow_rot:      # only after a sun slider moved: main.gd turns the prop shadows
 		sun_shadow_rot = sun.rotation_degrees; sun_moved.emit()
-	sun_bias()                                                      # the depth bias follows the elevation
+	sun_bias()                                                      # the normal bias follows the elevation
 	var base := scene_light(track_name, ambient_k, variant)
 	var kb := scene_brightness(track_name, brightness_k, variant)
 	var bright := base * kb
@@ -956,107 +967,65 @@ func set_tunnel_dark(dark: float) -> void:
 	if mirror_env != null: mirror_env.ambient_light_energy = env.ambient_light_energy
 	if mirror_open_env != null: mirror_open_env.ambient_light_energy = env.ambient_light_energy
 
-## Sun shadow: soft (SUN_SOFT_* blur × softness, sun angle in degrees) or the old hard values (SUN_SHADOW_*, angle 0).
-func set_soft_shadows(on: bool, softness: float, angle: float) -> void:
-	RenderingServer.directional_soft_shadow_filter_set_quality(SUN_SOFT_FILTER if on else SUN_HARD_FILTER)
-	var blur := maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
-	sun.shadow_blur = blur
-	sun_soft_angle = angle if on else 0.0
-	sun_bias(); sun_softness()
+## Sun shadow: soft (SUN_SOFT_* blur × softness) or the old hard values (SUN_SHADOW_*).
+func set_soft_shadows(on: bool, softness: float) -> void:
+	sun_filter = SUN_SOFT_FILTER if on else SUN_HARD_FILTER
+	RenderingServer.directional_soft_shadow_filter_set_quality(sun_filter)
+	sun.shadow_blur = maxf(SUN_SOFT_BLUR * softness, SUN_SOFT_BLUR_MIN) if on else SUN_SHADOW_BLUR
+	sun_bias()
 
-## Biases of the sun shadow for the current blur and sun elevation (set_soft_shadows, apply: the softness and "Sun
-## elevation" sliders): the depth bias from the blur alone (sun_bias_for), the normal bias from the elevation
-## (sun_normal_bias_for, low sun, see SUN_BIAS_REF_ELEV).
+## Biases of the sun shadow for the current blur, filter, atlas and sun elevation (called by set_soft_shadows and
+## apply: "Soft shadows", the softness and "Sun elevation" sliders, a track change).
 func sun_bias() -> void:
 	sun.shadow_bias = sun_bias_for(sun.shadow_blur)
-	sun.shadow_normal_bias = sun_normal_bias_for(sun_sin_elevation())
+	sun.shadow_normal_bias = sun_normal_bias_for(sun_sin_elevation(), sun.shadow_blur, SUN_FILTER_Q[sun_filter],
+		float(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 4096)))
 
 ## The sun shadow's depth bias at blur `blur`: SUN_SHADOW_BIAS, raised below SUN_SHADOW_BLUR to keep the product with
 ## the blur (Godot multiplies the two). The same at every sun elevation.
 static func sun_bias_for(blur: float) -> float:
 	return SUN_SHADOW_BIAS * maxf(blur, SUN_SHADOW_BLUR) / blur
 
-## The sun shadow's normal bias at sin(elevation) `sin_el`: SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW ×
-## max(0, 1 - sin(elevation) / sin(SUN_BIAS_REF_ELEV)), elevation clamped to SUN_ELEV_MIN (50° and above: 0.5;
-## 35°: 2.5, 25°: 4.1, 12°: 6.3, 6°: 7.4, 2°: 8.1). The same for every blur and in hard-shadow mode.
-static func sun_normal_bias_for(sin_el: float) -> float:
-	var s := clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), 1.0)
-	var low := maxf(0.0, 1.0 - s / sin(deg_to_rad(SUN_BIAS_REF_ELEV)))
-	return SUN_SHADOW_NORMAL_BIAS + SUN_NORMAL_BIAS_LOW * low
+## The sun shadow's normal bias in shadow texels at sin(elevation) `sin_el`, blur `blur`, filter reach `q`
+## (SUN_FILTER_Q) and shadow atlas size `atlas`; formula at SUN_SHADOW_NORMAL_BIAS. At the defaults: 2° 3.8, 12° 3.0,
+## 25° 1.9, from about 29° up 1.5.
+static func sun_normal_bias_for(sin_el: float, blur: float, q: float, atlas: float) -> float:
+	var el := asin(clampf(sin_el, sin(deg_to_rad(SUN_ELEV_MIN)), sin(deg_to_rad(89.0))))
+	var r := q * blur
+	var dt := sun_bias_for(blur) * 0.01 * r * atlas * 0.5
+	return maxf(SUN_SHADOW_NORMAL_BIAS, (r + 1.0 - dt * tan(el)) / cos(el))
 
-## Sun angle for Godot that undoes its PCSS bug (SUN_SOFT_REF_M): C of the cascade that holds the car, replicating
-## RendererSceneCull::_light_instance_setup_directional_shadow (frustum slice -> bounding sphere -> near plane).
-func sun_softness() -> void:
-	if sun_soft_angle <= 0.0 or cam == null or body == null or not cam.is_inside_tree() or not body.is_inside_tree():
-		sun.light_angular_distance = 0.0; return
-	var z := sun.global_transform.basis.z.normalized()
-	var ct := cam.global_transform
-	var depth := -(ct.affine_inverse() * body.global_position).z      # the car's depth in the view
-	var near := cam.near; var far := minf(sun.directional_shadow_max_distance, cam.far)
-	var ends := [near]
-	for f: float in [sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3]:
-		ends.append(near + f * (far - near))
-	ends.append(far)
-	var i := 0
-	while i < 3 and depth >= ends[i + 1]: i += 1
-	var d0: float = ends[maxi(i - 1, 0)] if sun.directional_shadow_blend_splits else ends[i]
-	var d1: float = ends[i + 1]
-	var pr := cam.get_camera_projection()
-	var tx := 1.0 / pr.x.x; var ty := 1.0 / pr.y.y                  # tan of the half fov across and up
-	var pts: Array[Vector3] = []
-	var center := Vector3.ZERO
-	for d: float in [d0, d1]:
-		for sx: float in [-1.0, 1.0]:
-			for sy: float in [-1.0, 1.0]:
-				var p := ct * Vector3(sx * d * tx, sy * d * ty, -d); pts.append(p); center += p
-	center /= 8.0
-	var radius := 0.0
-	for p in pts: radius = maxf(radius, center.distance_to(p))
-	var size := float(ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size", 4096))
-	radius *= size / (size - 2.0)
-	var c := z.dot(center) + radius + sun.directional_shadow_pancake_size - z.dot(body.global_position)
-	var k := SUN_SOFT_REF_M / maxf(absf(c + z.dot(ct.origin)), SUN_SOFT_MIN_M)
-	sun.light_angular_distance = minf(rad_to_deg(atan(tan(deg_to_rad(sun_soft_angle)) * k)), SUN_SOFT_MAX_DEG)
-
-## Sun shadow range d in m with splits and fade scaled from the 80 m values (formula at SUN_SHADOW_MAX_DISTANCE).
+## Sun shadow range d in m with its splits and fade (formula at SUN_SHADOW_MAX_DISTANCE).
 func set_shadow_distance(d: float) -> void:
-	var r := d / SUN_SHADOW_REF_DISTANCE
+	var r := d / SUN_SHADOW_MAX_DISTANCE
 	sun.directional_shadow_max_distance = d
-	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x - 1.0)
-	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y - 1.0)
-	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z - 1.0)
+	sun.directional_shadow_split_1 = SUN_SHADOW_SPLITS.x * pow(r, SUN_SHADOW_SPLIT_EXP.x) / d
+	sun.directional_shadow_split_2 = SUN_SHADOW_SPLITS.y * pow(r, SUN_SHADOW_SPLIT_EXP.y) / d
+	sun.directional_shadow_split_3 = SUN_SHADOW_SPLITS.z * pow(r, SUN_SHADOW_SPLIT_EXP.z) / d
 	sun.directional_shadow_fade_start = 1.0 - SUN_SHADOW_FADE_M / d
 
-## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and the sun angle slider.
+## Game panel: "Soft shadows" checkbox, the softness slider (0 ... 2 × SUN_SOFT_BLUR) and "Shadow distance".
 func add_shadow_controls(box: VBoxContainer) -> void:
 	var soft := CheckBox.new(); soft.focus_mode = Control.FOCUS_NONE
 	var k := HSlider.new(); k.min_value = 0.0; k.max_value = 2.0; k.step = 0.05; k.value = SUN_SOFT_DEFAULT_K
 	k.focus_mode = Control.FOCUS_NONE
-	k.tooltip_text = "Shadow blur × k (default %.2f; the sun angle has its own slider)" % SUN_SOFT_DEFAULT_K
-	var al := Label.new(); al.add_theme_font_size_override("font_size", 13)
-	var an := HSlider.new(); an.min_value = 0.0; an.max_value = SUN_ANGLE_MAX_DEG; an.step = 0.01
-	an.value = SUN_SOFT_ANGLE_DEG; an.focus_mode = Control.FOCUS_NONE
-	an.size_flags_horizontal = Control.SIZE_EXPAND_FILL; an.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	an.tooltip_text = ("Sun angle (shadows soften with distance from the caster, PCSS; default %.2f°).\n"
-		+ "Corrected for a Godot bug: the same softness everywhere on the track.") % SUN_SOFT_ANGLE_DEG
-	al.tooltip_text = an.tooltip_text; al.mouse_filter = Control.MOUSE_FILTER_PASS
+	k.tooltip_text = "Shadow blur × k (default %.2f)" % SUN_SOFT_DEFAULT_K
 	var apply_soft := func(_v = null) -> void:
-		k.editable = soft.button_pressed; an.editable = soft.button_pressed
-		set_soft_shadows(soft.button_pressed, k.value, an.value)
-		soft.text = "Soft shadows (blur × %.2f)" % k.value; al.text = "Sun angle %.2f°" % an.value
+		k.editable = soft.button_pressed
+		set_soft_shadows(soft.button_pressed, k.value)
+		soft.text = "Soft shadows (blur × %.2f)" % k.value
 	var args := OS.get_cmdline_user_args()
 	soft.button_pressed = not "--hardshadows" in args
 	for a in args:
 		if a.begins_with("--softness="): k.value = float(a.substr(11))
-		if a.begins_with("--sunangle="): an.value = float(a.substr(11))
-	soft.toggled.connect(apply_soft); k.value_changed.connect(apply_soft); an.value_changed.connect(apply_soft)
+	soft.toggled.connect(apply_soft); k.value_changed.connect(apply_soft)
 	apply_soft.call()   # (a Range outside the tree emits no value_changed)
 	box.add_child(soft); box.add_child(k)
-	# one row: "Shadow distance 500 m" + slider (80 m = the old range)
+	# one row: "Shadow distance 500 m" + slider
 	var dl := Label.new(); dl.add_theme_font_size_override("font_size", 13)
 	var ds := HSlider.new(); ds.min_value = SUN_SHADOW_DIST_MIN; ds.max_value = SUN_SHADOW_DIST_MAX; ds.step = 10.0
 	ds.focus_mode = Control.FOCUS_NONE; ds.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range (80 m = old)"
+	ds.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ds.tooltip_text = "Sun shadow range"
 	var dist := func(v: float) -> void:
 		set_shadow_distance(v); dl.text = "Shadow distance %d m" % v
 	ds.value = SUN_SHADOW_MAX_DISTANCE
@@ -1064,7 +1033,6 @@ func add_shadow_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--shadowdist="): ds.value = float(a.substr(13))
 	ds.value_changed.connect(dist); dist.call(ds.value)   # (a Range outside the tree emits no value_changed)
 	var drow := HBoxContainer.new(); box.add_child(drow); drow.add_child(dl); drow.add_child(ds)
-	var arow := HBoxContainer.new(); box.add_child(arow); arow.add_child(al); arow.add_child(an)
 
 ## Game panel, light group (Reloaded only): "Sun elevation" (SUN_ELEV_MIN ... _MAX degrees) and "Sun heading"
 ## (0 ... 359 degrees, the horizon picture's sense: sun_rot.y = -heading) sliders, step 1. They start at the scene's
@@ -1079,10 +1047,6 @@ func add_sun_controls(box: VBoxContainer) -> void:
 		if a.begins_with("--sunelev="): sun_elev_cli = clampf(float(a.substr(10)), SUN_ELEV_MIN, SUN_ELEV_MAX)
 		if a.begins_with("--sunheading="): sun_heading_cli = fposmod(float(a.substr(13)), 360.0)
 	reset_sun()
-	var day := CheckBox.new(); day.text = "New day light"; day.focus_mode = Control.FOCUS_NONE
-	day.button_pressed = day_light
-	day.tooltip_text = "Temporary, to compare: the new light of the day tracks and TR4; off = the light of before. --olddaylight"
-	day.toggled.connect(set_day_light); box.add_child(day)
 	var mk := func(lo: float, hi: float, tip: String, on_change: Callable) -> Array:
 		var l := Label.new(); l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(1, 0.85, 0.3))

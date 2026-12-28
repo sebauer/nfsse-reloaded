@@ -70,6 +70,8 @@ const ROLL_BLEND_S := 0.15      # s, time constant of the per-strip smoothing of
 const ROLL_WITHIN_VERGE := false
 # --- storage ---
 const PAGES := 80               # pages in the ring (40 before the rolling tracks)
+const MESH_FLAGS := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT \
+		| Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT   # the pages' vertex format
 const PAGE_SEGS := 512          # segments per page: PAGES × PAGE_SEGS = 40960 of up to SEG_LEN (old: 20000 × 0.4 m)
 const PAGE_VERTS := 2 * PAGE_SEGS + 256   # vertex room per page (strip starts and surface changes need 2 extra each)
 const WRAP_AHEAD := 2           # when a page is started, the page this many places ahead starts fading out
@@ -263,6 +265,7 @@ var clock := 0.0                         # s, the marks' own time (birth times, 
 var cars := {}                           # car key -> [drawn origin, clock, speed m/s] (the rolling tracks' speed factor)
 var mat := ShaderMaterial.new()
 var _flush_pending := false
+var _warm: MeshInstance3D             # warm_up: an empty mark
 
 func _init() -> void:
 	var sh := Shader.new()
@@ -743,9 +746,26 @@ func flush() -> void:
 		a[Mesh.ARRAY_CUSTOM0] = p.cus.slice(0, p.nv * 4)
 		a[Mesh.ARRAY_CUSTOM1] = p.look.slice(0, p.nv * 4)
 		a[Mesh.ARRAY_INDEX] = p.idx.slice(0, p.ni)
-		p.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {},
-				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT |
-				Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+		p.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, MESH_FLAGS)
+
+## The marks' material drawn once ahead of the first mark (main.gd _warm_up; `on` for a few drawn frames, then off): a triangle
+## without area in the pages' vertex format, no page and no strip touched.
+func warm_up(on: bool) -> void:
+	if _warm != null: _warm.queue_free(); _warm = null
+	if not on: return
+	var a := []; a.resize(Mesh.ARRAY_MAX)
+	var f := PackedFloat32Array(); f.resize(12)
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+	a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP])
+	a[Mesh.ARRAY_TANGENT] = PackedFloat32Array([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1])
+	a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+	a[Mesh.ARRAY_CUSTOM0] = f; a[Mesh.ARRAY_CUSTOM1] = f
+	a[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
+	var m := ArrayMesh.new(); m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, MESH_FLAGS)
+	_warm = MeshInstance3D.new(); _warm.name = "warm"; _warm.mesh = m; _warm.material_override = mat
+	_warm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_warm.extra_cull_margin = 16384.0       # drawn wherever the camera is
+	add_child(_warm)
 
 ## Totals for checks: pages in use, vertices, triangles, live strips.
 func stats() -> Dictionary:

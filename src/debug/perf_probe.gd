@@ -24,7 +24,7 @@ const WARM := 90                 # frames before the first state (shader compile
 ## name -> what it switches off
 const PARTS := ["grass", "scatter", "scatter far cards", "props", "props far cards", "rails", "ocean", "horizon",
 	"horizon land", "horizon trees", "horizon town", "forest", "forest far cards", "all reimagined objects", "sun shadows",
-	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "sdfgi", "road reflections", "sun glare", "bloom", "car probe", "own reflections",
+	"shadows of props", "shadows of scatter", "shadows of forest", "msaa", "ssao", "sdfgi", "road reflections", "sun glare", "bloom", "car probe",
 	"track shading"]
 
 var main: Node
@@ -38,9 +38,7 @@ var _i := -1                     # state being measured (-1: warming up)
 var _f := 0                      # frame within the state
 var _acc := []
 var _undo: Array[Callable] = []
-var _own: Array[Vector2] = []    # per frame: CarEnv's viewport, GPU and CPU ms (0: no face drawn)
-var _own_drawn := 0
-var _t_last := 0
+var _t_last := 0                 # clock at the last frame, µs
 var _s := 0.0                    # m driven in this state
 var _flat: StandardMaterial3D
 
@@ -102,18 +100,8 @@ func step(_dt: float) -> void:
 	_keep_hidden()
 	if _f <= SETTLE: return
 	var vp: RID = main.get_viewport().get_viewport_rid()
-	# "Own reflections" (CarEnv) has its own viewport, whose time counts with the main one's in the frames that draw a face
-	var ev: SubViewport = main.car_env.vp
-	var own := Vector2.ZERO
-	if ev != null:
-		RenderingServer.viewport_set_measure_render_time(ev.get_viewport_rid(), true)
-		if main.car_env.drawn != _own_drawn:
-			own = Vector2(RenderingServer.viewport_get_measured_render_time_gpu(ev.get_viewport_rid()),
-					RenderingServer.viewport_get_measured_render_time_cpu(ev.get_viewport_rid()))
-		_own_drawn = main.car_env.drawn
-	_own.append(own)
-	_acc.append([dt * 1000.0, RenderingServer.viewport_get_measured_render_time_gpu(vp) + own.x,
-		RenderingServer.viewport_get_measured_render_time_cpu(vp) + own.y,
+	_acc.append([dt * 1000.0, RenderingServer.viewport_get_measured_render_time_gpu(vp),
+		RenderingServer.viewport_get_measured_render_time_cpu(vp),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
 		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
@@ -125,11 +113,6 @@ func step(_dt: float) -> void:
 			for r: Array in _acc: col.append(float(r[k]))
 			col.sort(); m[k] = col[col.size() / 2]
 			if k == 0: worst = col[-1]
-		var os := Vector2.ZERO; var od := 0
-		for q in _own: os += q; od += 1 if q != Vector2.ZERO else 0
-		if od > 0: print("PERF %s: own reflections drew %d faces in %d frames, mean per frame gpu %.3f cpu %.3f, per face gpu %.3f cpu %.3f ms" % [states[_i], od,
-			_own.size(), os.x / _own.size(), os.y / _own.size(), os.x / od, os.y / od])
-		_own.clear()
 		rows.append([states[_i], m[0], worst, m[1], m[2], m[3], m[4], m[5], m[6]])
 		_next()
 
@@ -277,10 +260,6 @@ func _off(part: String) -> void:
 				cm._set_probe(false)
 				_undo.append(func() -> void:
 					if is_instance_valid(cm): cm._set_probe(true))
-		"own reflections":
-			if CarMesh.own_reflect:
-				CarMesh.own_reflect = false
-				_undo.append(func() -> void: CarMesh.own_reflect = true)
 		"sdfgi":                     # (nothing with --nosdfgi) back on, it needs about 30 frames to settle = SETTLE
 			if env.sdfgi_enabled:
 				env.sdfgi_enabled = false

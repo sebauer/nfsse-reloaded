@@ -88,9 +88,9 @@ until then):
   listed in `toolkit/nfsse/painted_shadows.json` get their bright twin's picture (CY1, CY2, TR1, TR5; the long
   tunnels of AL1, AL3, CL2 are listed with `"keep"` and stay painted; `compare` lists them, the variant export
   `fam.py textures` does the same; toolkit docs/FORMATS.md "Painted shadows"). The real sun shadow does the darkening.
-- Painted sides (2026-12-27): on CY1, CY2 and CY3 the walls and verges with the shade painted in (14 textures, listed by
-  hand in `toolkit/nfsse/painted_sides.json`) get their bright twin's picture too, in the glb and the variants. The
-  scene light does the shading.
+- Painted sides (2026-12-27): on CY1, CY2, CY3, AL1, AL2 (with AL22), AL3 and TR6 the walls, verges and
+  tree walls with the shade painted in (37 textures, listed by hand in `toolkit/nfsse/painted_sides.json`) get their
+  bright twin's picture too, in the glb and the variants. The scene light does the shading.
 
 Godot extracts the glb's embedded textures on import into `gamedata/tracks/<T>/<T>_<image>.png` (with `.import` files):
 made by the editor / `Godot --headless --path . --import`, not by the script.

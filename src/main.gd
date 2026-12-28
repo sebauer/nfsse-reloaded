@@ -16,6 +16,8 @@ var car_mesh: CarMesh     # the game's 3D model of the car (null: box placeholde
 var cam: Camera3D
 var hud: Label
 var debug_overlay: DebugOverlay   # top left (F3): `hud` is its text, its log_label the drive log's line
+const HUD_TEXT_S := 0.1       # s (real time) between two debug texts: a new one is laid out again (0.5 ms)
+var hud_text_wait := 0.0       # ... until the next one; 0 = in this frame
 var debug_map: DebugMap     # Reloaded's debug track map (debug_map.gd, F4; --nodebugmap hides it at startup)
 var status: Label
 var sliders := {}            # param -> HSlider
@@ -72,6 +74,9 @@ var beam_on := true                   # panel "Lighthouse beam" / --nobeam
 var beam_angle_fixed := NAN           # --beamangle=<deg>: the beam stands at that heading (screenshots, checks)
 var prop_meshes := {}        # prop index -> Array of the glb's prop_<i> / prop_<i>_2 nodes (bitmaps only)
 var prop_rest := {}          # such a node -> its standing global transform
+var prop_turned := {}        # glb material names of the track's one-plane props whose sun shadow is turned to the sun
+var prop_depth := {}         # the other ones: glb material name -> depth of its shadow body in m (PropShadowBody)
+var prop_bodies: PropShadowBody
 var prop_drawn := PackedByteArray()   # road.knocked as last drawn
 var prop_anim: Array[Dictionary] = []  # animated prop descriptions of the track (_collect_prop_anim)
 var animated_props := true    # game panel "Animated props" (--staticprops: off = the glb's first frame, as before)
@@ -125,7 +130,6 @@ var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
-var car_env: CarEnv          # "Own reflections (prototype)": the surroundings of the player's car (car_env.gd)
 var car_shade: CarShade      # sun or shade around the cars (car_shade.gd)
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var sdfgi: Sdfgi             # Reloaded: dynamic global illumination (sdfgi.gd, --nosdfgi)
@@ -328,7 +332,12 @@ uniform float top_fade_rows = 0.0;
 uniform vec3 fog_color : source_color;
 uniform float fog_amount = 0.0;
 uniform float fog_fall = 15.0;
+// Reloaded horizon haze (LIGHT_SCENE "horizon_haze"): the picture's painted ground band in the track's own haze, haze_amount
+// from picture row haze_rows.y down, none above row haze_rows.x. 0 = off (unchanged)
+uniform float haze_amount = 0.0;
+uniform vec2 haze_rows = vec2(0.0, 1.0);
 uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
+uniform float gi_low = 1.0e6;   // ... and the most luminance it has below the horizon there
 
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
@@ -352,10 +361,18 @@ void sky() {
 		// Reloaded only: the top rows fade into the fill colour (HORIZON_TOP_FADE_DEG in main.gd)
 		COLOR = row < top_fade_rows ? mix(top_color, col, smoothstep(0.5, top_fade_rows, row)) : col;
 	}
+	float fog = 0.0;
 	if (fog_amount > 0.0) {
 		float el = degrees(atan(EYEDIR.y, max(length(EYEDIR.xz), 1e-5)));
-		COLOR = mix(COLOR, fog_color, fog_amount * (1.0 - smoothstep(0.0, fog_fall, el)));
+		fog = fog_amount * (1.0 - smoothstep(0.0, fog_fall, el));
 	}
+	if (haze_amount > 0.0 && !AT_CUBEMAP_PASS) {     // not in the radiance map: the scene's light (SDFGI) stays as it is
+		// sky, clouds and snow showing between or above the painted trees have more blue than the haze: they keep their colour
+		float band = smoothstep(haze_rows.x, haze_rows.y, row) * (1.0 - smoothstep(fog_color.b, 2.0 * fog_color.b, COLOR.b));
+		fog = max(fog, haze_amount * band);            // the larger one: a fog zone's amount already holds the haze under it
+	}
+	if (fog > 0.0) COLOR = mix(COLOR, fog_color, fog);
+	if (AT_CUBEMAP_PASS && EYEDIR.y < 0.0) COLOR *= min(1.0, gi_low / max(dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), 1e-5));
 	if (AT_CUBEMAP_PASS) COLOR = mix(COLOR, gi_tint.rgb * dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 }
 """
@@ -496,6 +513,7 @@ func _ready() -> void:
 	cam_select.select(cam_mode)
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	if loads: await _load_end()
+	else: _warm_up()                     # the test ground: nothing loads
 
 # --- loads in steps (loading.gd) ---
 
@@ -503,6 +521,8 @@ func _ready() -> void:
 const LOAD_TRACK := 1.0
 const LOAD_CAR := 0.3
 const LOAD_MODEL := 0.2
+const LOAD_WARM := 0.2
+const WARM_FRAMES := 2             # drawn frames of _warm_up (a particle system is processed one frame after its first draw)
 
 ## Runs `job` (a function of main.gd / race_setup.gd that loads through track_load, set_field, set_opponent, ...) as
 ## one load: in a window in steps with the loading overlay (load_stepped; the scene tree paused meanwhile: no physics
@@ -526,6 +546,7 @@ func _load_begin() -> bool:
 ## time) and the tree runs again. --shotload: quits once the overlay has been saved.
 func _load_end() -> void:
 	if loading.stepping:
+		await _warm_up()
 		await get_tree().process_frame
 		get_tree().paused = false
 	load_ms = loading.end()
@@ -535,6 +556,27 @@ func _load_end() -> void:
 	if AiCache.hits + AiCache.writes + AiCache.bad > 0:
 		print("AI cache: %d entries read, %d written, %d ignored (so far; %s)" % [AiCache.hits, AiCache.writes, AiCache.bad, AiCache.root])
 	if loading.shot_taken: get_tree().quit()
+
+## What the race would set up at its first use, prepared at the end of a load (after a car change too): the HUD's glyphs, the
+## particle effects, the first skid mark, every car's lights (docs/SETUP.md "Loading"). The last three are drawn for
+## WARM_FRAMES frames by the main view and the mirror (the pipelines depend on the viewport's settings) without anything to
+## see, so it works with or without the overlay and with the tree paused or not. Nothing headless.
+func _warm_up() -> void:
+	if DisplayServer.get_name() == "headless": return
+	await loading.step("Effects…", LOAD_WARM, false)
+	game_hud.warm_up()
+	_warm_effects(true)
+	for i in WARM_FRAMES: await get_tree().process_frame
+	_warm_effects(false)
+
+func _warm_effects(on: bool) -> void:
+	fx.warm_up(on); skids.warm_up(on)
+	car_lights.warm_up(on, cam.global_transform)
+	for o: Opponent in opponents:
+		if o.lights != null: o.lights.warm_up(on, cam.global_transform)
+	if cockpit.loaded():                 # the mirror: its size and environment; seen or not, _update_camera sets it again
+		_update_mirror(); mirror_cam.transform = cam.transform
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 
 ## A car's PBS JSON from gamedata/cars/ ({} if there is none).
 func car_pbs(id: String) -> Dictionary:
@@ -562,7 +604,7 @@ func load_plan(track: bool, car_: bool, ids: Array, strength: float, rubber: boo
 			wt += (0.01 if AiDriver.calibrated(pbs) else float(AiDriver.WARM_COST[0])) + float(AiDriver.WARM_COST[1])
 			if rubber: wt += float(AiDriver.WARM_COST[2]) + float(AiDriver.WARM_COST[3])
 	if ai and rubber and not AiDriver.calibrated(car.pbs): wt += float(AiDriver.WARM_COST[0])
-	loading.plan(wt)
+	loading.plan(wt + (LOAD_WARM if DisplayServer.get_name() != "headless" else 0.0))
 
 ## Stepped load: the AI parts of opponent car `id` (k of n) for `strength` / `rubber` on the current road built
 ## ahead (_warm_pbs). Nothing when not stepping: the sync path builds them in Opponent.set_road.
@@ -755,13 +797,9 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_ocean.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
-	scene_light.day_light_changed.connect(func() -> void:      # "New day light": what else follows the scene
-		post.apply(); sdfgi.load_track()
-		if cockpit != null: cockpit.reset_light())
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
 	car_shade = CarShade.new(); car_shade.name = "car_shade"; add_child(car_shade); car_shade.setup(sun)
 	scene_light.sun_moved.connect(car_shade.restart)       # (after the props' shadow copies were turned)
-	car_env = CarEnv.new(); car_env.name = "car_env"; add_child(car_env); car_env.setup(sun)
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
 	sdfgi = Sdfgi.new(self); add_child(sdfgi)
@@ -805,7 +843,6 @@ func _build_world() -> void:
 	listener = AudioListener3D.new(); listener.name = "listener"
 	listener.doppler_tracking = AudioListener3D.DOPPLER_TRACKING_IDLE_STEP
 	add_child(listener); listener.make_current()
-	scene_light.cam = cam; scene_light.body = body    # sun_softness: the cascade holding the car
 
 ## The car body: the game's 3D model if it has been exported (CarMesh, `python3 toolkit/nfsse/cfm.py export`), else
 ## the box placeholder. Returns a note for the status line ("" if the model was found).
@@ -957,7 +994,7 @@ func _load_track(i: int) -> void:
 	track_overlaps.load_track(null, null, "")
 	road_lines = null
 	road = null
-	if car_lights != null: car_lights.auto_reset()
+	if car_lights != null: car_lights.auto_reset(); car_lights.prop_cache.clear()
 	prop_meshes.clear(); prop_rest.clear(); prop_anim.clear()
 	lighthouse = null                 # freed with track_root
 	if i > 0:
@@ -1057,6 +1094,8 @@ func set_beam(on: bool) -> void:
 ## drawing. 3D-model props are hit as well, but the game draws them unchanged.
 func _collect_props(model: Node3D) -> void:
 	prop_meshes.clear(); prop_rest.clear()
+	prop_turned = SceneLight.turned_prop_shadows(road.track_name)
+	prop_depth = SceneLight.prop_shadow_depths(road.track_name); prop_bodies = PropShadowBody.new()
 	prop_drawn = PackedByteArray(); prop_drawn.resize(road.knocked.size())
 	var re := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
 	var stack: Array[Node] = [model]
@@ -1071,7 +1110,10 @@ func _collect_props(model: Node3D) -> void:
 		if not prop_meshes.has(i): prop_meshes[i] = []
 		(prop_meshes[i] as Array).append(nd)
 		prop_rest[nd] = (nd as Node3D).global_transform
-		if road.prop_type[i] == 4 and nd is MeshInstance3D: _add_sun_facing_shadow(nd)
+		if road.prop_type[i] == 4 and nd is MeshInstance3D:
+			var v: PackedVector3Array = (nd as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			_add_sun_facing_shadow(nd, v)
+			car_lights.cache_prop(nd, v)          # the lamp-facing copies (CarLights.facing_xform)
 
 ## 3D roadside models and two-sided bitmaps (two planes at right angles) cast into the car's headlights as they are:
 ## their meshes join CarLights.HEAD_SHADOW_LAYER (the one-plane bitmaps get lamp-facing copies, car_lights.gd).
@@ -1081,13 +1123,21 @@ func _head_shadow_layer(nd: Node) -> void:
 
 ## A bitmap prop is one flat plane, so its shadow is as wide as the plane seen from the sun: one standing edge-on
 ## to the (fixed) sun casts a line, and which signs and trees have a shadow depended on the road's direction
-## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy turned about the plane's vertical centre
-## line to face the sun (shadows only; a child, hidden while the prop lies knocked over); the plane itself casts
-## none and its material receives none, else the crossing copy would shade half of it. Reloaded only.
-func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
-	var x: Variant = scene_light.sun_shadow_xform(mi, mi.global_transform)
+## (CL1: a fifth of them nearly edge-on). The shadow comes from a copy (shadows only; a child, hidden while the prop
+## lies knocked over); the plane itself casts none and its material receives none, else a crossing copy would shade
+## half of it. For plants and bodies with depth (_sun_shadow_turns) the copy is turned about the plane's vertical
+## centre line to face the sun; flat and built things (signs, gantries, railings, lamps, banners) keep it in the
+## plane itself, else their shadow leaves the posts or the bridge they belong to, with a mesh of its own: the plane plus
+## a body of the picture's outline (prop_depth, PropShadowBody), so it is not a hairline edge-on. Reloaded only.
+func _add_sun_facing_shadow(mi: MeshInstance3D, v: PackedVector3Array) -> void:
+	var x: Variant = mi.global_transform
+	if _sun_shadow_turns(mi): x = scene_light.sun_shadow_xform(mi, mi.global_transform, v)
 	if x == null: return
-	var copy := MeshInstance3D.new(); copy.mesh = mi.mesh; copy.name = "sun_shadow"
+	var mesh := mi.mesh; var m := mesh.surface_get_material(0)
+	var depth: float = prop_depth.get(m.resource_name, 0.0) if m != null else 0.0
+	var solid := prop_bodies.build(mi, depth) if depth > 0.0 else []
+	if not solid.is_empty(): mesh = solid[0]; x = solid[1]
+	var copy := MeshInstance3D.new(); copy.mesh = mesh; copy.name = "sun_shadow"
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	mi.add_child(copy); copy.global_transform = x
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1095,13 +1145,19 @@ func _add_sun_facing_shadow(mi: MeshInstance3D) -> void:
 		var bm := mi.mesh.surface_get_material(s) as BaseMaterial3D
 		if bm: bm.disable_receive_shadows = true
 
+## Whether the sun shadow of one-plane prop `mi` is turned to face the sun (data/lights/prop_shadows.json "turn").
+func _sun_shadow_turns(mi: MeshInstance3D) -> bool:
+	var m := mi.mesh.surface_get_material(0)
+	return m != null and prop_turned.has(m.resource_name)
+
 ## The sun moved at run time ("Sun elevation" / "Sun heading"; SceneLight.sun_moved): turns every sun-facing shadow
 ## copy to it again, from its prop's rest pose (prop_rest), as _add_sun_facing_shadow would have at load with that sun.
+## The copies of flat and built props stay in their plane.
 func _turn_sun_shadows() -> void:
 	for arr: Array in prop_meshes.values():
 		for nd: Node in arr:
 			var copy := nd.get_node_or_null("sun_shadow") as MeshInstance3D
-			if copy == null or not prop_rest.has(nd): continue
+			if copy == null or not prop_rest.has(nd) or not _sun_shadow_turns(nd as MeshInstance3D): continue
 			var g: Transform3D = prop_rest[nd]
 			var x: Variant = scene_light.sun_shadow_xform(nd as MeshInstance3D, g)
 			if x != null: copy.transform = g.affine_inverse() * (x as Transform3D)
@@ -1255,6 +1311,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 		sky_horizon = Sky.new(); sky_horizon.sky_material = sm
 	var m := sky_horizon.sky_material as ShaderMaterial
 	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
+	img.generate_mipmaps()               # for the soft sky of a rough car paint (CarMesh ENV_SOFT); the sky itself is drawn without
 	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
 	# as Color, not Vector3: only a Color gets the sRGB -> linear conversion of a source_color uniform. As a
 	# Vector3 the fill came out lighter than the picture's own first rows, a visible arc above the picture.
@@ -1490,7 +1547,7 @@ func _build_ui() -> void:
 	var pbox := _ui_panel_box(layer); phys_panel = pbox.get_parent().get_parent() as PanelContainer; phys_panel.visible = false
 	ui_panel.visibility_changed.connect(_place_panels); _place_panels()
 
-	car_select = OptionButton.new(); car_select.item_selected.connect(_on_car_selected)
+	car_select = OptionButton.new(); car_select.item_selected.connect(func(i: int) -> void: _on_car_selected(i); _warm_up())
 	car_select.focus_mode = Control.FOCUS_NONE
 	box.add_child(car_select)
 	track_select = OptionButton.new(); track_select.item_selected.connect(func(i: int) -> void: run_load(_track_job.bind(i)))
@@ -2165,15 +2222,13 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
 ## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>), "Light in the shade" 0 ... 1 (--carshade=<k>), "Metallic base" 0 ... 1
-## (--metalbase=<k>; GLB cars, with "Metallic base on all cars" / --metalbaseall every car), "Own reflections (prototype)" (--ownreflect=<0|1>) and "Lamp reflections" 0 ... 1
+## (--metalbase=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
 	CarMesh.materials_on = not "--nocarmat" in args
 	CarMesh.scenery = not "--noscenery" in args
 	CarMesh.matview = "--matview" in args
-	CarMesh.metal_base_all = "--metalbaseall" in args
-	CarMesh.own_reflect = "--ownreflect=1" in args
 	for a in args:
 		if a.begins_with("--reflect="): CarMesh.reflect_strength = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
@@ -2211,13 +2266,13 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
 	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
-			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
+			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
 			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
 	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
-			"Extra sky above the horizon line in the clear coat (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
+			"Extra painted sky above the horizon line in the clear coat (%.2f = default, 0 = off); it knows no trees or hills.\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
 			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the clear coat (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the clear coat, and on the sky in glass and lenses (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
@@ -2225,24 +2280,17 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
 			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
 	_look_slider(box, "Horizon in coat", CarMesh.horizon_gain,
-			"Sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
+			"Painted sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off);\nit knows no trees or hills. Off in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
 			func(v: float) -> void: CarMesh.horizon_gain = v; refresh.call(), 2.0)
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
 	_look_slider(box, "Light in the shade", CarMesh.car_shade,
-			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun). Only cars with the metallic base" % CarMesh.CAR_SHADE,
+			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun, also for the road the car mirrors). Only with the metallic base" % CarMesh.CAR_SHADE,
 			func(v: float) -> void: CarMesh.car_shade = v)
 	_look_slider(box, "Metallic base", CarMesh.metal_base,
-			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Only cars drawn from a GLB, or all with the switch below. Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
+			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
 			func(v: float) -> void: CarMesh.metal_base = v; refresh.call())
-	var mba := CheckBox.new(); mba.text = "Metallic base on all cars"; mba.button_pressed = CarMesh.metal_base_all
-	mba.focus_mode = Control.FOCUS_NONE; box.add_child(mba)
-	mba.toggled.connect(func(on: bool) -> void: CarMesh.metal_base_all = on; refresh.call())
-	var own := CheckBox.new(); own.text = "Own reflections (prototype)"; own.button_pressed = CarMesh.own_reflect
-	own.tooltip_text = "Paint, glass and lamp lenses of your car mirror the real surroundings (trees, slopes, rails, sky), captured at the car,\ninstead of the probe and the painted sky. Off in tunnels and dark scenes. --ownreflect=<0|1>"
-	own.focus_mode = Control.FOCUS_NONE; box.add_child(own)
-	own.toggled.connect(func(on: bool) -> void: CarMesh.own_reflect = on; refresh.call())
 	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
 			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
 			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
@@ -2646,6 +2694,7 @@ func _set_inspect(on: bool) -> void:
 		inspect.was_paused = paused
 		set_paused(true); pause_box.visible = false
 	inspect.set_active(on, cam)
+	hud_text_wait = 0.0                      # the text with / without the pose at once
 	if not on:
 		if not inspect.was_paused: set_paused(false)
 		pause_box.visible = paused
@@ -2699,7 +2748,6 @@ func _process(dt: float) -> void:
 	reimagined_grass.update(cam_seg)                          # Reimagined: grass around the camera (off: nothing)
 	reimagined_scatter.update(cam_seg)
 	reimagined_horizon.update(env)                            # ... its haze follows the scene's
-	scene_light.sun_softness()                              # after the camera (SceneLight.SUN_SOFT_REF_M)
 	game_hud.map_cars = [{"car": car, "slot": 0}]           # the map's cars by race slot (hud.gd)
 	for k in opponents.size():                              # car k + 1 of the race: map slot k + 1
 		if (opponents[k] as Opponent).road != null: game_hud.map_cars.append({"car": opponents[k].car, "slot": k + 1})
@@ -2717,21 +2765,11 @@ func _process(dt: float) -> void:
 	else:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
-	car_env.update(dt, car_mesh, cam, env)             # after the car's daylight and place
 	_car_lights(fdt)
-	var d := car.dbg
-	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	hud.text = "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
-		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
-		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
-		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
-		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
-		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
-	if inspect.active:
-		hud.text += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
-	if opponent != null and road != null: hud.text += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
-	if opponents.size() > 1 and road != null:
-		hud.text += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	hud_text_wait -= dt
+	if not debug_overlay.visible: hud_text_wait = 0.0      # off (F3): not built, fresh when it is switched on
+	elif hud_text_wait <= 0.0 or loading.shot_path != "":   # (--shot: the picture's own frame)
+		hud_text_wait = HUD_TEXT_S; hud.text = _hud_text()
 	if debug_map.visible:                                   # the map's cars: one entry per CarModel
 		debug_map.road = road
 		debug_map.entries = [{"car": car, "kind": "player"}]
@@ -2778,6 +2816,23 @@ func _process(dt: float) -> void:
 				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+
+## The debug overlay's text (F3).
+func _hud_text() -> String:
+	var d := car.dbg
+	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
+	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
+		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
+		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
+		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
+		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+	if inspect.active:
+		t += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
+	if opponent != null and road != null: t += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
+	if opponents.size() > 1 and road != null:
+		t += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
+	return t
 
 ## --fxbench: mean, 99th percentile and worst of the frame time, the particle step's CPU time, the puffs per frame and
 ## the viewport's render CPU / GPU time over the recorded frames, plus a series per 30 frames.

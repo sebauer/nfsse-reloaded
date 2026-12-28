@@ -132,7 +132,6 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		for q: Array in parts[k]:
 			var xf: Transform3D = q[1]
 			(w.spin as Node3D).add_child(_instance(m, q, Transform3D(xf.basis, xf.origin - hub[k] + off), true, mats))
-	m.glb = true                     # the "Metallic base" of the paint (CarMesh.METAL_*)
 	m.apply_look()                   # the settings and lights as they are now on the new materials
 	return ""
 

@@ -73,7 +73,7 @@ func setup(s: DirectionalLight3D) -> void:
 	var m := ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = STRIP_SHADER; _strip.material_override = m
 	_vp.add_child(_strip)
 	_cam = Camera3D.new(); _cam.projection = Camera3D.PROJECTION_ORTHOGONAL; _cam.near = 1.0
-	_cam.cull_mask = LAYER | 1 | CarEnv.SUN_LAYER; _cam.environment = e
+	_cam.cull_mask = LAYER | 1; _cam.environment = e
 	_vp.add_child(_cam); _cam.current = true
 
 ## Everything again (the sun moved): the old values stay until the new ones are there.
