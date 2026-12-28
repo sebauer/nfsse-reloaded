@@ -2330,8 +2330,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     from little more than half a metre, and flicker. So a grid is only used down to about `FLAKE_PIXELS` 2.5 pixels per cell (by
     the longer axis of the pixel's footprint), beyond that the next one, twice as coarse, fades in for it (after Zirr & Kaplanyan 2016,
     "Real-time Rendering of Procedural Multiscale Materials"). A dot of the coarser grid stands for four times as many real
-    flakes, whose sparkle averages out: half the strength per step. Fine glitter up close, a faint grain at a few metres,
-    nothing but the sheen from the chase camera, without a visible step. Two grids lie over each other, the second turned and 1.3 × as coarse.
+    flakes, whose sparkle averages out; by the statistics it would have half the strength per step, but that left hardly any
+    glitter from 2 m on, so it has `FLAKE_FADE` 0.7. Between `FLAKE_FAR` 5 and 12 mm per pixel the glitter ends and nothing is computed
+    any more: visible to about 4 m, nothing but the sheen from the chase camera, without a visible step. Two grids lie over each other, the second turned and 1.3 × as coarse.
   - Strength: the paint's hue at full value, 30 % white, × `FLAKE_SPARK` 2.5 × (the paint's largest channel, linear) ^ 0.35.
     One strength for all paints was a grey veil on the black Diablo and invisible on silver.
   - The overall brightness stays: mean luminance of the sunlit fender from 1.2 m +0.5 % (silver NSX) ... +2.8 % (original CZR1),

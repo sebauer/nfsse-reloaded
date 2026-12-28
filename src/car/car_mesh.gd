@@ -422,7 +422,7 @@ const COAT_SUN_GLINT_KNEE := Vector2(11.0, 30.0)
 ## were a grey veil on black and lost on silver) × sun colour × energy × coat × reflection strength; shadowed like the glint.
 ## They lie in a grid on the model, projected along the largest axis of the normal. FLAKE_CELL = the finest grid, the real
 ## flakes (0.5 ... 1 mm across). A grid narrower than FLAKE_PIXELS pixels would alias, so the next coarser one (× 2) fades
-## in for it (after Zirr & Kaplanyan 2016): one of its dots stands for 4 × as many real flakes, whose sparkle averages
+## in for it (after Zirr & Kaplanyan 2016): one of its dots stands for 4 × as many real flakes, whose sparkle should average
 ## out, so it is half as strong: fine glitter up close, faint grain further off, only the sheen (the lobe below, METAL_*) far
 ## away. Two grids lie over each other (FLAKE_GLSL). A material's flake_on = 0 takes the flakes off (solid paints).
 const FLAKES_DEFAULT := 0.3
@@ -431,6 +431,11 @@ const FLAKE_PIXELS := 2.5
 const FLAKE_TILT := 0.13
 const FLAKE_LOBE := 0.1
 const FLAKE_SPARK := Vector2(2.5, 0.35)
+## The strength per step to a coarser grid: 0.5 is the statistics' value (above), but left hardly any glitter from 2 m on. Between
+## FLAKE_FAR.x and .y metres per pixel (the footprint's longer axis) the glitter ends; beyond nothing is computed. At 900 lines
+## that is 4 ... 6 m in a 40° view and before the far chase camera's distance, where it would only flicker.
+const FLAKE_FADE := 0.7
+const FLAKE_FAR := Vector2(0.005, 0.012)
 ## The flakes' coloured sheen without the metallic base coat (METAL_* has its own lobe, × 1 - "Metallic base"): a wide sun
 ## lobe (FLAKE_SIZE radians) in the paint's colour, peak flakes × FLAKE_GAIN.
 const FLAKE_GAIN := 0.6
@@ -966,6 +971,7 @@ const FLAKE_GLSL := """
 uniform vec3 flake = vec3(0.0, 0.6, 0.35);                   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE
 uniform vec4 flake_grid = vec4(0.0011, 2.5, 0.13, 0.1);     // FLAKE_CELL, FLAKE_PIXELS, FLAKE_TILT, FLAKE_LOBE
 uniform vec2 flake_spark = vec2(2.5, 0.35);                  // FLAKE_SPARK
+uniform vec3 flake_far = vec3(0.7, 0.005, 0.012);            // FLAKE_FADE, FLAKE_FAR
 uniform float flake_on = 1.0;                                // 0: a solid paint, no flakes
 uvec3 pcg3d(uvec3 v) {                                       // Jarzynski & Olano 2020
 	v = v * 1664525u + 1013904223u;
@@ -993,14 +999,13 @@ float flake_layer(vec2 q, vec2 slope, vec3 h, vec3 n, float s, float px, uint id
 	return disc * (0.5 + b.z) * exp((dot(fn, h) - 1.0) * 2.0 / (flake_grid.w * flake_grid.w));
 }
 float flake_glints(vec3 p, vec3 n, vec3 h, float px) {
+	if (px >= flake_far.z) return 0.0;                       // only the sheen is left
 	vec3 an = abs(n);
 	uint ax = an.x >= an.y && an.x >= an.z ? 0u : (an.y >= an.z ? 1u : 2u);
 	vec2 q = ax == 0u ? p.yz : (ax == 1u ? p.zx : p.xy);
 	vec3 m = ax == 0u ? n.yzx : (ax == 1u ? n.zxy : n);
 	vec2 slope = m.xy / m.z;
 	float lv = max(log2(max(px * flake_grid.y / flake_grid.x, 1e-6)), 0.0);
-	float amp = exp2(-lv);
-	if (amp < 0.02) return 0.0;                              // only the sheen is left
 	float l0 = floor(lv);
 	float f = lv - l0;
 	float s = flake_grid.x * exp2(l0);
@@ -1011,7 +1016,8 @@ float flake_glints(vec3 p, vec3 n, vec3 h, float px) {
 	float g = 0.0;
 	if (f < 1.0) g += (1.0 - f) * (flake_layer(q, slope, h, n, s, px, id) + flake_layer(q2, sl2, h, n, s * 1.3, px, id + 64u));
 	if (f > 0.0) g += f * (flake_layer(q, slope, h, n, s * 2.0, px, id + 8u) + flake_layer(q2, sl2, h, n, s * 2.6, px, id + 72u));
-	return g * (amp - 0.02);
+	// 0.98: the strength on the finest grid FLAKE_SPARK was tuned with
+	return g * 0.98 * pow(flake_far.x, lv) * (1.0 - smoothstep(flake_far.y, flake_far.z, px));
 }
 """
 
@@ -1963,6 +1969,7 @@ func apply_look() -> void:
 		m.set_shader_parameter("rubber_look", Vector2(RUBBER_ROUGHNESS, RUBBER_SPECULAR))
 		m.set_shader_parameter("flake", Vector3(flakes, FLAKE_GAIN, FLAKE_SIZE))
 		m.set_shader_parameter("flake_grid", Vector4(FLAKE_CELL, FLAKE_PIXELS, FLAKE_TILT, FLAKE_LOBE))
+		m.set_shader_parameter("flake_far", Vector3(FLAKE_FADE, FLAKE_FAR.x, FLAKE_FAR.y))
 		m.set_shader_parameter("lr_k", lamp_reflect)
 		m.set_shader_parameter("paint_floor", PAINT_FLOOR)
 		m.set_shader_parameter("metal_base", metal_k())
