@@ -413,19 +413,28 @@ const COAT_SUN_FRESNEL_MAX := 0.25
 const COAT_SUN_ENERGY_MAX := 1.5
 const COAT_SUN_KNEE := Vector2(1.5, 4.0)
 const COAT_SUN_GLINT_KNEE := Vector2(11.0, 30.0)
-## Metallic flakes (Reloaded, panel "Metallic flakes", flakes, --flakes=<k>, 0 ... 1, 0 = off): the paint's flakes as a
-## second, wide sun lobe (FLAKE_SIZE radians) tinted by the paint colour (the soft coloured sheen around the glint of
-## a metallic paint), peak flakes × FLAKE_GAIN × sun colour × energy, × coat × reflection strength like the glint; up
-## close (where a FLAKE_CELL cell of the model covers more than about a pixel) the lobe breaks into single sparkling
-## flakes (a random flake normal per cell, tilted up to FLAKE_TILT). Sun only: no lamp, no sky.
+## Metallic flakes (Reloaded, panel "Metallic flakes", flakes, --flakes=<k>, 0 ... 1, 0 = off, more = stronger, not
+## coarser): glitter in the base coat, sun only (no lamp, no sky). Rebuilt 2026-12-28 (before: one flake per 4 mm cube of
+## the model, coarse splinters right at the glint). Every flake is a small round mirror with its own tilt (Gaussian,
+## FLAKE_TILT radians) and shines when its normal is within about FLAKE_LOBE radians of the half vector of sun and eye: dense
+## at the sun's reflection, thinning out around it. In the paint's hue at full value, 30 % white, × FLAKE_SPARK.x × (the
+## paint's largest channel, linear) ^ FLAKE_SPARK.y (× the paint itself, a dark paint's flakes were invisible; without it they
+## were a grey veil on black and lost on silver) × sun colour × energy × coat × reflection strength; shadowed like the glint.
+## They lie in a grid on the model, projected along the largest axis of the normal. FLAKE_CELL = the finest grid, the real
+## flakes (0.5 ... 1 mm across). A grid narrower than FLAKE_PIXELS pixels would alias, so the next coarser one (× 2) fades
+## in for it (after Zirr & Kaplanyan 2016): one of its dots stands for 4 × as many real flakes, whose sparkle averages
+## out, so it is half as strong: fine glitter up close, faint grain further off, only the sheen (the lobe below, METAL_*) far
+## away. Two grids lie over each other (FLAKE_GLSL). A material's flake_on = 0 takes the flakes off (solid paints).
 const FLAKES_DEFAULT := 0.3
+const FLAKE_CELL := 0.0011
+const FLAKE_PIXELS := 2.5
+const FLAKE_TILT := 0.13
+const FLAKE_LOBE := 0.1
+const FLAKE_SPARK := Vector2(2.5, 0.35)
+## The flakes' coloured sheen without the metallic base coat (METAL_* has its own lobe, × 1 - "Metallic base"): a wide sun
+## lobe (FLAKE_SIZE radians) in the paint's colour, peak flakes × FLAKE_GAIN.
 const FLAKE_GAIN := 0.6
 const FLAKE_SIZE := 0.35
-const FLAKE_CELL := 0.004
-const FLAKE_TILT := 0.2
-## The single flakes' sparkle up close (2026-12-18): in the paint's hue at full value (mixed 30 % with white) × FLAKE_SPARK
-## instead of × the paint colour (on the dark paints that made them invisible; a flake is a tiny mirror).
-const FLAKE_SPARK := 0.25
 ## Car fill light (Reloaded 2026-12-18, panel "Car fill light", car_fill, --carfill=<k>, 0 ... 2, default CAR_FILL): the
 ## game's car textures carry the artist's own shading (doors, sills and lower bumpers painted 2 ... 4 × darker than the
 ## roof, for the unlit game), so lit by the scene's flat ambient alone the faces turned from the sun fell to near black
@@ -951,11 +960,66 @@ vec3 metal_env(vec3 r) {
 }
 """
 
+## The metallic flakes (FLAKES_DEFAULT). flake_glints: the sparkle of the flakes at the point p of the model (metres), n =
+## its normal and h = the half vector of sun and eye, both in the model's axes; px = the pixel's footprint on the model.
+const FLAKE_GLSL := """
+uniform vec3 flake = vec3(0.0, 0.6, 0.35);                   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE
+uniform vec4 flake_grid = vec4(0.0011, 2.5, 0.13, 0.1);     // FLAKE_CELL, FLAKE_PIXELS, FLAKE_TILT, FLAKE_LOBE
+uniform vec2 flake_spark = vec2(2.5, 0.35);                  // FLAKE_SPARK
+uniform float flake_on = 1.0;                                // 0: a solid paint, no flakes
+uvec3 pcg3d(uvec3 v) {                                       // Jarzynski & Olano 2020
+	v = v * 1664525u + 1013904223u;
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	v ^= v >> uvec3(16u);
+	v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+	return v;
+}
+// one grid of cells s wide: q = the place in the projection plane, slope = the surface's rise over it (so the flakes are round
+// on the surface, not in the plane), h, n = as flake_glints, id = the grid
+float flake_layer(vec2 q, vec2 slope, vec3 h, vec3 n, float s, float px, uint id) {
+	vec2 c = floor(q / s);
+	uvec3 r = pcg3d(uvec3(ivec3(ivec2(c), int(id))));
+	vec3 a = vec3(r & uvec3(0xffffu)) / 65535.0;
+	vec3 b = vec3(r >> uvec3(16u)) / 65535.0;
+	float rad = s * (0.22 + 0.24 * a.z);                     // wholly inside its cell
+	vec2 d = q - (c + 0.5) * s - (a.xy * 2.0 - 1.0) * (0.5 * s - rad);
+	float dist = sqrt(dot(d, d) + dot(d, slope) * dot(d, slope)) / rad;
+	if (dist >= 1.0) return 0.0;
+	float disc = 1.0 - smoothstep(1.0 - clamp(1.5 * px / rad, 0.05, 1.0), 1.0, dist);
+	// the tilt: a Gaussian pair (Box-Muller) in the plane, against the half vector's own tilt from the normal
+	float m = flake_grid.z * sqrt(-2.0 * log(max(b.x, 1e-4)));
+	vec3 t = normalize(abs(n.y) < 0.9 ? vec3(n.z, 0.0, -n.x) : vec3(0.0, -n.z, n.y));
+	vec3 fn = normalize(n + m * (cos(TAU * b.y) * t + sin(TAU * b.y) * cross(n, t)));
+	return disc * (0.5 + b.z) * exp((dot(fn, h) - 1.0) * 2.0 / (flake_grid.w * flake_grid.w));
+}
+float flake_glints(vec3 p, vec3 n, vec3 h, float px) {
+	vec3 an = abs(n);
+	uint ax = an.x >= an.y && an.x >= an.z ? 0u : (an.y >= an.z ? 1u : 2u);
+	vec2 q = ax == 0u ? p.yz : (ax == 1u ? p.zx : p.xy);
+	vec3 m = ax == 0u ? n.yzx : (ax == 1u ? n.zxy : n);
+	vec2 slope = m.xy / m.z;
+	float lv = max(log2(max(px * flake_grid.y / flake_grid.x, 1e-6)), 0.0);
+	float amp = exp2(-lv);
+	if (amp < 0.02) return 0.0;                              // only the sheen is left
+	float l0 = floor(lv);
+	float f = lv - l0;
+	float s = flake_grid.x * exp2(l0);
+	uint id = (uint(l0) * 2u + 1u) * 4u + ax;
+	// the second grid is turned and a little coarser, so the two never line up
+	vec2 q2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * q;
+	vec2 sl2 = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * slope;
+	float g = 0.0;
+	if (f < 1.0) g += (1.0 - f) * (flake_layer(q, slope, h, n, s, px, id) + flake_layer(q2, sl2, h, n, s * 1.3, px, id + 64u));
+	if (f > 0.0) g += f * (flake_layer(q, slope, h, n, s * 2.0, px, id + 8u) + flake_layer(q2, sl2, h, n, s * 2.6, px, id + 72u));
+	return g * (amp - 0.02);
+}
+"""
+
 ## BODY_SHADER lit, per material class (see MAT_PARAMS); the same wells cut-out.
 const BODY_LIT_SHADER := """
 shader_type spatial;
 render_mode cull_back, specular_disabled;
-""" + TUNNEL_GLSL + GROUND_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + METAL_GLSL + CAR_LIGHT_GLSL + """
+""" + TUNNEL_GLSL + GROUND_GLSL + LIGHT_GLSL + LAMP_GLSL + SUN_SPEC_GLSL + METAL_GLSL + FLAKE_GLSL + CAR_LIGHT_GLSL + """
 const int N = 24;              // ARCH_SAMPLES
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D mat_tex : filter_nearest, repeat_disable;           // class id × 1/255 per texel (class_texture)
@@ -980,9 +1044,6 @@ float knee_scale(float y, float k, float w) {
 """ + SKY_SWAP_GLSL + """
 uniform vec4 sun_glint = vec4(160.0, 0.022, 0.15, 0.015);   // COAT_SUN_RADIANCE, COAT_SUN_SIZE, COAT_SUN_HALO
 uniform vec3 sun_glint_lim = vec3(0.25, 11.0, 30.0);        // COAT_SUN_FRESNEL_MAX, COAT_SUN_GLINT_KNEE
-uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL
-uniform float flake_tilt = 0.2;                      // FLAKE_TILT
-uniform float flake_spark = 0.25;                    // FLAKE_SPARK
 uniform vec3 cls_e[6];          // the art-directed values on Godot's path: roughness, specular, diffuse
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (0 without a sun)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
@@ -1009,6 +1070,8 @@ void cls_fetch(vec2 uv, float lod, out ivec4 ids, out vec4 w) {
 	w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
 }
 void fragment() {
+	// the pixel's footprint on the model, its larger axis (metres; for the flakes; before any branch: derivatives)
+	float mpx = max(length(dFdx(mpos)), length(dFdy(mpos)));
 	// the class map's level of detail (before any discard: derivatives)
 	vec2 msz = vec2(textureSize(mat_tex, 0));
 	float mlod = log2(max(max(length(dFdx(UV * msz)), length(dFdy(UV * msz))), 1e-6));
@@ -1115,24 +1178,21 @@ void fragment() {
 				// the sun disc's brightness (not the low-sun floor's energy boost), then the knee (COAT_SUN_GLINT_KNEE)
 				float g = sun_knee_at(sun_glint.x * fs * lobe * sf * sun_bright(), sun_glint_lim.y, sun_glint_lim.z);
 				sun_hl += coat * sun_spec.w * g * sun_hue();
-				if (flake.x > 0.0) {
-					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: a wide sun lobe in
-					// the paint's colour; up close, where a flake cell covers more than about a pixel, single
-					// flakes (random normal per cell) sparkle
-					float wide = exp(-th * th / (flake.z * flake.z));
-					vec3 cell = floor(mpos / flake.w);
-					vec3 h3 = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
-							dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453);
-					vec3 fn = normalize(cw_n + flake_tilt * (h3 - 0.5) * 2.0);
-					float fth = acos(clamp(dot(reflect(-cw_v, fn), sun_dir), -1.0, 1.0));
-					float spark = exp(-fth * fth / (0.06 * 0.06)) * wide * 4.0;
-					float near = 1.0 - smoothstep(0.5, 1.5, length(fwidth(mpos)) / flake.w);
-					// the sheen in the paint's colour; a sparkle in its hue at full brightness (FLAKE_SPARK: a
-					// flake is a tiny mirror, × the dark paint colour it was invisible)
-					vec3 hue = c.rgb / max(max(c.r, max(c.g, c.b)), 1e-3);
-					// (the metallic base coat has its own lobe for the sheen)
-					vec3 fc = mix(wide * c.rgb * (1.0 - mk), spark * mix(hue, vec3(1.0), 0.3) * flake_spark, near);
-					sun_hl += coat * flake.x * flake.y * fc * sf * (1.0 - fr) * sun_col;
+				float fk = flake.x * flake_on;
+				if (fk > 0.0) {
+					// metallic flakes (FLAKES_DEFAULT), in the base coat under the clear coat: glitter around the sun's
+					// reflection, and the sheen in the paint's colour (the metallic base coat has its own lobe for it)
+					vec3 fc = exp(-th * th / (flake.z * flake.z)) * c.rgb * (1.0 - mk) * flake.y;
+					// beyond 3.5 × the tilt (0.2 % of the flakes) nothing shines any more
+					float ft = length(hv - cw_n) / (3.5 * flake_grid.z);
+					if (ft < 1.0) {
+						float m = max(max(c.r, max(c.g, c.b)), 1e-3);
+						// into the model's axes: the flakes are fixed to the body
+						mat3 mw = mat3(MODEL_MATRIX);
+						float g = flake_glints(mpos, normalize(cw_n * mw), normalize(hv * mw), mpx);
+						fc += g * smoothstep(1.0, 0.8, ft) * flake_spark.x * pow(m, flake_spark.y) * mix(c.rgb / m, vec3(1.0), 0.3);
+					}
+					sun_hl += coat * fk * fc * sf * (1.0 - fr) * sun_col;
 				}
 			}
 		}
@@ -1903,8 +1963,8 @@ func apply_look() -> void:
 		m.set_shader_parameter("wheel_look", Vector4(0.0, RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC))
 		m.set_shader_parameter("rubber_tone", Vector3(RUBBER_ALBEDO.x, RUBBER_ALBEDO.y, RUBBER_FILL))
 		m.set_shader_parameter("rubber_look", Vector2(RUBBER_ROUGHNESS, RUBBER_SPECULAR))
-		m.set_shader_parameter("flake", Vector4(flakes, FLAKE_GAIN, FLAKE_SIZE, FLAKE_CELL))
-		m.set_shader_parameter("flake_tilt", FLAKE_TILT)
+		m.set_shader_parameter("flake", Vector3(flakes, FLAKE_GAIN, FLAKE_SIZE))
+		m.set_shader_parameter("flake_grid", Vector4(FLAKE_CELL, FLAKE_PIXELS, FLAKE_TILT, FLAKE_LOBE))
 		m.set_shader_parameter("lr_k", lamp_reflect)
 		m.set_shader_parameter("paint_floor", PAINT_FLOOR)
 		m.set_shader_parameter("metal_base", metal_k())
