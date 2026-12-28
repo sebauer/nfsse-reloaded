@@ -62,8 +62,11 @@ const SURFACE_CLASSES := ["trim", "chrome", "rubber"]
 ## The surface alloy_lacquer of the wheels (most alloy rims are painted silver under a clear coat): drawn as the car's paint (its
 ## metallic base coat and coat, without the flakes), only toned down, or a rim in the shade shone like in the sun: x = the car
 ## fill light, y = the coat, z = the surroundings of the metallic base (SHAPE's place on the body). On the body it is alloy_painted.
+## The coat mirrors the probe, which knows nothing of the wheel around a surface: walls of the windows between the spokes and dark
+## corners mirrored green grass. So it fades with the normal's share along the axle (LACQUER_WALL: none ... all) and the baked shade.
 const LACQUER := "alloy_lacquer"
 const LACQUER_LOOK := Vector3(0.25, 0.6, 0.7)
+const LACQUER_WALL := Vector2(0.45, 0.8)
 ## The tyres of all models: the wheels' rubber without a named surface (_is_tyre). Its own colour and texture are not used;
 ## the shader (TYRE_FRAG_GLSL) lays the pictures of assets/tyre/ (tools/tyre_texture.py) on it by the place on the wheel, so
 ## a tyre needs no UVs. Albedo: linear, neutral, × the picture's brightness. bump: × the pictures' slopes (1 = as drawn, in
@@ -352,6 +355,7 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	var lacquer := wheel and _is_lacquer(src)
 	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find("paint" if lacquer else _class_of(src)))
 	sm.set_shader_parameter("glb_lacquer", LACQUER_LOOK)
+	sm.set_shader_parameter("glb_lacquer_wall", LACQUER_WALL)
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
@@ -414,7 +418,7 @@ static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool, disc:
 			+ (NORMAL_GLSL if normal_map else "") + (TYRE_FRAG_GLSL if tyre else "") + (DISC_FRAG_GLSL if disc else "")],
 		["cls_fetch(UV, mlod, ids, cw);", "ids = ivec4(glb_cls); cw = vec4(1.0, 0.0, 0.0, 0.0);"],
 		["a.x = cls_a[id].x; e.x = cls_e[id].x;", "if (glb_wheel) wheel_values(c.rgb, a, e);\n" + ("	c.rgb = t_col; e = t_look;\n" if tyre else "")
-			+ "	if (glb_surf.w > 0.0) surface_values(a, e);\n	if (glb_wheel && glb_cls == 0) a.w *= glb_lacquer.y;" + ("\n	c.rgb = d_col; disc_values(d_steel, a, e);" if disc else "")],
+			+ "	if (glb_surf.w > 0.0) surface_values(a, e);\n	if (glb_wheel && glb_cls == 0) a.w *= glb_lacquer.y * lacquer_open(c.rgb, NORMAL, VIEW_MATRIX, MODEL_NORMAL_MATRIX);" + ("\n	c.rgb = d_col; disc_values(d_steel, a, e);" if disc else "")],
 		["lamp_glow(c.rgb, id, mpos, UV)", "glb_glow(c.rgb)"],
 		["float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));",
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
@@ -445,6 +449,7 @@ uniform vec4 glb_surf = vec4(0.0);                   // CarGlb.SURFACES: roughne
 uniform vec4 glb_fill = vec4(1.0);                   // CarGlb.FILL
 uniform vec4 glb_shape = vec4(1.0, 1.0, -1.0, 1.0);  // CarGlb.SHAPE
 uniform vec3 glb_lacquer = vec3(1.0);                // CarGlb.LACQUER_LOOK: fill, coat, surroundings of a lacquered rim
+uniform vec2 glb_lacquer_wall = vec2(0.45, 0.8);     // CarGlb.LACQUER_WALL
 uniform vec4 glb_dark = vec4(0.02, 0.12, 0.2, 0.8);   // CarGlb.SHAPE_DARK
 uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST, the texture's peak (_peak)
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
@@ -460,6 +465,12 @@ void wheel_values(inout vec3 col, inout vec4 a, inout vec3 e) {
 		a = vec4(0.35, 0.5, wheel_look.w, 0.0); e = vec3(wheel_look.z, 0.5, 1.0);
 		col = mix(col, vec3(l), wheel_look.y);
 	}
+}
+// how open a lacquered rim's surface lies (LACQUER_WALL): 0 on the walls of the windows, x the baked shade
+float lacquer_open(vec3 col, vec3 n, mat4 view, mat3 model) {
+	vec3 ax = normalize(mat3(view) * (model * vec3(1.0, 0.0, 0.0)));
+	vec3 t = col / max(albedo_col.rgb, vec3(1e-3));
+	return smoothstep(glb_lacquer_wall.x, glb_lacquer_wall.y, abs(dot(n, ax))) * clamp(t.g, 0.0, 1.0);
 }
 // how much of the even light FILL and SHAPE take away from this colour (SHAPE_DARK)
 float glb_cutk(vec3 col) { return mix(glb_dark.z, 1.0, smoothstep(glb_dark.x, glb_dark.y, max(col.r, max(col.g, col.b)))); }

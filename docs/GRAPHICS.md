@@ -2586,7 +2586,8 @@ missing) is reported once and the game's model stays.
   the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
   values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
 - Rims: a wheel material with the surface `alloy_lacquer` is drawn as the car's paint (metallic base coat under a clear coat), toned
-  down by `CarGlb.LACQUER_LOOK` (car fill light, coat, surroundings), because most alloy rims are painted. The rims' corners and rounded edges are
+  down by `CarGlb.LACQUER_LOOK` (car fill light, coat, surroundings), because most alloy rims are painted. The coat fades on the walls of the
+  windows between the spokes and in the baked shade (`LACQUER_WALL`), or they mirror the grass beside the road. The rims' corners and rounded edges are
   pictures in the model, baked from its own shape (`shared/rim/bake_rims.py` in nfsse-reloaded-cars): a shade × the base colour and a normal map.
 - Tyres: `rubber` in the wheel nodes without a surface name is the tyre, and all models get the same one: its own colour,
   texture and UVs are not used. The shader lays the pictures of `assets/tyre/` (drawn by `tools/tyre_texture.py`: slopes
