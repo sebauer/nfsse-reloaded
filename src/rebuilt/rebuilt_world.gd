@@ -17,6 +17,7 @@ const SHADERS := "res://src/rebuilt/shaders/"
 ## Texture sets of the shaders that are not a plain surface: shader -> name in the shader -> set.
 const SHADER_SETS := {"flora": {}, "corridor": {"road": "asphalt", "slab": "slabs", "sand": "sand", "grit": "gravel", "mat": "straw_mat", "conc": "concrete_wall_008", "lid": "manhole", "grate": "grate"},
 	"terrain": {"sand": "sand", "wet": "sand_wet", "rock": "marble_cliff_03", "soil": "dry_ground_rocks", "mat": "straw_mat"}}
+const ASPHALT_ROUGH := 0.524      # mean roughness of the road (asphalt_arm.jpg 0.528, less where it is worn, sealed or painted)
 const LOD_NEAR := 330.0          # m from which a shape with a "__far" version is drawn as that
 const LOD := {"oak": 250.0, "scrub": 140.0, "street_": 200.0, "sycamore": 220.0, "pepper": 190.0, "pine": 220.0, "cypress": 220.0, "gum": 240.0, "redwood": 170.0, "palm_": 250.0,
 	"bung_": 170.0, "ding_": 200.0, "flat_": 200.0, "shop_": 170.0, "span_": 200.0, "villa_": 260.0, "coast_": 220.0}         # ... of some sooner
@@ -79,7 +80,7 @@ func begin_track(track: String, variant: String, post: PostFx) -> void:
 
 ## Puts the world into `track_root`, hides `model`, and hands the replacements of the hittable signs over to main's
 ## `prop_meshes` / `prop_rest` (main lays them down when the car has hit them, as the original's).
-func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, prop_meshes: Dictionary, prop_rest: Dictionary, prop_anim: Array) -> void:
+func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, prop_meshes: Dictionary, prop_rest: Dictionary, prop_anim: Array, tmat: TrackMaterial = null) -> void:
 	if not active: return
 	var t0 := Time.get_ticks_msec()
 	var dir := GamePaths.rebuilt_dir(track); var world := _json(dir + "/world.json")
@@ -110,6 +111,7 @@ func apply(track: String, road: TrackRoad, model: Node3D, track_root: Node3D, pr
 		mi.set_meta("reimagined_prop", true)          # drawn as a 3D model: no lamp-facing copy (car_lights.gd)
 		root.add_child(mi); mi.global_transform = Transform3D(Basis(Vector3.UP, float(h.yaw)), road.prop_pos[i])
 		prop_meshes[i] = [mi]; prop_rest[mi] = mi.global_transform
+	if tmat != null: tmat.road_extra.append(material("rb_corridor")); tmat.set_road_gloss(tmat.road_gloss)          # the panel's road knobs reach it
 	print("Rebuilt: %s, %d meshes, %d triangles, %d instances, %d ms" % [track, counts.pieces, counts.triangles, counts.instances, Time.get_ticks_msec() - t0])
 
 ## Where the camera is, for the shadows' dissolves (shaders/fade.gdshaderinc).
@@ -289,6 +291,7 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if _surfaces.is_empty(): _surfaces = _json(GamePaths.REBUILT + "/surfaces.json"); _means = _json(GamePaths.REBUILT_ASSETS + "/sets.json")
 		var key := n.trim_prefix("rb_"); var q: Dictionary = _surfaces.get(key, {}); var thing := key.begins_with("thing_")
 		var m := ShaderMaterial.new(); m.shader = load(SHADERS + ("surface" if not q.is_empty() else ("thing" if thing else str(ALIAS.get(key, key)))) + ".gdshader"); m.resource_name = n
+		if key == "corridor": var lit := Shader.new(); lit.code = TrackMaterial.with_road(m.shader.code, ASPHALT_ROUGH); m.shader = lit
 		m.set_shader_parameter("noise_tex", noise()); _mats[n] = m
 		if key == "flora": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("flora", k))
 		if key == "twigs": m.set_shader_parameter("diff", _texture("trees", "diff")); m.set_shader_parameter("cover", 0.20); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("shine", 0.12); m.set_shader_parameter("through", 0.60)

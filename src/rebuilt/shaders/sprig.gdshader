@@ -40,7 +40,7 @@ void fragment() {
 	NORMAL = normalize(N * max(t.z, 0.25) + (T * t.x - B * t.y) * inv * 1.15 / (1.0 + 0.25 * lod));
 	float occ = COLOR.a;
 	vec3 col = d.rgb * COLOR.rgb * 2.0 * mix(vec3(0.90, 0.95, 0.88), vec3(1.12, 1.05, 1.04), hue) * (0.84 + 0.32 * lone);
-	ALBEDO = min(col * (1.0 - 0.50 * occ), vec3(0.9)); ROUGHNESS = 0.62 + 0.04 * lod; SPECULAR = 0.10 * (1.0 - occ);                 // (more than that lies like frost on crowns seen against the light)
+	ALBEDO = min(col * (1.0 - 0.50 * occ), vec3(0.9)); ROUGHNESS = min(0.62 + 0.04 * lod, 0.95); SPECULAR = 0.10 * (1.0 - occ);                 // (more than that lies like frost on crowns seen against the light)
 	AO = 1.0 - 0.88 * occ; AO_LIGHT_AFFECT = 0.45;
 	BACKLIGHT = col * vec3(1.05, 1.05, 0.55) * through * (1.0 - 0.8 * occ);
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest * 2.0;

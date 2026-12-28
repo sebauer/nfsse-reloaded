@@ -2,9 +2,11 @@ shader_type spatial;
 // Rebuilt: the road from wall to wall. UV = metres right of the node line, metres along the course; UV2 = the asphalt's
 // right and left edge; COLOR.rgb = the ground beside the road (linear), COLOR.a x 3 = what lies between the asphalt and
 // the wall: 0 pavement (gutter, flush kerb, slabs), 1 gravel running into the ground, 2 sand, 3 needles and grass.
+// The asphalt takes the sheen, the tag and the headlights of every road (TrackMaterial.with_road defines ROAD_LIT).
 uniform sampler2D noise_tex : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D road_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D road_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D slab_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D slab_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -138,6 +140,15 @@ void fragment() {
 	float ragged = ((n.g - 0.5) * 0.22 + (f.g - 0.5) * 0.14 + (texture(noise_tex, p / 0.23).r - 0.5) * 0.07) * (1.0 - pave) + (f.r - 0.5) * 0.03;
 	float on = clamp((-d + ragged) / max(wx, 0.03) + 0.5, 0.0, 1.0); on = max(on, mouth);
 	ALBEDO = mix(side, col, on); ROUGHNESS = mix(0.92, rough, on); SPECULAR = mix(0.22, spec, on);
+#ifdef ROAD_LIT
+	{
+		// the shared road (TrackMaterial ROAD_*): its grain is the asphalt's own roughness map; what is smoother in the old numbers (wheel tracks, seals, paint, lids) is a little smoother here
+		plain = vec2(SPECULAR, ROUGHNESS); float other = min(ROUGHNESS, 0.95); vec3 world_p = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		rough = texture(road_arm, p / 2.1).g - 0.10 * (0.86 - rough);
+ROAD_OWN
+		road_s *= on; if (on < 0.5) ROUGHNESS = other; SPECULAR *= 1.0 - road_s;           // (the sky lies on the asphalt by the reflection pass)
+	}
+#endif
 	vec3 b = mix(side_b, bump, on); float far = clamp(1.0 - max(wx, ws * 0.25) * 6.0, 0.0, 1.0);
 	vec3 dp1 = dFdx(VERTEX), dp2 = dFdy(VERTEX); vec2 du1 = dFdx(UV), du2 = dFdy(UV);
 	vec3 p2 = cross(dp2, NORMAL), p1 = cross(NORMAL, dp1); float sg = sign(dot(NORMAL, cross(dp1, dp2)));

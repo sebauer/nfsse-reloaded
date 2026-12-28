@@ -44,7 +44,7 @@ void fragment() {
 	NORMAL = normalize(N * max(t.z, 0.3) + (T * t.x - B * t.y) * inv * 0.8 / (1.0 + 0.5 * lod));
 	float occ = COLOR.a;
 	vec3 col = d.rgb * COLOR.rgb * 2.0 * mix(vec3(0.93, 0.95, 0.90), vec3(1.07, 1.03, 1.0), hue);
-	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = 0.62 + 0.03 * lod; SPECULAR = shine * (1.0 - occ);
+	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = min(0.62 + 0.03 * lod, 0.95); SPECULAR = shine * (1.0 - occ);
 	AO = 1.0 - 0.8 * occ; AO_LIGHT_AFFECT = 0.35;
 	BACKLIGHT = col * vec3(1.0, 1.05, 0.5) * through * (1.0 - 0.7 * occ);
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest * 6.0;

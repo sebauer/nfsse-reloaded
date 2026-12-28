@@ -21,6 +21,6 @@ void fragment() {
 	vec3 p2 = cross(dp2, NORMAL), p1 = cross(NORMAL, dp1); float s = sign(dot(NORMAL, cross(dp1, dp2)));
 	vec3 T = p2 * du1.x + p1 * du2.x, B = p2 * du1.y + p1 * du2.y; float inv = s / sqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
 	NORMAL = normalize(NORMAL * max(t.z, 0.2) + (T * t.x - B * t.y) * inv);
-	ALBEDO = d * (1.0 - 0.4 * COLOR.a); ROUGHNESS = a.g; METALLIC = a.b * 0.7; SPECULAR = 0.4; AO = a.r * (1.0 - 0.75 * COLOR.a); AO_LIGHT_AFFECT = 0.25;
+	ALBEDO = d * (1.0 - 0.4 * COLOR.a); ROUGHNESS = min(a.g, 0.95); METALLIC = a.b * 0.7; SPECULAR = 0.4; AO = a.r * (1.0 - 0.75 * COLOR.a); AO_LIGHT_AFFECT = 0.25;
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;
 }

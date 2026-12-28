@@ -312,6 +312,44 @@ const ROAD_SPECULAR := """
 		if (road_s > 0.0) se = mix(se, road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz)), road_s);
 		SPECULAR_LIGHT += se;
 """
+## A road that brings its own grain: its texture's roughness and normal map (Reimagined's road strips, Rebuilt's corridor).
+## ROAD_OWN, in fragment(): from `rough` (the roughness here, about ROAD_OWN_MEAN on average: road_own) and `world_p` the gloss, the tag
+## and `m_rough` (a varying) for ROAD_GLOW, in TRACK_LIGHT's slot: road_glow on that roughness and normal.
+const ROAD_OWN := """	road_s = 0.0; road_film = 0.0; road_g = 1.0;
+	float rg = 0.5;
+	if (ROAD_MAIN) {
+		road_s = road_sheen; road_film = road_damp;
+		rg = clamp(clamp(0.5 + road_grain_at(world_p.xz, 0.0), 0.0, 1.0) - 3.0 * road_grain * (rough - ROAD_OWN_MEAN), 0.0, 1.0);
+		road_g = mix(GRAIN_OWN.x, GRAIN_OWN.y, rg);
+		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
+		ALBEDO *= 1.0 - WET_DARK * road_film;
+	}
+	ROUGHNESS = road_tag(rg, FRAGCOORD.xy);"""
+static func road_own(mean: float) -> String: return ROAD_OWN.replace("ROAD_OWN_MEAN", str(mean))
+const ROAD_GLOW := """		if (road_s > 0.0 && cndl > 0.0) {        // the broad glow of the game's road, on this surface's roughness and normal
+			float ra = LIGHT_IS_DIRECTIONAL ? m_rough : min(m_rough, LAMP_ROUGH + (m_rough - 0.6)); ra *= ra; float ra2 = ra * ra;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
+			float rd = ndh * ndh * (ra2 - 1.0) + 1.0; float rk = 0.5 * ra;
+			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
+			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
+		}"""
+## A road shader kept as a file (Rebuilt's corridor.gdshader; any other whose road is only a part of its surface) with the shared road in it: the define
+## ROAD_LIT, road_funcs(), "ROAD_OWN" and "ROAD_MAIN" in it filled in (inside #ifdef ROAD_LIT: the file alone compiles without), and TRACK_LIGHT's
+## light() behind it: the headlights as on every track surface, the sun and the lamps with Lambert's diffuse (Godot's default, as what lies
+## beside such a road has it) and ROAD_GLOW. Beside the road (road_s 0; the shader scales it) and in the car's probe they get Godot's own highlight for
+## `plain` = SPECULAR, ROUGHNESS. Its materials belong into road_extra. `mean`: the mean of its `rough` on the road.
+static func with_road(code: String, mean: float) -> String:
+	var lit := TRACK_LIGHT.replace("(1.0 / PI) * fdv * fdl * cndl", "(1.0 / PI) * cndl")
+	return code.replace("ROAD_OWN", road_own(mean)).replace("ROAD_MAIN", ROAD_MAIN) \
+		.replace("shader_type spatial;", "shader_type spatial;\n#define ROAD_LIT" + road_funcs() + "varying float m_rough;\nvarying vec2 plain;\n") + "\n" + CarLights.track_light_consts() + sun_light_consts() + lit % (PLAIN_SPECULAR + ROAD_GLOW + "\n")
+const PLAIN_SPECULAR := """
+		if (road_s < 1.0 && cndl > 0.0) {        // Godot's own GGX highlight (scene_forward_lights_inc.glsl)
+			float pa = plain.y * plain.y; float pa2 = pa * pa; float pf = 0.16 * plain.x * plain.x;
+			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0); float pd = ndh * ndh * (pa2 - 1.0) + 1.0;
+			float pv = 0.5 / mix(2.0 * cndl * cndv, cndl + cndv, pa);
+			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * ((1.0 - road_s) * SPECULAR_AMOUNT * cndl * pv * pa2 / (PI * pd * pd) * mix(pf, clamp(pf * 16.5, 0.0, 1.0), schlick5(cldh)));
+		}
+"""
 static func road_uniforms() -> String:
 	return "uniform float road_rough = %.3f;\nconst float ROAD_ROUGH_OLD = %.4f;\nuniform float road_spec = 0.0;\nconst float ROAD_F0 = %.4f;\nconst float ROAD_LAMP = %.4f;\nconst float ROAD_SPEC_WHITE = %.4f;\nconst float ROAD_SPEC_REL = %.4f;\n" % [
 		ROAD_ROUGHNESS.x, ROAD_ROUGHNESS.x, ROAD_F0, ROAD_LAMP, ROAD_SPEC_WHITE, ROAD_SPEC_REL] + road_funcs()

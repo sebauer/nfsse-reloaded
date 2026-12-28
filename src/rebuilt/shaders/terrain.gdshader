@@ -73,6 +73,6 @@ void fragment() {
 		c = mix(c, rc, rock); vn = normalize(mix(vn, (VIEW_MATRIX * vec4(w_n, 0.0)).xyz, rock)); r = mix(r, 0.9, rock);
 	}
 	AO = open_sky; AO_LIGHT_AFFECT = 0.35;
-	NORMAL = vn; ALBEDO = clamp(c, 0.0, 0.9); ROUGHNESS = r; SPECULAR = mix(0.15, 0.5, sandy * smoothstep(0.4, 0.8, wet));
+	NORMAL = vn; ALBEDO = clamp(c, 0.0, 0.9); ROUGHNESS = min(r, 0.95); SPECULAR = mix(0.15, 0.5, sandy * smoothstep(0.4, 0.8, wet));
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;
 }

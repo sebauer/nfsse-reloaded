@@ -147,6 +147,9 @@ palms beside it (815, 816) are plain delineators here. The lowest cloth is at le
 anything came back from them; as the tracks' terrain does, all of them give a weak light back there (`gi_rest`), crowns six times as much, because light comes through them. Without it the
 redwood grove is black. The sky shader has `gi_tint` and `gi_low` like the others.
 
+**The road's sheen** is the one of every road (docs/LIGHTING.md 1.11.8): broad and rough, from the sky, the sun and the lamps, no mirror images. Only the asphalt has it, not kerb, paving, gravel or sand;
+its grain is the texture's own roughness map. The panel's "Road surface" knobs work on it, the headlights too. The sun and the shadows on the road are as before.
+
 **Cost** (5120 x 1440, FSR 2, 150 km/h, `--perf=base`, GPU ms of the main viewport, 2026-12-27; what is left without a part, so the parts overlap):
 
 | | start hill (from 12) | town (from 335) |

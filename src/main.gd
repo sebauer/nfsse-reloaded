@@ -1060,7 +1060,7 @@ func _load_track(i: int) -> void:
 			reimagined_posts.apply(reimagined, reimagined_props, reimagined_rails, road, road.track_name, track_root)   # Reimagined: delineator posts
 			reimagined_horizon.apply(reimagined, reimagined_ocean, reimagined_props, model, road.track_name, road, track_root)   # Reimagined: the distant landscape
 			reimagined_forest.apply(reimagined, reimagined_props, reimagined_horizon, model, road.track_name, track_root)   # ... and the forest on it, in place of the painted tree walls
-			if rebuilt.active: rebuilt.apply(road.track_name, road, model, track_root, prop_meshes, prop_rest, prop_anim)   # Rebuilt: the new world; the model stays, unseen
+			if rebuilt.active: rebuilt.apply(road.track_name, road, model, track_root, prop_meshes, prop_rest, prop_anim, track_mat)   # Rebuilt: the new world; the model stays, unseen
 			else: _build_lighthouse(model)
 			status.text = "%s loaded (%d nodes)" % [road.track_name, road.count]
 		else:

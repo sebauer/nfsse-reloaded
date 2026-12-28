@@ -79,7 +79,7 @@ void fragment() {
 	NORMAL = normalize(NORMAL * max(t.z, 0.2) + (T * t.x - B * t.y) * inv * bump);
 	float occ = clamp(COLOR.a, 0.0, 1.0);
 	ALBEDO = clamp(col, 0.0, 0.92) * (1.0 - 0.35 * occ);
-	ROUGHNESS = clamp(a.g * rough + 0.08 * blotch * dirt, 0.05, 1.0); SPECULAR = spec * (1.0 - 0.6 * occ);
+	ROUGHNESS = clamp(a.g * rough + 0.08 * blotch * dirt, 0.05, 0.95); SPECULAR = spec * (1.0 - 0.6 * occ);
 	AO = mix(1.0, a.r, ao_map) * (1.0 - 0.75 * occ); AO_LIGHT_AFFECT = 0.25;
 	BACKLIGHT = col * through;
 	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;

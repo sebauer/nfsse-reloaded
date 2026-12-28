@@ -83,6 +83,8 @@ func _initialize() -> void:
 	_say(want.size() == have.size() and want.keys().all(func(i: int) -> bool: return have.has(i)), "hittable signs replaced: %d of %d; the banner over the road hangs at %.2f m" % [have.size(), want.size(), banner])
 	_say(banner >= CLEAR, "... and that is high enough")
 	_say(dry > 0.5, "sea below the road: %.2f m at the lowest place" % dry)
+	var code := RebuiltWorld.new().material("rb_corridor").shader.code          # its asphalt takes the shared road (docs/LIGHTING.md 1.11.8)
+	_say(code.contains("ROUGHNESS = road_tag(") and code.contains("HEAD_MARK") and not code.contains("ROAD_OWN") and code.contains("#define ROAD_LIT"), "the asphalt has the shared road's tag, sheen and headlights")
 	print("ALL PASS" if failed == 0 else "%d FAILED" % failed)
 	quit(0 if failed == 0 else 1)
 

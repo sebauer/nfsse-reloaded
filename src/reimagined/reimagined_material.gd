@@ -327,16 +327,7 @@ void fragment() {
 #ifdef ROAD_STRIP
 	// as on the game's road (TrackMaterial ROAD_FRAGMENT), without its stones: the set's own roughness (0.05 around its mean
 	// 0.524) and normal map are the grain here. ROUGHNESS is the tag for RoadReflections (the sky's reflection hardly differs)
-	road_s = 0.0; road_film = 0.0; road_g = 1.0;
-	float rg = 0.5;
-	if (ROAD_MAIN) {
-		road_s = road_sheen; road_film = road_damp;
-		rg = clamp(clamp(0.5 + road_grain_at(world_p.xz, 0.0), 0.0, 1.0) - 3.0 * road_grain * (rough - 0.524), 0.0, 1.0);
-		road_g = mix(GRAIN_OWN.x, GRAIN_OWN.y, rg);
-		m_rough = mix(rough + 0.08 * road_s, 0.15, road_film);
-		ALBEDO *= 1.0 - WET_DARK * road_film;
-	}
-	ROUGHNESS = road_tag(rg, FRAGCOORD.xy);
+ROAD_OWN
 #else
 	ROUGHNESS = min(rough, 0.95);           // 0.96 ... 0.99 is the road's tag (RoadReflections)
 #endif
@@ -428,13 +419,7 @@ const SPEC_CODE := """
 			SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * (spec_k * cndl * vis * (0.04 + 0.96 * schlick5(cldh)) * sa2 / (PI * sd * sd));
 		}
 #ifdef ROAD_STRIP
-		if (road_s > 0.0 && cndl > 0.0) {        // the broad glow of the game's road, on this surface's roughness and normal
-			float ra = LIGHT_IS_DIRECTIONAL ? m_rough : min(m_rough, LAMP_ROUGH + (m_rough - 0.6)); ra *= ra; float ra2 = ra * ra;
-			float ndh = clamp(dot(NORMAL, h), 0.0, 1.0);
-			float rd = ndh * ndh * (ra2 - 1.0) + 1.0; float rk = 0.5 * ra;
-			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
-			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
-		}
+ROAD_GLOW
 #endif
 """
 
@@ -518,7 +503,7 @@ func noise() -> ImageTexture:
 ## TrackMaterial's headlight constants and light() (TRACK_LIGHT: the car lights, the pool lights and the sun behave
 ## as on the game's textures), with the specular highlight in its slot.
 static func light_code() -> String:
-	return CarLights.track_light_consts() + TrackMaterial.sun_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE
+	return CarLights.track_light_consts() + TrackMaterial.sun_light_consts() + "\n" + TrackMaterial.TRACK_LIGHT % SPEC_CODE.replace("ROAD_GLOW", TrackMaterial.ROAD_GLOW)
 
 ## Look variants (data/reimagined/<track>.json "look": {"default": name, "variants": {name: entry}}; docs/GRAPHICS.md "Look
 ## variants"): one coherent set of sky, light, colour and sea for the track, picked by --lookvar=<name> or the panel's
@@ -743,7 +728,7 @@ func _build(tm: ShaderMaterial, e: Dictionary, shaders: Dictionary, light: Strin
 	var strip := tm.has_meta("road")           # a road strip of TrackMaterial: tagged for the road reflections
 	if strip: defs += "#define ROAD_STRIP\n"
 	if not shaders.has(defs):
-		var sh := Shader.new(); sh.code = SHADER.replace("ROAD_MAIN", TrackMaterial.ROAD_MAIN) % [defs, TrackMaterial.road_funcs() if strip else "", light]
+		var sh := Shader.new(); sh.code = SHADER.replace("ROAD_OWN", TrackMaterial.road_own(0.524)).replace("ROAD_MAIN", TrackMaterial.ROAD_MAIN) % [defs, TrackMaterial.road_funcs() if strip else "", light]
 		shaders[defs] = sh
 	var m := ShaderMaterial.new(); m.shader = shaders[defs]; m.resource_name = tm.resource_name
 	for p in ["albedo_tex", "albedo_col", "uv_scale", "uv_offset"]: m.set_shader_parameter(p, tm.get_shader_parameter(p))
