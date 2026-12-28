@@ -511,10 +511,24 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
 - **Input**, once per physics tick (`CarSound._live_tick`): `CarModel.rpm`, `sound_pedal` (0 during a gear change), at the
   rpm limit or not, clutch open or not. rpm and gas glide to a tick's values over `LIVE_GLIDE_TICKS`. With the clutch
   open the gas is what such a rise or fall of the rpm takes (`freeRise`, `freeHold`), not the pedal.
-- **Pipes**: equal headers keep the ten firings in step. Unequal ones (the first build) smeared them: at 4000 rpm and full
-  load only 10 % of the sound was on the V10's own orders (multiples of 2.5 per turn), a fast free rev was mere noise;
-  now 87 ... 98 % from 1500 to 5500 rpm. Headers, muffler and tailpipe of clearly different lengths avoid the trumpet
-  (shared resonances) that equal lengths gave on the overrun.
+- **Variants (temporary tuning aid, branch engine-sound)**: panel "Engine variant", `--enginevariant=1 ... 5`, default 5,
+  switchable while driving (`engines.h` `viper()`, `EngineSim.VARIANTS`). The owner heard no V10 any more in the build of
+  2026-12-28 (now variant 4), although 87 ... 98 % of its sound lay on the V10's own orders: that share is no measure of the
+  character, his ear chooses. 1 = the first listening demo; 2 = the second (unequal headers, more bass, cabin body boost);
+  3 = 2 with little intake and air noise; 4 = that build (equal headers, other pipe lengths); 5 = pipes of 1, intake and air
+  noise of 3, bass and body of 2. Limiter, free rev, overrun rasp, level control, saturation and idle are the same in all.
+  Equally loud at full load (LUFS) and, above 100 Hz, at idle; at the limiter 1, 2, 3, 5 are 1 ... 2.6 dB below 4. The next
+  variant builds in the background (about 0.3 s) and is crossfaded over `LIVE_FADE_S`. Once chosen: remove the others, the
+  option and the argument.
+- **Idle** (2026-12-28, the owner: inaudible at standstill): the game idles at 500 rpm in neutral, 700 in gear. The firings
+  are then at 21 and 42 Hz: loud by the total, 5 dB (cockpit) and 10 dB (chase far) below the sample engine above 100 Hz.
+  So the simulation does not go below about 700 rpm (`idleRpm`, a soft bound; tachometer and physics untouched), and up to
+  2000 rpm (`idleFrom` ... `idleTo`) it gets brighter pulses (`idleEdge`), more level above 100 Hz (`idleOut`, `idleCab`) and
+  less below 60 Hz (`idleLow`). No extra air noise. Recorded in neutral, above 100 Hz, cockpit / chase far: sample engine
+  -30.3 / -39.0 LUFS, before -35.6 / -49.4, now -25.0 / -33.7.
+- **Start**: the simulation is made while the car loads; the sample engine stays silent from the first tick while the
+  simulation is wanted (`classic_mix`; it used to play until the simulation was ready, also after every reload). It plays
+  when the simulation is not built, does not start within `LIVE_START_S`, or is switched off.
 - **Rev limiter** (Reloaded only, the game has no ignition cut): the spark off for half of each uneven period of about 90 ms, the
   rpm sags with it (`cutDrop`; a fixed rpm was a held trumpet note), the exhaust's rasp follows the combustion instead of
   the pedal (shock fronts of an engine that does not burn scratch) and the unburnt mixture does not bang.
@@ -527,7 +541,7 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   past the Cabin bus: Cabin damping and Cabin room do not act on it; the Player Engine slider, the tunnel reverb, the
   effects volume and the distance law do.
 - **Level** (2026-12-28, the owner found equal loudness much too quiet): about 6 dB (LUFS) above the sample engine at full
-  throttle, a free rev and the limiter, 5 ... 6 dB at idle, level with it when cruising or coasting (cabin up to 2 dB
+  throttle, a free rev and the limiter, level with it when cruising or coasting (cabin up to 2 dB
   above). The simulation's level control (`level`) lifts idle and part load, a soft saturation (`drive`) makes it denser
   without higher peaks: recorded on AL1 -4.5 dBFS in the cockpit, -10 dBFS in the chase view, the limiter idle.
 - Panel "Live engine simulation" (Sound tab, on when built), `--classicengine` = off; crossfaded, for A / B while driving.

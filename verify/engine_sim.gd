@@ -2,7 +2,9 @@
 ##   godot --headless --path . -s res://verify/engine_sim.gd -- --check
 ## Without the build: no class, no error, the player's Viper on its sample loops. With it: the output is finite and
 ## not silent, the firing orders 2.5 and 5 lie where the rpm puts them, a change of the microphone does not click,
-## closed throttle is quieter than full throttle, the thread ends with the stream.
+## closed throttle is quieter than full throttle, the thread ends with the stream; every variant builds and is audible;
+## idling at 500 rpm it is heard above 100 Hz; CarSound never lets the sample engine be heard while the simulation is
+## wanted (start, load, silence, a change of the variant), brings it back when it is switched off, and leaves no threads.
 extends SceneTree
 
 var bad := 0
@@ -14,7 +16,8 @@ func _ok(what: String, ok: bool, info := "") -> void:
 func _init() -> void:
 	_ok("a missing extension is refused quietly", not EngineSim.load_from("res://native/none/none.gdextension"))
 	_fallback()
-	if EngineSim.available(): _sim()
+	if EngineSim.available():
+		_sim(); _variants(); _states()
 	else: print("  SKIP the simulation: not built (native/engine_sim/build.py)")
 	print("engine simulation: %s" % ("PASS" if bad == 0 else "FAIL"))
 	quit(0 if bad == 0 else 1)
@@ -31,7 +34,7 @@ func _fallback() -> void:
 	snd.free()
 
 func _sim() -> void:
-	var s := EngineSim.create()
+	var s := EngineSim.create(4)                         # the build these limits were measured with
 	s.call("drive", 1500.0, 1.0, 0.0, 0.0, 0.0); s.call("view", 0.0, 0.0); s.call("gains", 1.0, 1.0)
 	var t := Time.get_ticks_msec()
 	while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
@@ -60,6 +63,60 @@ func _sim() -> void:
 	t = Time.get_ticks_msec(); s = null
 	_ok("the thread ends with the stream", Time.get_ticks_msec() - t < 500)
 
+func _variants() -> void:
+	var info := PackedStringArray(); var ok := true
+	for k in EngineSim.VARIANTS.size():
+		var s := EngineSim.create(k + 1); s.call("gains", 1.0, 1.0); s.call("drive", 500.0, 0.0, 0.0, 0.0, 1.0)
+		var t := Time.get_ticks_msec()
+		while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
+		var p := s.instantiate_playback(); p.start(0.0); _pull(p, 100)
+		var idle := _rms(_above(_pull(p, 100), 100.0))
+		s.call("drive", 3000.0, 1.0, 0.0, 0.05, 0.0); _pull(p, 60)
+		var full := _rms(_pull(p, 60)); p.stop()
+		ok = ok and is_finite(full) and full > 0.05 and is_finite(idle) and idle > 0.02
+		info.append("%d: %.0f / %.0f" % [k + 1, linear_to_db(idle), linear_to_db(full)])
+	_ok("every variant audible, idling at 500 rpm (above 100 Hz) / full throttle", ok, "dB " + ", ".join(info))
+
+## CarSound's crossfades without a mixer (live_headless).
+func _states() -> void:
+	CarSound.live_headless = true
+	var car := CarModel.new()
+	car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var snd := CarSound.new(); snd.car = car
+	snd.load_car("DVIPER")
+	var made := snd.live
+	_ok("the simulation is made while loading, the samples silent before it is ready", made != null and snd.engine_on.fade_db <= -80.0)
+	_ok("... and until it plays", _until(snd, func() -> bool: return snd.live.mix >= 1.0) <= -80.0 and snd.engine_on.slot == 1)
+	snd.reset(); snd.silence(); snd.load_car("DVIPER")
+	_ok("reset, silence, the same car again: no samples, the same engine", _until(snd, func() -> bool: return snd.live.mix >= 1.0) <= -80.0
+		and snd.live == made)
+	var loudest := -80.0
+	for k in EngineSim.VARIANTS.size():
+		CarSound.live_variant = k + 1
+		loudest = maxf(loudest, _until(snd, func() -> bool: return snd.live.variant == k + 1 and snd.live_next == null))
+	var threads := int(snd.live.player.stream.call("stat", 8.0))
+	_ok("through every variant: no samples, one thread left", loudest <= -80.0 and threads == 1, "%d" % threads)
+	CarSound.live_on = false
+	_until(snd, func() -> bool: return snd.classic_mix >= 1.0 and snd.live.mix <= 0.0)
+	_ok("switched off: the samples back, the simulation stopped", snd.engine_on.fade_db == 0.0 and snd.live.slot < 0)
+	CarSound.live_on = true
+	_until(snd, func() -> bool: return snd.live.mix >= 1.0)
+	_ok("switched on: the samples out again", snd.classic_mix == 0.0)
+	var s := snd.live.player.stream
+	snd.load_car("CZR1")
+	_ok("another car: the samples, no simulation", snd.live == null and snd.classic_mix == 1.0 and snd.engine_on.fade_db == 0.0)
+	_ok("only the engine still held here is left", int(s.call("stat", 8.0)) == 1); s = null
+	snd.free(); CarSound.live_headless = false
+
+## Ticks and frames until `done` (at most 5 s); returns the loudest crossfade level of the sample engine on the way (dB).
+func _until(snd: CarSound, done: Callable) -> float:
+	var top := -80.0; var t := Time.get_ticks_msec(); var k := 0
+	while not done.call() and Time.get_ticks_msec() - t < 5000:
+		if k % 2 == 0: snd.tick()
+		snd._live_frame(1.0 / 60.0); top = maxf(top, maxf(snd.engine_on.fade_db, snd.engine_off.fade_db))
+		OS.delay_msec(4); k += 1
+	return top if done.call() else 99.0
+
 ## `n` pieces of 256 frames, given time to be simulated.
 func _pull(p: AudioStreamPlayback, n: int) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -71,6 +128,15 @@ static func _rms(b: PackedVector2Array) -> float:
 	var e := 0.0
 	for v in b: e += v.length_squared() / 2.0
 	return sqrt(e / b.size())
+
+## `b` through two first-order high-passes at `hz`.
+static func _above(b: PackedVector2Array, hz: float) -> PackedVector2Array:
+	var a := 1.0 - exp(-TAU * hz / AudioServer.get_mix_rate()); var o := PackedVector2Array(b)
+	for pass_ in 2:
+		var z := Vector2.ZERO
+		for k in o.size():
+			z += (o[k] - z) * a; o[k] -= z
+	return o
 
 static func _step(b: PackedVector2Array) -> float:
 	var m := 0.0

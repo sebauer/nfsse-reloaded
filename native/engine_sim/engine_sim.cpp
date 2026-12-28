@@ -2,7 +2,7 @@
 // interface (no godot-cpp) around firing-order's engine simulation (firing-order/, MIT).
 //
 //   NfsseEngineStream    AudioStream. Owns one simulated engine and its thread. Methods (every argument and result is a
-//                        float): drive, view, gains, stat (see METHODS at the end).
+//                        float): start, drive, view, gains, stat (see METHODS at the end).
 //   NfsseEnginePlayback  its AudioStreamPlaybackResampled (48 kHz -> Godot's mix rate): only copies from the ring buffer.
 //
 // Threads: the main thread sets targets under a mutex; the simulation thread fills the ring ahead of the audio thread by
@@ -31,15 +31,19 @@ struct Core {
     bool starved = true; float last[2]{}, level = 0;
     // statistics
     std::atomic<double> rpmNow{0}, cpu{0}, made{0}; std::atomic<uint32_t> underruns{0}, lost{0}, minFill{RING};
-    std::thread thread;
+    static inline std::atomic<int> threads{0};
+    int variant = 0; std::thread thread;
 
-    Core() : thread([this] { run(); }) {}
-    ~Core() { quit = true; cv.notify_all(); thread.join(); }
+    ~Core() { quit = true; cv.notify_all(); if (thread.joinable()) thread.join(); }
+    void start(int v) {                       // once; the targets may be set before
+        if (thread.joinable()) return;
+        variant = v; ++threads; thread = std::thread([this] { run(); --threads; });
+    }
     uint32_t fill() const { return head.load(std::memory_order_acquire) - tail.load(std::memory_order_acquire); }
 
     void run() {
         flushDenormals();
-        auto e = std::make_unique<LiveEngine>(viperSpec());     // calibrates its levels: about 0.1 s
+        const LiveCar car = viper(variant); auto e = std::make_unique<LiveEngine>(car.spec, car.tuning);      // calibrates its levels: about 0.1 s
         uint32_t seen = 0; std::array<float, BLOCK * 2> x;
         auto block = [&] {
             { std::lock_guard<std::mutex> l(mx); if (seq != seen) { seen = seq; e->target(rpm, gas, cut, glide, free); } }
@@ -143,6 +147,8 @@ GDExtensionClassCallVirtual playback_virtual(void*, GDExtensionConstStringNamePt
 // Script methods: floats in, a float out.
 struct Method { const char* name; uint32_t argc; double (*call)(Core&, const double*); };
 const Method METHODS[] = {
+    // start(variant 1 ... VIPER_VARIANTS): builds the engine on its own thread; stat(0) = 1 once it can play
+    {"start", 1, [](Core& c, const double* a) { c.start(static_cast<int>(clampd(a[0], 1, VIPER_VARIANTS))); return 0.0; }},
     // drive(rpm, gas 0..1, cut 0/1, glide s, free 0/1): the engine's next state, reached over `glide` seconds; cut = at the
     // rev limiter, free = the clutch is open
     {"drive", 5, [](Core& c, const double* a) { std::lock_guard<std::mutex> l(c.mx);
@@ -151,12 +157,13 @@ const Method METHODS[] = {
     {"view", 2, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; return 0.0; }},
     // gains(outside, cabin): linear
     {"gains", 2, [](Core& c, const double* a) { c.gainOut = a[0]; c.gainCab = a[1]; return 0.0; }},
-    // stat(k): 0 ready, 1 rpm now, 2 underruns, 3 frames lost, 4 lowest fill (frames), 5 CPU s, 6 audio s made, 7 lead (s);
-    // -1 resets 2..6
+    // stat(k): 0 ready, 1 rpm now, 2 underruns, 3 frames lost, 4 lowest fill (frames), 5 CPU s, 6 audio s made, 7 lead (s),
+    // 8 simulation threads alive (all engines); -1 resets 2..6
     {"stat", 1, [](Core& c, const double* a) -> double { switch (static_cast<int>(a[0])) {
         case -1: c.underruns = 0; c.lost = 0; c.minFill = RING; c.cpu = 0; c.made = 0; return 0;
         case 0: return c.ready; case 1: return c.rpmNow; case 2: return c.underruns; case 3: return c.lost; case 4: return c.minFill;
-        case 5: return c.cpu; case 6: return c.made; case 7: return static_cast<double>(c.lead) / RATE; default: return 0; } }},
+        case 5: return c.cpu; case 6: return c.made; case 7: return static_cast<double>(c.lead) / RATE;
+        case 8: return Core::threads; default: return 0; } }},
 };
 void method_ptrcall(void* u, Ptr p, Args a, Ret r) {
     const auto* m = static_cast<const Method*>(u); double v[5]{};

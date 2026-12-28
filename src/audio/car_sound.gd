@@ -99,7 +99,10 @@ const LIVE_CABIN_DB := 1.8
 const LIVE_FADE_S := 0.15            # crossfade simulation <-> samples (checkbox, start)
 const LIVE_GLIDE_TICKS := 1.25       # rpm and gas reach a tick's values over this many ticks (a bit more than one hides late ticks)
 const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm limit with at least this much gas (0..255)
+const LIVE_START_S := 5.0             # an engine not ready by then has failed: the samples take over
 static var live_on := true           # panel "Live engine simulation", --classicengine = off
+static var live_variant := 5         # TEMPORARY tuning aid: EngineSim.VARIANTS, 1 ... (panel "Engine variant", --enginevariant=)
+static var live_headless := false    # checks only: go through the live engine's states without a mixer
 ## Engine position along the car (m, + = forward) by car: front-engined cars 1.3 m ahead of the centre, the mid-engined
 ## Diablo, 512 TR and NSX behind the cabin, the 911 at the tail.
 const ENGINE_Z := {"LDIABL": -1.0, "F512TR": -1.0, "ANSX": -0.9, "P911": -1.7}
@@ -165,7 +168,10 @@ class Voice:
 	var world_pos := Vector3.ZERO
 	var ticks_left := 0.0        # one-shots: physics ticks until the sample has run out
 	var started := 0             # one-shots: start order, the oldest is cut first
-	var fade_db := 0.0           # engine voices: the crossfade simulation <-> samples
+	var fade_db := 0.0           # engine voices: the crossfades (simulation <-> samples, one variant to the next)
+	var mix := 0.0               # simulated engine: 0 = silent ... 1 = playing
+	var variant := 0             # simulated engine: its variant
+	var since := 0               # simulated engine: made at (ms)
 
 var logic := SoundLogic.new()
 var is_player := true
@@ -220,8 +226,10 @@ var bridge: Voice
 var pool: Array[Voice] = []
 var _shots := 0
 var live: Voice              # the simulated engine; null until a car needs it
-var live_mix := 0.0          # 0 = the samples ... 1 = the simulation
+var live_next: Voice         # the next variant, building in the background, then faded in while `live` fades out
+var classic_mix := 1.0       # the sample loops of the engine: 0 = silent ... 1 = playing
 var _live_car := false       # the loaded car has a simulated engine
+var _live_failed := false    # it did not start: the samples play
 
 func _init(player := true) -> void:
 	SoundBuses.ensure()
@@ -278,8 +286,11 @@ func load_car(car_name: String) -> String:
 	var err := logic.load_car(car_name)
 	var z: float = ENGINE_Z.get(car_name.trim_suffix("_tuned"), ENGINE_Z_DEFAULT)
 	engine_on.player.position.z = z; engine_off.player.position.z = z
-	_live_free()
 	_live_car = is_player and err == "" and EngineSim.has_car(car_name)
+	_live_failed = false
+	if not _live_car: _live_free()
+	elif _live_wanted() and live == null: live = _live_make()     # while loading, so that it is ready at the start
+	_classic_reset()
 	return err
 
 ## Back to the start (Opponent.restart): the logic's state cleared, tyres, horn and one-shots quiet; the loops go on.
@@ -292,7 +303,9 @@ func reset() -> void:
 ## Every voice stopped (no road, the opponent leaves the race; the banks reload).
 func silence() -> void:
 	for v: Voice in _voices(): _stop(v)
-	_live_mix(0.0)
+	for v: Voice in [live, live_next]:
+		if v != null: _live_fade(v, 0.0)
+	_classic_reset()
 	last_shots.clear()
 
 ## The game's pause (main.gd set_paused): every playing voice held where it is (stream_paused; Godot keeps that flag
@@ -311,7 +324,7 @@ func is_paused() -> bool:
 
 func _voices() -> Array[Voice]:
 	var a: Array[Voice] = [engine_on, engine_off, wind, front, rear, horn_voice]
-	for v: Voice in [roadside, tunnel_shot, bridge, live]:
+	for v: Voice in [roadside, tunnel_shot, bridge, live, live_next]:
 		if v != null: a.append(v)
 	a.append_array(pool)
 	return a
@@ -481,7 +494,7 @@ func _process(dt: float) -> void:
 	if is_player and Engine.get_process_frames() != _cabin_frame:
 		_cabin_frame = Engine.get_process_frames()
 		SoundBuses.update_cabin(dt)
-	if live != null: _live_frame(dt)
+	if is_player: _live_frame(dt)
 	for v: Voice in _voices():
 		if v.slot < 0: continue
 		if v.world and v.player.is_inside_tree(): v.player.global_position = v.world_pos + listen_shift
@@ -565,36 +578,71 @@ func tick() -> void:
 		reverb_mix = move_toward(reverb_mix, 1.0 if t.get("tunnel", false) else 0.0, 1.0 / (REVERB_FADE * CarModel.TICK))
 		SoundBuses.set_reverb_mix(reverb_mix)
 
-## The simulated engine plays (or fades in): wanted, built, and a mixer to play it (headless there is none).
+## The simulated engine is to be heard: switched on, for this car, built, working, and a mixer to play it (headless: none).
 func _live_wanted() -> bool:
-	return live_on and _live_car and _can_play(engine_on) and EngineSim.available()
+	return live_on and _live_car and not _live_failed and (_can_play(engine_on) or live_headless) and EngineSim.available()
 
-## One physics tick of the simulated engine: made when first needed, started when it is ready, the car's state handed over.
+func _live_make() -> Voice:
+	var v := _voice("live", engine_on.player.position, SoundBuses.LIVE_ENGINE)
+	v.variant = live_variant; v.since = Time.get_ticks_msec(); v.logic_db = 0.0; v.fade_db = -80.0
+	v.player.stream = EngineSim.create(live_variant)
+	if v.player.stream != null: v.player.stream.call("gains", db_to_linear(LIVE_OUTSIDE_DB), db_to_linear(LIVE_CABIN_DB))
+	return v
+
+## One physics tick of the simulated engine: made if there is none, started when it is ready, the car's state handed over.
 func _live_tick() -> void:
 	if not _live_wanted(): return
-	if live == null:
-		live = _voice("live", engine_on.player.position, SoundBuses.LIVE_ENGINE)
-		live.player.stream = EngineSim.create()
-		live.logic_db = 0.0
-		live.player.stream.call("gains", db_to_linear(LIVE_OUTSIDE_DB), db_to_linear(LIVE_CABIN_DB))
-	var s := live.player.stream
+	if live == null: live = _live_make()
+	if live_next == null and live.variant != live_variant and live.slot >= 0: live_next = _live_make()
 	var pedal := car.sound_pedal
 	var limit := (int(car.p.redline) * pedal) >> 8
 	var cut := pedal > LIVE_CUT_PEDAL and car.rpm >= limit and not car.nitro
-	s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK,
-		0.0 if car.clutch else 1.0)
-	s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S)
-	if live.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
-		live.slot = 0; live.logic_db = 0.0
-		_out(live)
-		live.player.play()
-		if held: live.player.stream_paused = true
+	for v: Voice in [live, live_next]:
+		if v == null: continue
+		var s := v.player.stream
+		if s == null or (v.slot < 0 and Time.get_ticks_msec() - v.since > LIVE_START_S * 1000.0 and float(s.call("stat", 0.0)) < 1.0):
+			_live_failed = true; push_warning("live engine: did not start, the engine plays from the samples")
+			return
+		s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK, 0.0 if car.clutch else 1.0)
+		s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S)
+		if v.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
+			v.slot = 0
+			_out(v)
+			if _can_play(v):
+				v.player.play()
+				if held: v.player.stream_paused = true
 
-## Per drawn frame: the crossfade; stopped (the simulation then sleeps) once the samples have taken over.
+## Per drawn frame, equal-power fades. The samples are silent from the start while the simulation is wanted, also until it
+## is ready; only switched on while driving it lets them play until then. Stopped (its thread then sleeps) once they have
+## taken over. A new variant fades in over the old one, which is freed after it.
 func _live_frame(dt: float) -> void:
-	var on := live.slot >= 0 and _live_wanted()
-	_live_mix(move_toward(live_mix, 1.0 if on else 0.0, dt / LIVE_FADE_S))
-	if live.slot >= 0 and not on and live_mix <= 0.0: _stop(live)
+	var step := dt / LIVE_FADE_S
+	var wanted := _live_wanted()
+	var on := wanted and live != null and live.slot >= 0
+	var swap := on and live_next != null and live_next.slot >= 0
+	if on or not wanted: classic_mix = move_toward(classic_mix, 0.0 if on else 1.0, step)
+	_classic_fade()
+	if live != null: _live_fade(live, move_toward(live.mix, 1.0 if on and not swap else 0.0, step))
+	if live_next != null: _live_fade(live_next, move_toward(live_next.mix, 1.0 if swap else 0.0, step))
+	if swap and live_next.mix >= 1.0:
+		_live_drop(live); live = live_next; live_next = null
+	elif not wanted:
+		if live_next != null and live_next.mix <= 0.0: _live_drop(live_next); live_next = null
+		if live != null and live.slot >= 0 and live.mix <= 0.0: _stop(live)
+
+static func _fade_gain_db(m: float) -> float:
+	return linear_to_db(maxf(sin(m * PI / 2.0), 1e-4)) if m < 1.0 else 0.0
+
+func _live_fade(v: Voice, m: float) -> void:
+	v.mix = m; v.fade_db = _fade_gain_db(m)
+
+func _classic_fade() -> void:
+	engine_on.fade_db = _fade_gain_db(classic_mix); engine_off.fade_db = engine_on.fade_db
+
+## Load, silence: the samples start silent where the simulation is to play, else at full level.
+func _classic_reset() -> void:
+	classic_mix = 0.0 if _live_wanted() else 1.0
+	_classic_fade()
 
 ## Underruns, the lowest lead in the buffer and the simulation's CPU load since the start (--enginestats: at exit).
 func live_stats() -> String:
@@ -604,16 +652,13 @@ func live_stats() -> String:
 	return "live engine: underruns %d (%d frames), lowest lead %.1f of %.1f ms, CPU %.1f %% of one core" % [st.call(2.0), st.call(3.0),
 		st.call(4.0) / 48.0, st.call(7.0) * 1000.0, 100.0 * st.call(5.0) / maxf(st.call(6.0), 0.001)]
 
-func _live_mix(m: float) -> void:
-	live_mix = m
-	var classic := linear_to_db(maxf(cos(m * PI / 2.0), 1e-4)) if m > 0.0 else 0.0     # equal power
-	engine_on.fade_db = classic; engine_off.fade_db = classic
-	if live != null: live.fade_db = linear_to_db(maxf(sin(m * PI / 2.0), 1e-4)) if m < 1.0 else 0.0
+func _live_drop(v: Voice) -> void:
+	_stop(v); v.player.stream = null; v.player.queue_free()
 
 func _live_free() -> void:
-	if live == null: return
-	_stop(live); live.player.stream = null; live.player.queue_free(); live = null
-	_live_mix(0.0)
+	for v: Voice in [live, live_next]:
+		if v != null: _live_drop(v)
+	live = null; live_next = null
 
 func _shot_pos(kind: String) -> Vector3:
 	match kind:

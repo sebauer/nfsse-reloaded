@@ -420,6 +420,8 @@ func _ready() -> void:
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
 	CarSound.live_on = not "--classicengine" in OS.get_cmdline_user_args()   # the simulated engine off (docs/SOUND.md "Live engine")
+	for a in OS.get_cmdline_user_args():                    # TEMPORARY tuning aid: the engine's character (EngineSim.VARIANTS)
+		if a.begins_with("--enginevariant="): CarSound.live_variant = clampi(int(a.get_slice("=", 1)), 1, EngineSim.VARIANTS.size())
 	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
@@ -1816,6 +1818,15 @@ func _build_ui() -> void:
 		sim.add_theme_color_override(k, Color(1, 0.85, 0.3))
 	sim.toggled.connect(func(on: bool) -> void: CarSound.live_on = on)
 	g_vol.add_child(sim)
+	# TEMPORARY tuning aid (branch engine-sound), gone once the owner has chosen a character by ear
+	var simv := OptionButton.new(); simv.focus_mode = Control.FOCUS_NONE; simv.disabled = sim.disabled
+	for t in EngineSim.VARIANTS: simv.add_item(t)
+	simv.select(CarSound.live_variant - 1); simv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	simv.tooltip_text = "Tuning aid: the simulated engine's character, equally loud, switchable while driving. --enginevariant=1 ... %d" % EngineSim.VARIANTS.size()
+	simv.item_selected.connect(func(i: int) -> void: CarSound.live_variant = i + 1)
+	var simv_label := Label.new(); simv_label.text = "Engine variant"; simv_label.add_theme_font_size_override("font_size", 13)
+	simv_label.tooltip_text = simv.tooltip_text; simv_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	var simv_row := HBoxContainer.new(); g_vol.add_child(simv_row); simv_row.add_child(simv_label); simv_row.add_child(simv)
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
