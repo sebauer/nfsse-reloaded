@@ -2316,7 +2316,9 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   to the black tyre). Glass and lamp
   lenses get art-directed values on Godot's path (`MAT_LOOK`: roughness, specular, diffuse): glass 0.06 / 0.79 (F0
   0.10; 0.6 until 2026-12-27) / diffuse 0.5 (the dark interior instead of a lit tint), lenses 0.05 / 0.5 / 1 (smooth like a
-  coat). The flakes' sparkle up close is in the paint's
+  coat). Chrome has roughness 0.03 there since 2026-12-27 (polished, the owner's decision; before 0.3), specular and metallic as
+  before. It mirrors as much as its texel is bright, and the cars' chrome texels are dark (0.01 ... 0.04 linear, exhaust
+  tips), except TRAFFC's sill strips (0.6). The flakes' sparkle up close is in the paint's
   hue at full value (30 % white) × `FLAKE_SPARK` 0.25 instead of × the paint colour (on dark paints it was invisible).
   The car fill light reaches the tyres' outer faces too. All of it × `boost_w`; the lamp reflections (`LIGHT_GLSL`) and the tunnel look keep the old class and wheel values
   (`MAT_PARAMS`, the old rim mask), so no lamp gets brighter in any class.

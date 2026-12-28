@@ -289,17 +289,20 @@ const MAT_DIR := GamePaths.MATERIALS
 ## mip chain), so paint / trim / glass / chrome borders are smooth lines, not texel stair-steps.
 const FINE_DIR := GamePaths.MATERIALS + "/fine"
 const MAT_CLASSES := ["paint", "glass", "trim", "chrome", "rubber", "light"]
-## The art-directed values of glass and lamp lenses on Godot's path (sky / probe and the sun's specular; × boost_w, so
-## not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded 2026-12-18
-## after the paint review (glass read as dark tinted plastic, tail lights as painted patches): roughness, specular,
-## diffuse (× the albedo: glass shows the dark interior, not a lit tint). Glass: F0 0.10 (a pane's two surfaces give
-## 0.08, the paint's coat has 0.12; 0.058 until 2026-12-27), smooth (a small sun highlight), half the diffuse; lenses:
-## smooth like a coat. Both mirror only what Godot's path sees; the painted sky they had on top until 2026-12-27 knew no
-## trees or hills and drew white streaks on the windows.
+## The art-directed values of glass, lamp lenses and chrome on Godot's path (sky / probe and the sun's specular; ×
+## boost_w, so not in tunnels and dark scenes; the lamp reflections and the tunnel look keep MAT_PARAMS), Reloaded
+## 2026-12-18 after the paint review (glass read as dark tinted plastic, tail lights as painted patches): roughness,
+## specular, diffuse (× the albedo: glass shows the dark interior, not a lit tint). Glass: F0 0.10 (a pane's two
+## surfaces give 0.08, the paint's coat has 0.12; 0.058 until 2026-12-27), smooth (a small sun highlight), half the
+## diffuse; lenses: smooth like a coat. Chrome: polished (roughness 0.03; 0.3 until 2026-12-27), specular and metallic
+## as in MAT_PARAMS; how much it mirrors is its texel's colour. The rims have their own values (RIM_ROUGHNESS). Glass
+## and lenses mirror only what Godot's path sees; the painted sky they had on top until 2026-12-27 knew no trees or
+## hills and drew white streaks on the windows.
 const MAT_LOOK := {
 	#          rough  spec  diffuse
 	"glass":  Vector3(0.06, 0.79, 0.5),
 	"light":  Vector3(0.05, 0.5, 1.0),
+	"chrome": Vector3(0.03, 0.5, 1.0),
 }
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
@@ -1041,7 +1044,7 @@ void fragment() {
 			vec3 fl = m > 1e-4 ? c.rgb * (sqrt(m * m + paint_floor * paint_floor) / m) : vec3(paint_floor);
 			c.rgb = mix(c.rgb, fl, wp);
 		}
-		// the class's values on Godot's path (sky / probe, sun): the art-directed ones (cls_e: glass, lamp lenses) by
+		// the class's values on Godot's path (sky / probe, sun): the art-directed ones (cls_e: glass, lamp lenses, chrome) by
 		// boost_w; the lamp reflections and the tunnel look keep cls_a
 		ALBEDO = c.rgb * mix(1.0, e.z, boost_w);
 		ROUGHNESS = mix(a.x, e.x, boost_w);
@@ -1154,7 +1157,7 @@ void fragment() {
 		}
 		if (a.w <= 0.0 && refl_k > 0.0) {
 			// the sun's specular of the base layer (SUN_SPEC_GLSL; Godot's own is off: specular_disabled), with
-			// the values Godot's path has (the art-directed ones by boost_w: glass, lamp lenses)
+			// the values Godot's path has (the art-directed ones by boost_w: glass, lamp lenses, chrome)
 			float sps = mix(a.y, e.y, boost_w);
 			vec3 f0 = mix(vec3(0.16 * sps * sps), ALBEDO, a.z);
 			sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);
