@@ -1363,6 +1363,7 @@ var wheels := {}                        # "fl" -> {pivot, spin, front, angle, ma
 var tail := []                          # [material, off texture, on texture] of textures with index 254
 var tail_pedal := 10                    # brake lights on while the brake pedal +0x3b9 > this (0x66921)
 var brake_lit := false
+var lamp_pos := {}                      # "front" / "tail": left lamp of a GLB model (CarGlb), instead of data/lights/cars.json
 var tail_on := Color(0.98, 0.08, 0.08)  # the lit tail colour (the EXE's table, sRGB)
 var body_box := AABB()                  # the high model's body (no wheels) in the model frame, m: front end = end.z
 var smok := Vector3.ZERO                # CFM effect point "smok" (crash smoke, EXE +0x616) in the model frame, m
@@ -1411,6 +1412,7 @@ static func create(car: String) -> CarMesh:
 	var m := CarMesh.new()
 	m.name = "car_mesh"
 	m._build(js, "%s/%s" % [MODEL_DIR, car])
+	CarGlb.apply(m)          # its meshes replaced by an own model's, if one is installed
 	return m
 
 ## The game's model box of `car` in metres (x width, y height, z length; EXE 0x65160 -> +0x64e, +0x652,
@@ -2351,6 +2353,7 @@ func update(car: CarModel, dt: float) -> void:
 		var deg := rad_to_deg(absf(da))
 		var mat := w.mat as ShaderMaterial
 		mat.set_shader_parameter("blur", smoothstep(WHEEL_BLUR_FROM_DEG, WHEEL_BLUR_FULL_DEG, deg))
+		for t: MeshInstance3D in w.get("glb_tyres", []): t.set_instance_shader_parameter("tyre_blur", mat.get_shader_parameter("blur"))   # CarGlb
 		(w.pivot as Node3D).rotation.y = turn_f if front else 0.0
 
 ## The sprung part's rotation for the spring angles `a` (x pitch about +x, y roll about +z, as drawn).

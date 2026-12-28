@@ -1003,6 +1003,9 @@ func track_load(i: int) -> void:
 ## The track list's entry `i` (0 = test ground) without handing it to the opponents (_on_track_selected, track_load).
 func _load_track(i: int) -> void:
 	_drivelog_end("track")      # a new road: the race starts anew (an armed log: a new file from it)
+	if CarGlb.begin_load():     # "New car models" switched: every car built again
+		if car_mesh != null: _load_body(car.car_name)
+		for o: Opponent in opponents: o.load_body()
 	if track_root: track_root.queue_free(); track_root = null
 	track_overlaps.load_track(null, null, "")
 	road_lines = null
@@ -2231,7 +2234,7 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 	rs.value_changed.connect(set_r); set_r.call(rs.value)
 	var row := HBoxContainer.new(); box.add_child(row); row.add_child(rl); row.add_child(rs)
 
-## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
+## Game panel: "New car models" (CarGlb.enabled; --carglb), "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Coat limit" 0 ... 1
 ## (--coatknee=<k>), "Sun glint" 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Car fill light" 0 ... 2
@@ -2257,11 +2260,16 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 		if a.begins_with("--metalbase="): CarMesh.metal_base = clampf(float(a.substr(12)), 0.0, 1.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
+	var glb := CheckBox.new(); glb.text = "New car models"; glb.button_pressed = CarGlb.enabled
+	glb.tooltip_text = "The high-resolution car models if they are installed (gamedata/cars/reloaded/), off = the original game's.\nReloads the track. --carglb=off"
+	glb.toggled.connect(func(on: bool) -> void:
+		CarGlb.enabled = on          # read by _load_track
+		run_load(_track_job.bind(track_select.selected)))
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
 	mat.toggled.connect(func(on: bool) -> void: CarMesh.materials_on = on; refresh.call())
 	var sce := CheckBox.new(); sce.text = "Reflect scenery"; sce.button_pressed = CarMesh.scenery
 	sce.toggled.connect(func(on: bool) -> void: CarMesh.scenery = on; refresh.call())
-	for cb: CheckBox in [mat, sce]: cb.focus_mode = Control.FOCUS_NONE; box.add_child(cb)    # one per line: two do not fit the panel
+	for cb: CheckBox in [glb, mat, sce]: cb.focus_mode = Control.FOCUS_NONE; box.add_child(cb)    # one per line: two do not fit the panel
 	var rl := Label.new(); rl.add_theme_font_size_override("font_size", 13)
 	var rs := HSlider.new(); rs.min_value = 0.0; rs.max_value = 2.0; rs.step = 0.05; rs.value = CarMesh.reflect_strength
 	rs.focus_mode = Control.FOCUS_NONE; rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL

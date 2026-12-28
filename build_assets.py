@@ -819,7 +819,10 @@ def build(c, steps):
             print('  %-9s built %s (%d files%s)' % (unit, marker, len(written),
                                                     ', %d existing kept' % len(kept) if kept else ''))
     if not c.dry:
-        os.makedirs(c.out, exist_ok=True)
+        # the place for the own car models (car_glb.gd reads them itself: keep the editor from importing them)
+        own = os.path.join(c.out, 'cars', 'reloaded')
+        os.makedirs(own, exist_ok=True)
+        open(os.path.join(own, '.gdignore'), 'a').close()
         with open(mpath, 'w') as f:
             json.dump(man, f, indent=1, sort_keys=True)
     return selfcheck(c, steps, tally, errors)

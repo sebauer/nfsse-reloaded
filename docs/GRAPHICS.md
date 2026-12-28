@@ -2336,7 +2336,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   - Solid paints have no flakes (`flake_on`, a uniform per material, 0 instead of 1); the metallic base coat stays. An
     original car is marked by the top-level field `"paint": "solid"` in `data/materials/<CAR>.json` (TSUPRA, DVIPER, LDIABL, F512TR);
     without it the paint is metallic, any other value is a warning and metallic. The fine maps do not depend on it, and the
-    material map editor keeps it.
+    material map editor keeps it. GLB cars do not read it, their materials carry their own mark ("Own car models (GLB)").
 - Metallic base coat (2026-12-27, every car; "Metallic base", `--metalbase=<k>`, 0 ... 1,
   default 1, 0 = the paint above, unchanged). Why: without its reflections the body was one evenly
   lit colour (plain Lambert under a nearly uniform ambient: bonnet, fenders and sides about equally bright), and the up-facing
@@ -2572,6 +2572,81 @@ leaving shadow has faded out, so never more than the set number render. Omni (cu
 (8192, quadrants 2 / 2 / 3 / 4 since 2026-12-11 for the full field's headlight spots: an omni shadow takes two cells, 44 fit: 4 at 2048 px, 8 at 1024 px, 32 at 512 px per hemisphere;
 128 MB), bias 0.05 / normal bias 0.6 / blur 1.5 (also fine for TR4's low barrier tubes: long sideways shadows). The sun's shadows are unchanged. Every knob and the
 algorithm: docs/LIGHTING.md 1.5 and 2.3; check: `verify/track_lights.gd` section 9.
+
+### Own car models (GLB)
+
+Every car (the player's and the opponents') with a model in `gamedata/cars/reloaded/` is drawn with it, the others with the
+game's. A model is `<CAR>.glb` or `<CAR>/<CAR>.glb` (`CZR1`, `DVIPER`, ...). The folder is optional and ignored by git.
+`build_assets.py` creates it with an empty file `.gdignore`, which keeps the Godot editor from importing the models (the game
+reads them itself); add that file when you make the folder by hand.
+
+- Panel: Car → "New car models" (default on). It reloads the track with all cars.
+- `--carglb=off`: the game's models (the switch starts off). `--carglb=<absolute directory>`: the models of that directory
+  instead of the folder's; one that does not exist is reported and the game's models are drawn.
+- When Godot runs a script (`-s`, the checks in `verify/`) the folder is not used, only a directory given with `--carglb`.
+
+Code: `src/car/car_glb.gd`, called at the end of `CarMesh.create`. A file that cannot be used (not readable, a wheel node
+missing) is reported once and the game's model stays. What a model has to look like and how it is drawn:
+
+- Frame: glTF +y up, +z = the nose, +x = the car's left, metres, transforms applied (scale 1), tyres on y = 0, centre
+  line x = 0. Four nodes `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, origin = the wheel's centre, hold everything
+  that spins; every other mesh is body, with its own wheel arches. Optional nodes `caliper_fl` ... `caliper_rr` (same origin)
+  hold what steers with the wheel but does not roll. Along the car the model is moved so that the
+  midpoint of its axles lies on the game model's.
+- The game's model is still built, only its meshes (body, well liners, 3D tyres) are hidden. Suspension, travel limits,
+  steering and rolling move the GLB's parts through the same nodes; physics and collision box do not know about it. From
+  the GLB come the wheels' centre, radius and width (rolling speed, skid marks, smoke), the body's bounds and the place
+  of the headlight beams, glare and rear light (centre of the `head` / `tail` lamps, `CarMesh.lamp_pos`; without such a
+  lamp `data/lights/cars.json`).
+- Materials: `cls_<class>__<name>`, class = `paint`, `glass`, `trim`, `chrome`, `rubber` or `light`, get
+  `BODY_LIT_SHADER` with that class as a constant, so "Car materials", the light reflections and the panel settings
+  apply; the paint has the metallic base coat ("Metallic base", section "Car materials"). Taken from the GLB: base colour × its texture (tiled), the normal map (needs tangents), double-sided, alpha
+  cut-out. Blended materials are drawn opaque; the GLB's roughness, metallic and emission are ignored (the class or the
+  surface name below decides). In the wheel nodes `rubber` and `chrome` get the values of the original's 3D tyres
+  (near-black rubber, neutral metal rims). "Car materials" off does not change these models. Materials without the prefix
+  are drawn as imported.
+- Surfaces: `trim`, `chrome` and `rubber` materials can name one as a third part, `cls_<class>__<name>__<surface>`
+  (`cls_chrome__lock__steel`): `plastic_matt`, `plastic_satin`, `rubber_seal`, `opening`, `alloy_painted`, `alloy_lacquer`,
+  `alloy_polished`, `steel`, `brake_disc`, `brake_disc_drilled`, `mirror`. It replaces the class's roughness, specular and metallic by those in
+  `CarGlb.SURFACES`, the one list for all cars; on the wheels the colour handling above stays. For the lamp reflections and
+  the tunnel look the roughness is at least 0.3, so a glossy surface does not raise them. Without a third part the class's
+  values stay; an unknown surface, or one on `paint`, `glass` or `light`, is ignored with a warning.
+- Solid paint: `cls_paint__<name>__solid` has no metallic flakes ("Metallic flakes, fine glitter", section "Car materials");
+  the metallic base coat and everything else stay. Without the mark a paint is metallic. The wheels never have flakes (on a turning
+  rim they would flicker).
+- Rims: a wheel material with the surface `alloy_lacquer` is drawn as the car's paint (metallic base coat under a clear coat), toned
+  down by `CarGlb.LACQUER_LOOK` (car fill light, coat, surroundings), because most alloy rims are painted. The coat fades on the walls of the
+  windows between the spokes and in the baked shade (`LACQUER_WALL`), or they mirror the grass beside the road. The rims' corners and rounded edges are
+  pictures in the model, baked from its own shape (`shared/rim/bake_rims.py` in nfsse-reloaded-cars): a shade × the base colour and a normal map.
+- Tyres: `rubber` in the wheel nodes without a surface name is the tyre, and all models get the same one: its own colour,
+  texture and UVs are not used. The shader lays the pictures of `assets/tyre/` (drawn by `tools/tyre_texture.py`: slopes
+  and brightness of the sidewall with its lettering, and of the tread) on it by the place on the wheel: the sidewall
+  where the surface faces sideways, once around and from the rim's edge to the shoulder, the tread elsewhere, 36
+  repeats around. The slopes bend the normal for sun, reflections and fill light. The rim's edge, the tyre's radius and the tread's
+  width are measured per wheel (`CarGlb._tyre_dim`), so the wheel's axle must be the mesh's x axis, without a rotation.
+  Fast wheels blend to the pictures averaged around the tyre, with the same value as the original's wheels. Tuning:
+  `CarGlb.TYRE` (albedo, roughness and specular of sidewall and tread, `bump`, `fill` = share of the car fill light).
+  Rubber on a wheel that is not the tyre (a valve) needs a surface name.
+- Brake discs: a material in the wheel nodes with the surface `brake_disc` (plain) or `brake_disc_drilled` gets the same disc on
+  all models; its own colour, texture and UVs are not used. The shader lays the pictures of `assets/disc/` (drawn by
+  `tools/disc_texture.py`: colour, slopes, bare steel or rust) on it by the place on the wheel, from the material's inner to
+  its outer radius (measured per mesh, `CarGlb._disc_dim`); what does not face sideways (a modelled edge) is plain rust. A flat
+  ring facing outwards is enough. Turned steel mirrors a light as a fan along the radius: the sun's highlight is narrow around
+  the disc and wide along the radius, and the mirrored surroundings are brighter where the radius points up or down (the sky;
+  not in tunnels). Both stand still while the wheel turns. Tuning: `CarGlb.DISC` (`bump`, `rust`, `sun`, `fan`); the steel's
+  roughness, specular and metallic are the surface's in `CarGlb.SURFACES`. On the body both surfaces are only those values.
+- Number plate: `cls_light__plate...` is matt sheet metal, not a lens (`CarGlb.PLATE`): darker than its picture, only part of the direct
+  light, more of the ambient. Nearly white and square to a low sun, it jumped in brightness with every shadow that swept over the car.
+- Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
+  brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
+  (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
+  texture (`LAMP_CONTRAST`), so the lens stays readable. Its bright texels set the full glow, so a lamp should not share
+  its texture with brighter parts.
+- Form: these models have no painted shading, so two even lights are cut on the body. The car fill light is × `CarGlb.FILL` (0.25,
+  and only 0.35 of that on faces that point down). The surroundings of the metallic base coat are × `CarGlb.SHAPE` (1.45 where the
+  paint sees the sky ... 0.35 where it sees the road). Dark colours keep most of both (`CarGlb.SHAPE_DARK`), or they lose their hue in the shade. Before, a silver car seen from behind was one even grey. The original cars
+  keep theirs: their textures are painted darker below.
+- Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
 
 ### Car lights
 

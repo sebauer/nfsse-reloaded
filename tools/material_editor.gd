@@ -550,6 +550,7 @@ func _build_3d() -> void:
 func _build_car() -> void:
 	for c in car_root.get_children(): car_root.remove_child(c); c.free()
 	tris.clear()
+	CarGlb.enabled = false               # the maps belong to the game's models
 	car_mesh = CarMesh.create(ed.car)
 	if car_mesh == null: return
 	car_root.add_child(car_mesh)
