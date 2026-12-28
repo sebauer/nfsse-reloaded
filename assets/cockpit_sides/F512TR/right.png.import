@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://cd3w8ctinsa3e"
+path="res://.godot/imported/right.png-dee976d157f624acb635ac11c78177b3.image"
+
+[deps]
+
+source_file="res://assets/cockpit_sides/F512TR/right.png"
+dest_files=["res://.godot/imported/right.png-dee976d157f624acb635ac11c78177b3.image"]
+
+[params]
+
