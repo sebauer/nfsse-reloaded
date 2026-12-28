@@ -366,7 +366,8 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_wheel", wheel)
 	sm.set_shader_parameter("glb_cut", src.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR)
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
-	sm.set_shader_parameter("flake_on", 0.0 if _is_solid(src) else 1.0)
+	# nothing on the wheels has flakes: glitter on a turning lacquered rim (LACQUER) would only flicker
+	sm.set_shader_parameter("flake_on", 0.0 if wheel or _is_solid(src) else 1.0)
 	sm.set_shader_parameter("glb_surf", Vector4.ZERO if lacquer else _surface_of(src))
 	sm.set_shader_parameter("glb_fill", FILL)
 	sm.set_shader_parameter("glb_shape", SHAPE)
