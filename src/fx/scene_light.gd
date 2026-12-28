@@ -464,6 +464,7 @@ var car_lights: CarLights              # main.gd's car lights: scene_head follow
 var track_name := ""                   # the loaded track ("" = test ground) and texture variant ("", "T", "R"; start_track)
 var variant := ""
 var sun_filter := SUN_SOFT_FILTER      # the sun shadow's filter quality (set_soft_shadows)
+var evening := false         # ... and its preset is "evening" (a low sun, not night or overcast)
 var dark := false            # LIGHT_SCENE "dark" of the loaded track and variant (headlights on in Auto)
 var ambient_k := 1.0                   # game panel "Ambient" (--ambient=<k>): × the track's LIGHT_SCENE ambient
 var ambient_label: Label               # its label (shows the resulting ambient energy for the track)
@@ -772,6 +773,7 @@ func car_sun() -> void:
 	CarMesh.sky.sun_dir = sun.global_transform.basis.z.normalized()
 	var sc := sun.light_color * sun.light_energy; CarMesh.sky.sun_col = Vector3(sc.r, sc.g, sc.b)
 	CarMesh.sky.dark = dark     # the coat's lamp cap (CarMesh.coat_gain)
+	CarMesh.sky.evening = evening     # a dark scene with a sun: the metallic base stays (CarMesh.metal_weight)
 	var ac := env.ambient_light_color.srgb_to_linear() * ambient_track     # the car's fill light (CarMesh.CAR_FILL)
 	CarMesh.sky.amb = Vector3(ac.r, ac.g, ac.b)
 	coat_sun_changed.emit()
@@ -887,7 +889,7 @@ func sun_sin_elevation() -> float:
 ## heading" sliders (it sets the sun direction itself, apply_sun_dir, and re-turns the prop shadows if it moved).
 func apply() -> void:
 	var ls := light_scene(track_name, variant)
-	dark = bool(ls.get("dark", false))
+	dark = bool(ls.get("dark", false)); evening = str(ls.get("preset", "")) == "evening"
 	tunnel_amb_min = float(ls.get("tunnel_ambient", TUNNEL_AMBIENT_MIN))
 	if car_lights != null: car_lights.scene_head = float(ls.get("head", 1.0))
 	TrackLights.scene_gain = float(ls.get("lamps", 1.0)); TrackLights.scene_reach = float(ls.get("lamp_reach", 1.0))

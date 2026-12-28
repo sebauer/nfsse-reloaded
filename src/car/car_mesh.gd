@@ -1039,6 +1039,7 @@ uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 uniform float flake_spark = 0.25;                    // FLAKE_SPARK
 uniform vec4 cls_e[6];          // the art-directed values on Godot's path (× boost_w): roughness, specular, sky, diffuse
 uniform float boost_w = 0.0;                         // weight of the art-directed boosts (0 in dark scenes / tunnels)
+uniform float metal_w = 0.0;                         // weight of the metallic base coat (CarMesh.metal_weight)
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (× boost_w)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
 uniform float paint_floor = 0.01;                    // PAINT_FLOOR
@@ -1092,7 +1093,7 @@ void fragment() {
 	float wmax = max(max(ws.x, ws.y), max(ws.z, ws.w));
 	int id = ws.x == wmax ? ids.x : (ws.y == wmax ? ids.y : (ws.z == wmax ? ids.z : ids.w));
 	float wp = dot(cw, vec4(equal(ids, ivec4(0))));     // the paint's weight
-	float mk = wp * metal_base * boost_w;               // the metallic base coat's weight (METAL_*)
+	float mk = wp * metal_base * metal_w;               // the metallic base coat's weight (METAL_*)
 	metal_l = vec4(0.0);
 	sun_hl = vec3(0.0);                                 // the sun's highlights, shadowed in light() (CAR_LIGHT_GLSL)
 	// roughness not blended but the largest weight's: a mix of smooth paint and rough trim passes through the middle
@@ -1229,7 +1230,7 @@ void fragment() {
 			}
 			EMISSION += boost_w * refl_k * e.z * graze.z * gf * smoothstep(sky_shape.y, sky_shape.z, gw_r.y) * gsk * gks;
 		}
-		if (boost_w > 0.0) {
+		if (boost_w > 0.0 || mk > 0.0) {
 			// car fill light (CAR_FILL): the ambient once more on side and down-facing faces turned from the sun
 			vec3 fn_w = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 			float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));
@@ -2067,6 +2068,12 @@ static func sky_level() -> float:
 func boost_weight() -> float:
 	return 0.0 if bool(sky.get("dark", false)) else pow(daylight, COAT_BOOST_FADE_POW)
 
+## The weight of the metallic base coat (METAL_*): boost_weight(), but it also stays in the evening scenes (sky.evening: LIGHT_SCENE
+## preset "evening"). They count as "dark" for the headlights and the lamps' cap, yet a low sun shines on the car; without the
+## flakes' lobe silver was a flat cream there. Night and overcast scenes: 0 as before.
+func metal_weight() -> float:
+	return pow(daylight, COAT_BOOST_FADE_POW) if bool(sky.get("evening", false)) else boost_weight()
+
 ## The knee level of the "Coat limit" for the sky the coat mirrors: coat_knee is in units of the horizon picture;
 ## with Reimagined's HDRI sky (sky_material has a panorama) × COAT_KNEE_HDRI.
 static func coat_knee_level() -> float:
@@ -2120,6 +2127,7 @@ func _set_coat_gain() -> void:
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_gain", g)
 		(l[0] as ShaderMaterial).set_shader_parameter("coat_knee", kn)
 		(l[0] as ShaderMaterial).set_shader_parameter("boost_w", bw)
+		(l[0] as ShaderMaterial).set_shader_parameter("metal_w", metal_weight())
 		(l[0] as ShaderMaterial).set_shader_parameter("fill_shape", Vector3(FILL_SHAPE.x, FILL_SHAPE.y, FILL_SUN))
 		(l[0] as ShaderMaterial).set_shader_parameter("graze_up", HORIZON_UP)
 
