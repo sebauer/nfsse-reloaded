@@ -130,7 +130,7 @@ const LAND_PITCH := 0.3
 ## ambient only. A car without a map is drawn as paint everywhere.
 ## Per class: roughness, specular (Godot SPECULAR, 0.5 = F0 4 %), metallic, clearcoat, clearcoat roughness,
 ## preview colour (--matview, the same colours as car_materials.py preview). The clear coat roughness is used by the
-## tunnel look and the light reflections only. Paint: a smooth base (roughness 0.15, panel "Paint roughness") whose specular path carries the
+## tunnel look and the light reflections only. Paint: a smooth base (roughness 0.03, panel "Paint roughness") whose specular path carries the
 ## clear coat (panel "Coat"; COAT_F0 below; the class's specular 0.1 is used by the tunnel look and the light
 ## reflections only) and a
 ## sun glint (COAT_SUN_RADIANCE); metallic flakes (FLAKES_DEFAULT);
@@ -303,7 +303,7 @@ const MAT_LOOK := {
 }
 const MAT_PARAMS := {
 	#           rough  spec  metal  coat  coat_rough  preview colour
-	"paint":  [0.15, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
+	"paint":  [0.03, 0.1, 0.0, 1.0, 0.05, Color8(40, 110, 255)],
 	"glass":  [0.1, 0.5, 0.0, 0.0, 0.0, Color8(0, 230, 230)],
 	"trim":   [0.85, 0.15, 0.0, 0.0, 0.0, Color8(255, 140, 0)],
 	"chrome": [0.3, 0.5, 0.8, 0.0, 0.0, Color8(255, 255, 255)],
@@ -379,7 +379,7 @@ const COAT_KNEE_HDRI := 2.5
 ## shows road and ground there; the picture's bottom rows played that part before).
 const SKY_GROUND_EST := 0.4
 ## How wide (radians per roughness) the sky picture is averaged where it stands for what a rough paint mirrors (env_est_soft,
-## 2026-12-27 with "Paint roughness" 0.15): the "Coat limit"'s estimate and the opponents' less blue sky (sky_swap).
+## 2026-12-27 with "Paint roughness" 0.15, since then 0.03): the "Coat limit"'s estimate and the opponents' less blue sky (sky_swap).
 const ENV_SOFT := 1.5
 ## Sun glint on the coat (Reloaded; Godot's own sun specular is a point at roughness 0): the sun's mirror
 ## image in the same coat, a gaussian lobe around the sun's mirror direction COAT_SUN_SIZE radians wide (the sun disc;
@@ -984,7 +984,6 @@ uniform vec4 flake = vec4(0.0, 0.6, 0.35, 0.004);   // "Metallic flakes", FLAKE_
 uniform float flake_tilt = 0.2;                      // FLAKE_TILT
 uniform float flake_spark = 0.25;                    // FLAKE_SPARK
 uniform vec3 cls_e[6];          // the art-directed values on Godot's path: roughness, specular, diffuse
-const float boost_w = 1.0;                           // (read by CarGlb on the branches corvette, nsx and supra; goes with their merge)
 uniform vec3 fill_amb = vec3(0.0);                   // CAR_FILL: ambient × car_fill (0 without a sun)
 uniform vec3 fill_shape = vec3(0.7, -0.3, 0.4);      // FILL_SHAPE, FILL_SUN
 uniform float paint_floor = 0.01;                    // PAINT_FLOOR

@@ -484,8 +484,8 @@ Lamp limit (the author, 2026-12-16: lamps in the paint must not get brighter). T
 (1) the lamp term above: under the Modern look (1.11.7: AgX, exposure 1.25) the same term stands out more than in
 Classic (brighter mid-tones), so `LAMP_REFLECT` = 0.8; (2) the probe mirrors the emissive lamps (tunnel lamps,
 street lamps, neon) in the coat. Until 2026-12-27 the coat's gain was therefore capped at 0.175 (`COAT_LAMP_GAIN`, the old f0 0.007 /
-f90 0.35) in tunnels and "dark" scenes. The owner took the cap out: it belonged to the sharp mirror, today's coat is soft ("Paint
-roughness" 0.15), and the share of blown-out paint pixels stays the same (GRAPHICS.md "The same paint in every scene"). The gain is now
+f90 0.35) in tunnels and "dark" scenes. The owner took the cap out: it belonged to the old paint with the painted sky on top, and at "Paint
+roughness" 0.15 as well as 0.03, and the share of blown-out paint pixels stays the same (GRAPHICS.md "The same paint in every scene"). The gain is now
 the same everywhere. The measurements below are from before that, for the lamp term. Measured (CY2 tunnel seg 636, chase near, 1600×900; the region where the
 lamp term adds > 8 / 255, 13432 px; sRGB luminance of the pixels, and of the lamp term alone = picture minus the same
 picture with `--lampreflect=0`):
@@ -1932,7 +1932,7 @@ Values per track: section 3.3.
 | "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.261-264 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track and the emissive lamps | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
 | "Reflections × k" | `CarMesh.reflect_strength` | 1.0 | 0 ... 2 | specular, coat, metallic, sun glint, flakes, tunnel look (not the lamp reflections since 2026-12-16) | - | panel, `--reflect=<k>` | - |
 | "Coat" | `CarMesh.coat_strength` | 1.0 | 0 ... 1 | paint clear coat | coat lobe of the lamp reflections too | panel, `--coat=<k>` | - |
-| "Paint roughness" | `CarMesh.paint_roughness` | 0.15 (0 until 2026-12-27: flat faces like mirrors) | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |
+| "Paint roughness" | `CarMesh.paint_roughness` | 0.03 (0 until 2026-12-27, then 0.15 for some hours: too matt) | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |
 | Soft sky of a rough paint | `ENV_SOFT` (`env_est_soft()`) | 1.5 | ≥ 0 | radians per roughness over which the sky picture is averaged for the "Coat limit" and the opponents' sky (`sky_swap`); 0 = the sharp picture shows in the paint | nothing at "Paint roughness" 0 | constant | ZR1 at CY1 seg 60 |
 | Material classes | `MAT_PARAMS` l.178 | rough / spec / metal / coat / coat rough per class | - | per class look and Fresnel F0 (0.16 × spec², metallic: texel colour) | lamp reflections and tunnel look use these | constant | `--matview` |
 | "Coat reflection" | `CarMesh.coat_sky_gain` (`COAT_SKY_GAIN`), `COAT_F0` | 3 = F0 0.12 ("probe at maximum", 2026-12-27; before 1.15, "+15 %" of d7b2906's 2; 1 = physical F0 0.04, f90 1; 34e35ca 1; before 2026-12-16 0.175 in these units) | 0 ... 3 (f90 = min(2k, 1)) | scenery / sky in the clear coat, Schlick Fresnel: 12 % head-on at 3, mirror at grazing | the same in every scene and in tunnels (until 2026-12-27 capped at 0.175 there, 1.4); × "Coat", "Reflections × k"; sharpness "Paint roughness" | panel, `--coatsky=<k>` | `vergleichB2_*.jpg` |

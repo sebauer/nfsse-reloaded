@@ -2185,7 +2185,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   by the texture); light = smooth plastic. Tyres: rubber matt, the rim's light grey texels a little metallic.
 - Clear coat (paint; rebuilt 2026-12-16 after the model of modern racing games): base coat = the paint colour
   (diffuse) with metallic flakes, on top a clear coat = a dielectric with Schlick Fresnel, F0 `COAT_F0` 0.04: 4 %
-  head-on, a near mirror at grazing angles, slightly soft ("Paint roughness", default 0.15 since 2026-12-27: at 0 the flat faces of the game's cars looked like mirrors). Not Godot's CLEARCOAT (it reflects
+  head-on, a near mirror at grazing angles, almost sharp ("Paint roughness", default 0.03, the owner's choice of 2026-12-27; 0.15 for some hours before that looked matt and spread the sun's glint into a large milky spot). Not Godot's CLEARCOAT (it reflects
   only the sky cubemap, is replaced inside the "Reflect scenery" probe by the probe's result, Godot 4.5
   `scene_forward_clustered.glsl`, and has no strength of its own). The coat rides on the paint's own specular path,
   which Godot feeds with the probe (the scenery: trees, signs, rock walls, tunnel walls, and the sky behind them)
@@ -2408,7 +2408,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     luminance 17.4 -> 8.5. In the sun (node 960) and in a tunnel (CY2 636) the picture is the same within the render noise.
 - The same paint in every scene (2026-12-27, the owner's decision). Until then most of the new car look was off in "dark" scenes (night,
   overcast, every T variant) and in tunnels: the coat at 0.175 instead of 3, no metallic base, the old glass, lens and wheel
-  and chrome values, no less blue sky. The reason was lamps in a paint that was a sharp mirror; at "Paint roughness" 0.15 the
+  and chrome values, no less blue sky. The reason was lamps in a paint that was a sharp mirror; with the soft shoulder of today's coat (coat limit, no painted sky) the
   share of blown-out paint pixels does not grow (table). Now nothing asks for the kind of scene but:
   - the car fill light and "Light in the shade" (with the mirrored ground), only where there is a sun (`SceneLight.sunny`: not "dark", or
     the preset "evening"). In the evening the fill does little (CL3 T 100: paint +0.3 ... 1.6 %), but keeps shaded dark paint from sinking.

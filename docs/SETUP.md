@@ -159,7 +159,7 @@ save the loading overlay at step n of the startup load, 1 = the first, then quit
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
-0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.15), `--coatsky=<k>` (scenery and sky
+0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.03), `--coatsky=<k>` (scenery and sky
 in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 3, 1 = physical; the same in every scene),
 `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.05, 0 = off, × 2.5 with the Reimagined HDRI sky;
 not deep in tunnels, not on the sun glint or lamps),
