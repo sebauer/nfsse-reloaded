@@ -29,6 +29,7 @@ var info := {}                 # the car's JSON, empty = no cockpit
 var tex := {}                  # shape name -> ImageTexture
 var car: CarModel
 var mirror_texture: Texture2D  # the rear view (a SubViewport of main.gd), drawn into the mirror rectangle
+var view_3d: Cockpit3D         # the 3D cockpit while it is shown (cockpit_3d.gd): this overlay then draws only the mirror
 var car_name := ""
 var hint := ""                 # why there is no cockpit (status line), "" = fine
 ## The game's map is on (GameHud.map_on, [0x4b988]). FACT (static reading): the gear lever routine 0x2e4f0 returns
@@ -180,11 +181,28 @@ func mirror_rect() -> Rect2:
 	return Rect2(a.position + Vector2(float(r[0]), float(r[1])) * k,
 			Vector2(float(r[2]) - float(r[0]) + 1.0, float(r[3]) - float(r[1]) + 1.0) * k)
 
+## The mirror in the 3D cockpit: the picture on the glass, or while that is not completely in the window a framed inset at the game's
+## place, at the window's right edge.
+func _draw_mirror_3d() -> void:
+	if mirror_texture == null: return
+	if not view_3d.glass.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), view_3d.glass_idx, view_3d.glass, PackedColorArray([Color.WHITE]),
+				view_3d.glass_uv, PackedInt32Array(), PackedFloat32Array(), mirror_texture.get_rid())
+		draw_polyline(Geometry2D.convex_hull(view_3d.glass), BORDER_COLOR, 1.5, true)     # a smooth edge
+		return
+	var r := mirror_rect(); var e := maxf(roundf(r.size.y / 24.0), 2.0)
+	r.position.x = screen_size().x - r.size.x - e
+	draw_rect(r.grow(e), BORDER_COLOR)
+	draw_set_transform(Vector2(r.end.x, r.position.y), 0.0, Vector2(-1, 1))
+	draw_texture_rect(mirror_texture, Rect2(Vector2.ZERO, r.size), false)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 func _process(_dt: float) -> void:
 	if car != null and car.gear != _gear_now: _gear_from = _gear_now; _gear_now = car.gear
 	if visible and loaded(): queue_redraw()
 
 func _draw() -> void:
+	if view_3d != null: _draw_mirror_3d(); return
 	var a := art_rect(); var w := screen_size()
 	# borders beside (or above and below) the 4:3 picture
 	if a.position.x > 0.0:
@@ -475,13 +493,13 @@ func reset_light() -> void:
 ## probe_every > 0; off, it costs nothing).
 func update_light(dt: float, sl: SceneLight, cam: Camera3D) -> void:
 	if sl == null or cam == null: return
-	var on := visible and light_strength > 0.0 and probe_every > 0 and probe_vp != null
+	var on := visible and view_3d == null and light_strength > 0.0 and probe_every > 0 and probe_vp != null
 	if not on:
 		if probe_vp != null: probe_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		if _probe_frames > 0: _probe_gen += 1      # results still on their way are stale
 		_probe_frames = 0; _probe_due = false
 		if light_strength <= 0.0: dash_mod = Color.WHITE; instr_mod = Color.WHITE
-		if not visible: return
+		if not visible or view_3d != null: return
 	var snap := _light_snap or dt <= 0.0 or dt > 0.5
 	_light_snap = false
 	var n := probe_root.global_transform.basis.z.normalized() if probe_root != null else probe_normal(cam)

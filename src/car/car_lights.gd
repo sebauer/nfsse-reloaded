@@ -461,7 +461,7 @@ func setup(m: CarMesh, with_spots := true, prop_shadows := true) -> void:
 			s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
 			s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 			s.light_projector = profile
-			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
+			s.shadow_enabled = true; s.shadow_caster_mask = CarMesh.CAR_LAYER | Cockpit3D.LAYER | HEAD_SHADOW_LAYER
 			s.shadow_bias = HEAD_SHADOW_BIAS; s.shadow_normal_bias = HEAD_SHADOW_NORMAL_BIAS; s.shadow_blur = HEAD_SHADOW_BLUR
 			s.visible = false
 			add_child(s); head.append(s)

@@ -111,6 +111,7 @@ var listen_t := 1.0                # the ease 0 ... 1 (1 = on the target)
 var listen_last := Vector3.ZERO    # last frame's target (body frame)
 var listen_snap := true            # the next frame puts the listener on its target at once (start-up, _reset)
 var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera mode 0)
+var cockpit_3d := Cockpit3D.new()   # its modelled interior, for cars that have one (cockpit_3d.gd)
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
@@ -864,8 +865,8 @@ func _load_body(car_id: String) -> String:
 		if c != snd: body.remove_child(c); c.queue_free()     # the car's sound voices stay
 	car_mesh = CarMesh.create(car_id); skids.end(SKID_KEY)
 	if car_mesh != null:
-		body.add_child(car_mesh); car_lights.setup(car_mesh, true); return ""
-	car_lights.setup(null)
+		body.add_child(car_mesh); car_lights.setup(car_mesh, true); cockpit_3d.attach(car_mesh, car); return ""
+	car_lights.setup(null); cockpit_3d.attach(null, car)
 	_build_box()
 	return "No 3D model for %s, box placeholder (python3 toolkit/nfsse/cfm.py export <CARFAMS> gamedata/cars/model)" % car_id
 
@@ -1544,8 +1545,8 @@ func _build_cockpit() -> void:
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = cam.far; mirror_vp.add_child(mirror_cam)
-	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
-	cockpit.mirror_texture = mirror_vp.get_texture()
+	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS & ~Cockpit3D.LAYER
+	cockpit.mirror_texture = mirror_vp.get_texture(); cockpit_3d.cockpit = cockpit
 	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
 
 func _build_ui() -> void:
@@ -1852,6 +1853,7 @@ func _build_ui() -> void:
 	TrackLights.add_controls(g_lamps, g_light_adv)
 	track_mat.add_glow_control(g_lamps, g_road)
 	CarLights.add_controls(g_car_l, g_light_adv)
+	Cockpit3D.add_control(g_cockpit)
 	Cockpit.add_controls(g_cockpit)
 	post.add_look_controls(g_look, g_post_adv)
 	post.add_exposure_control(g_look)
@@ -2719,7 +2721,7 @@ func _set_inspect(on: bool) -> void:
 func _inspect_view() -> void:
 	if cam_view_key != Vector2i(-2, 0): cam_view_key = Vector2i(-2, 0); post.camera_cut()
 	look_back_t = 0.0; listen_at_cam = false
-	body.visible = true; cockpit.visible = false
+	body.visible = true; cockpit.visible = false; cockpit_3d.show(false)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	snd.in_car = sound_view == 1; snd.closed_cabin = sound_view == 1; snd.seat_x = 0.0
 	if road != null: cam_seg = car.segment
@@ -2780,6 +2782,9 @@ func _process(dt: float) -> void:
 		for w in body.get_children():
 			if w.name.begins_with("wheel_f"): w.rotation.y = deg_to_rad(car.steer_eff * 360.0 / 256.0)
 	_car_lights(fdt)
+	if cockpit_3d.on:
+		cockpit_3d.place(cam.transform)
+		for g in car_lights.glare: g.visible = false     # as with the body hidden
 	hud_text_wait -= dt
 	if not debug_overlay.visible: hud_text_wait = 0.0      # off (F3): not built, fresh when it is switched on
 	elif hud_text_wait <= 0.0 or loading.shot_path != "":   # (--shot: the picture's own frame)
@@ -2921,8 +2926,8 @@ func _update_camera(dt: float, rh: float) -> void:
 		cam_view_key = Vector2i(mode, int(bumper)); post.camera_cut()
 	look_back_t = move_toward(look_back_t, 1.0 if back and chase else 0.0, dt / LOOK_BACK_TIME)
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
-	body.visible = not inside
-	cockpit.visible = mode == CAM_COCKPIT and not bumper
+	cockpit.visible = mode == CAM_COCKPIT and not bumper     # also with the 3D cockpit
+	body.visible = cockpit_3d.show(cockpit.visible) or not inside
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
 	snd.closed_cabin = cockpit.visible if sound_view == 0 else sound_view == 1   # not the bumper cam / look-back
@@ -2953,6 +2958,7 @@ func _update_camera(dt: float, rh: float) -> void:
 			return
 		var o: Vector3 = GAME_CAMS[mode][1]
 		if mode == CAM_COCKPIT: o.y = float(car.pbs.get("menu_36c", o.y))   # eye height PBS 0x36c (0x147b2)
+		if cockpit_3d.on: o = cockpit_3d.eye
 		cam.position = body.position + cb * o
 		listen_at_cam = true
 		# the view angles get offsets the position does not (camera +0x5c / +0x64, 0x1378c ... 0x137ee):
@@ -3083,7 +3089,7 @@ func _place_listener(dt: float) -> void:
 ## Start camera of the race simulation (race_start.gd, the game's camera mode 8): from 38 m behind and 9 m up
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
 func _start_camera() -> void:
-	body.visible = true; cockpit.visible = false
+	body.visible = true; cockpit.visible = false; cockpit_3d.show(false)
 	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	snd.in_car = false if sound_view == 0 else sound_view == 1
 	snd.closed_cabin = false if sound_view == 0 else sound_view == 1
@@ -3129,8 +3135,9 @@ func _game_projection(mode: int) -> void:
 ## The mirror's viewport gets the size of the mirror rectangle in window pixels; its camera sits at the driver's
 ## eye and looks back (Cockpit draws the picture reversed left to right).
 func _update_mirror() -> void:
-	var r := cockpit.mirror_rect()
-	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
+	var r := cockpit_3d.fit_mirror(cam) if cockpit_3d.on else Vector2.ZERO
+	if r == Vector2.ZERO: r = cockpit.mirror_rect().size
+	var sz := Vector2i(maxi(roundi(r.x), 1), maxi(roundi(r.y), 1))
 	if mirror_vp.size != sz: mirror_vp.size = sz
 	mirror_cam.transform = Transform3D(cam.basis * Basis(Vector3.UP, PI), cam.position)
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon

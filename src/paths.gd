@@ -23,6 +23,10 @@ const DISC := "res://assets/disc"
 static func car_json(id: String) -> String:
 	return "%s/%s.json" % [CARS, id]
 
+## The optional interior of car `car` (cockpit_3d.gd) beside the own models of folder `glbs` (CAR_GLBS, or --carglb's).
+static func cockpit_glb(glbs: String, car: String) -> String:
+	return "%s/cockpit/%s.glb" % [glbs, car]
+
 static func track_dir(track: String) -> String:
 	return "%s/%s" % [TRACKS, track]
 

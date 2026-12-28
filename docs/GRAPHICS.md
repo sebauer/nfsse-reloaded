@@ -2648,6 +2648,28 @@ missing) is reported once and the game's model stays. What a model has to look l
   keep theirs: their textures are painted darker below.
 - Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
 
+### 3D cockpit
+
+Reloaded only (2026-12-28, pilot: DVIPER). The cockpit view with a modelled interior instead of the game's dashboard picture, for a car with
+`gamedata/cars/reloaded/cockpit/<CAR>.glb` (ignored by git; with `--carglb=<directory>`: `<directory>/cockpit/<CAR>.glb`) whose own
+model is drawn ("New car models" on). Otherwise the 2D cockpit; a file that cannot be used is reported once.
+
+- Panel: Lighting → Cockpit → "3D cockpit" (default on, no reload). `--cockpit3d=off`: the 2D cockpit.
+- Code: `src/car/cockpit_3d.gd`. Frame of the GLB: that of the car's own model. Nodes: `cockpit_static`; `steering_wheel` (turns about its z,
+  + = left); `needle_speed`, `needle_rpm` (about their z, 0 = 12 o'clock) with the extras `speed_deg` (degrees clockwise per
+  10 mph) and `rpm_deg` (per dial step); `mirror_glass` (UV 0 ... 1, u from the driver's left to the right, v down); `eye`.
+- Camera: the game's angles, fov and centre row; only the eye is the GLB's. The view fills the window, without borders.
+- Placement: interior and body are placed against the camera, not by the suspension (`place`), so the cabin stands still in the
+  picture. The shader takes each part's place in the view as a constant (`at_view`): AL1 is 10 km long, there a 32-bit world position has
+  steps of 1 mm, which is about two pixels on the wheel.
+- The car's own model is shown too, without the parts in `HIDDEN_NODES` and `HIDDEN_SURFACES`. In this view it and the interior are on
+  `Cockpit3D.LAYER`: they cast shadows, the mirror and the reflection probe do not see them.
+- Mirror: the picture of the 2D cockpit, drawn over the glass while all of it is in the window (wider than about 2.85:1), else as a
+  framed inset at the game's place.
+- Tuning: `WHEEL_RATIO` (degrees per steering unit, the art's 22 at 19), `AMBIENT`, `LIFT`, `METAL`, `SPECULAR` (light in the cabin),
+  `FACE_GLOW`, `NEEDLE_GLOW` (gauges at night), `MIRROR_PX`. The 2D cockpit's light settings do nothing here.
+- Missing: radar detector, moving gear lever.
+
 ### Car lights
 
 Reloaded only (the game has no car lights; 2026-12-06, to be checked by the author in the game): `car_lights.gd`.

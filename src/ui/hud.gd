@@ -414,9 +414,9 @@ func _draw() -> void:
 		draw_set_transform(o + tp * (1.0 - es) * k, 0.0, Vector2(k, k) * es)
 		_tach()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var in_cockpit := not exterior and cockpit != null and cockpit.loaded()
-	_map.visible = map_on and road != null and (in_cockpit or exterior)
-	_board.visible = exterior
+	var in_cockpit := _over_dash()
+	_map.visible = map_on and road != null and (in_cockpit or exterior or cockpit != null and cockpit.view_3d != null)
+	_board.visible = not in_cockpit
 	if _map.visible and in_cockpit:
 		# cockpit view: the buffer sits at (518, 304) of the dashboard art and scales with it (cockpit.gd
 		# art_rect: 4:3, centred); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels
@@ -700,11 +700,15 @@ func _tach() -> void:
 
 # --- map (all views; board outside the cockpit, darkened dashboard in it), drawn by the clipping child _map ---
 
+## Whether the map lies on the 2D cockpit's dashboard (not in the 3D cockpit, which has the board as outside).
+func _over_dash() -> bool:
+	return not exterior and cockpit != null and cockpit.loaded() and cockpit.view_3d == null
+
 ## Drawn in window pixels (Reloaded): under a scale the antialiased edges would be scaled too.
 func _draw_map() -> void:
 	if road == null or car == null: return
 	var k := _map_k
-	if not exterior and cockpit != null and cockpit.loaded():
+	if _over_dash():
 		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it
 		var dash: Texture2D = cockpit.tex.get("dash")
 		if dash != null:

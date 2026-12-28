@@ -36,6 +36,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light. The beams light up tunnels and covered roads more brightly, and cars in front are lit without glaring white.
 - **Particle effects:** tire smoke, plus dust and small stones kicked up on gravel shoulders and a fine spray of snow crumbs on snow.
 - **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
+- **3D cockpit:** the Viper has a modelled interior that fills widescreen windows.
 - **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings and the sun.
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
