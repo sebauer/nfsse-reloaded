@@ -159,13 +159,14 @@ save the loading overlay at step n of the startup load, 1 = the first, then quit
 `--hardshadows` (soft shadows off), `--softness=<k>` (shadow blur × k, 0 ... 2, default 0.65), `--shadowdist=<m>`
 (sun shadow range, 80 ... 500 m, default 500), `--staticprops` (animated props off), `--nosea` (CL1 / CL3: the game's painted sea strip instead of water to the horizon; `--sea` = on, the default; panel "Sea", docs/GRAPHICS.md "Sea"), `--nocarmat` (car materials off: the game's unlit car), `--noscenery`
 (car reflects only the sky, not the scenery), `--reflect=<k>` (car reflection strength, 0 ... 2), `--coat=<k>` (the paint's clear coat,
-0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0), `--coatsky=<k>` (scenery and sky
-in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 1.15, 1 = physical; capped at 0.175 in tunnels and dark scenes),
-`--skyboost=<k>` (extra sky above the horizon line in the clear coat, 0 ... 3, default 0.225, 0 = off; off in tunnels and
-dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.12, × 2.5 with the Reimagined HDRI sky, 0 = off;
+0 ... 1, default 1), `--roughness=<k>` (the paint's base roughness under the coat, 0 ... 1, default 0.15), `--coatsky=<k>` (scenery and sky
+in the clear coat, × its Fresnel F0 0.04, 0 ... 3, default 3, 1 = physical; capped at 0.175 in tunnels and dark scenes),
+`--skyboost=<k>` (extra painted sky above the horizon line in the clear coat, 0 ... 3, default 0 = off; off in tunnels and
+dark scenes), `--coatknee=<k>` (soft limit on bright sky and scenery in the clear coat, 0 ... 1, default 0.05, 0 = off, × 2.5 with the Reimagined HDRI sky;
 daylight only, not on the sun glint or lamps),
 `--sunglint=<k>` (the sun's highlights on the car: coat glint, glass, chrome; × after their soft limit, 0 ... 3, default 1), `--flakes=<k>` (metallic flakes in the paint,
-0 ... 1, default 0.3, 0 = off), `--lampreflect=<k>` (track lamps reflected by the car, 0 ... 1, default 0.8; not × the
+0 ... 1, default 0.3, 0 = off), `--metalbase=<k>` (metallic base coat and less blue sky in the reflections, 0 ... 1, default 1, 0 = off),
+`--carshade=<k>` (the car's fill light where no sun reaches the road around it, 0 ... 1, default 0.55, 1 = as in the sun), `--lampreflect=<k>` (track lamps reflected by the car, 0 ... 1, default 0.8; not × the
 reflection strength), `--matview` (car material classes in flat colours), `--print-fps` (with `--shot`: vsync off, prints the mean FPS from frame 61 to the shot).
 Screenshot runs (`--shot`) start in D, every other start in N.
 

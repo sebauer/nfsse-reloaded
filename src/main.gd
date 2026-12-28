@@ -130,6 +130,7 @@ var results_shown := false     # opened once per race
 var crash_cam := CrashCamera.new()  # the game's camera mode logic around a crash: modes 13, 10 / 11 (crash_camera.gd)
 var scene_light: SceneLight   # Reloaded: sun, ambient, bloom, haze per track and their panel rows (scene_light.gd)
 var sun: DirectionalLight3D  # = scene_light.sun
+var car_shade: CarShade      # sun or shade around the cars (car_shade.gd)
 var post: PostFx              # Reloaded: anti-aliasing, ambient occlusion, eye adaptation, colour grade (post_fx.gd)
 var sdfgi: Sdfgi             # Reloaded: dynamic global illumination (sdfgi.gd, --nosdfgi)
 var track_mat := TrackMaterial.new()   # Reloaded: the track shader, emissive lights, far glow (track_material.gd)
@@ -797,6 +798,8 @@ func _build_world() -> void:
 	scene_light.coat_sun_changed.connect(func() -> void: reimagined_horizon.set_sky(reimagined, scene_light))
 	scene_light.coat_sun_changed.connect(func() -> void: track_water.set_sky(_sky_pic(), scene_light))   # the sea's sun
 	scene_light.build(e); sun = scene_light.sun     # light part of the environment, the sun and the coat's sun
+	car_shade = CarShade.new(); car_shade.name = "car_shade"; add_child(car_shade); car_shade.setup(sun)
+	scene_light.sun_moved.connect(car_shade.restart)       # (after the props' shadow copies were turned)
 	post = PostFx.new(); post.name = "post_fx"; add_child(post); post.scene_light = scene_light
 	post.build(e); post.add_viewport(get_viewport())    # MSAA / SMAA of the main view (the mirror: _build_cockpit)
 	sdfgi = Sdfgi.new(self); add_child(sdfgi)
@@ -1308,6 +1311,7 @@ func _set_horizon(base: String, std_base: String = "") -> bool:
 		sky_horizon = Sky.new(); sky_horizon.sky_material = sm
 	var m := sky_horizon.sky_material as ShaderMaterial
 	var top := img.get_pixel(0, 0); var bottom := img.get_pixel(img.get_width() - 1, img.get_height() - 1)
+	img.generate_mipmaps()               # for the soft sky of a rough car paint (CarMesh ENV_SOFT); the sky itself is drawn without
 	m.set_shader_parameter("horizon", ImageTexture.create_from_image(img))
 	# as Color, not Vector3: only a Color gets the sRGB -> linear conversion of a source_color uniform. As a
 	# Vector3 the fill came out lighter than the picture's own first rows, a visible arc above the picture.
@@ -2217,7 +2221,8 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
 ## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
 ## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
-## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>) and "Lamp reflections" 0 ... 1
+## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>), "Light in the shade" 0 ... 1 (--carshade=<k>), "Metallic base" 0 ... 1
+## (--metalbase=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	var args := OS.get_cmdline_user_args()
@@ -2235,6 +2240,8 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
 		if a.begins_with("--lampreflect="): CarMesh.lamp_reflect = clampf(float(a.substr(14)), 0.0, 1.0)
 		if a.begins_with("--carfill="): CarMesh.car_fill = clampf(float(a.substr(10)), 0.0, 2.0)
+		if a.begins_with("--carshade="): CarMesh.car_shade = clampf(float(a.substr(11)), 0.0, 1.0)
+		if a.begins_with("--metalbase="): CarMesh.metal_base = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a.begins_with("--horizon="): CarMesh.horizon_gain = clampf(float(a.substr(10)), 0.0, 2.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
@@ -2259,13 +2266,13 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
 	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
-			"Scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
+			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
 			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
 	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
-			"Extra sky above the horizon line in the clear coat (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
+			"Extra painted sky above the horizon line in the clear coat (%.2f = default, 0 = off); it knows no trees or hills.\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
 			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the clear coat (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the clear coat, and on the sky in glass and lenses (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
@@ -2273,11 +2280,17 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
 			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
 	_look_slider(box, "Horizon in coat", CarMesh.horizon_gain,
-			"Sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
+			"Painted sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off);\nit knows no trees or hills. Off in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
 			func(v: float) -> void: CarMesh.horizon_gain = v; refresh.call(), 2.0)
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
+	_look_slider(box, "Light in the shade", CarMesh.car_shade,
+			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun, also for the road the car mirrors). Only with the metallic base" % CarMesh.CAR_SHADE,
+			func(v: float) -> void: CarMesh.car_shade = v)
+	_look_slider(box, "Metallic base", CarMesh.metal_base,
+			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
+			func(v: float) -> void: CarMesh.metal_base = v; refresh.call())
 	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
 			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
 			func(v: float) -> void: CarMesh.lamp_reflect = v; refresh.call())
@@ -2745,6 +2758,7 @@ func _process(dt: float) -> void:
 		results.open(); results_shown = true
 	_place_panels()                                         # below the HUD's bar (start lights, F8)
 	_tunnel_light(fdt)
+	_car_shade(fdt)
 	if lighthouse != null: lighthouse.update(fdt, scene_light.haze_now)   # after the fog's place (_tunnel_light)
 	if paused: pass                                    # paused: the body as it was
 	elif car_mesh != null: car_mesh.update(car, dt)    # lean, suspension, wheels, brake lights
@@ -3148,6 +3162,14 @@ func _tunnel_light(dt: float) -> void:
 		car_mesh.set_lights(track_lights.refl_ps, track_lights.refl_cl, n)
 		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
 		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
+
+## Sun or shade around every car (CarShade), for the light of its paint ("Light in the shade").
+func _car_shade(dt: float) -> void:
+	var cars := []
+	if car_mesh != null: cars.append([car_mesh, car])
+	for o: Opponent in opponents:
+		if o.mesh != null and o.road != null: cars.append([o.mesh, o.car])
+	car_shade.update(dt, road, cars)
 
 ## The car's lights (car_lights.gd): headlights by "Headlights" (Auto: the scene's "dark" flag, else the tunnel switch
 ## of the car's own segment, CarLights.auto_update in _car_lights), brake lights by the pedal; then the lamp-facing
