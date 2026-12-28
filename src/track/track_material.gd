@@ -378,7 +378,9 @@ func apply_to(root: Node, track: String, variant: String, road: TrackRoad = null
 				if cm.has_meta("road") and not cm in road_mats: road_mats.append(cm)
 				dn[bm] = cm
 			if not dn.has(bm):
-				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				# the road never has holes: a few stray see-through texels (CY1 T: 0.5 %) would send it, with alpha to coverage,
+				# to the transparent pass, drawn over the tyre smoke and the skid marks
+				var cut := bm.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR and not is_road
 				var e: Dictionary = emit.get(bm.resource_name, {})
 				var glow := not e.is_empty()
 				var key := int(cut) + 2 * int(glow) + 4 * int(is_road)
