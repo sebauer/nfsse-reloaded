@@ -229,6 +229,12 @@ func art_rect() -> Rect2:
 	var sz := ART_SIZE * minf(w.x / ART_SIZE.x, w.y / ART_SIZE.y)
 	return Rect2((w - sz) * 0.5, sz)
 
+## Art pixels the HUD map moves outwards (hud.gd): with the side art to the window's right edge, at most to the art's end.
+func map_shift() -> float:
+	if not sides_shown(): return 0.0
+	var a := art_rect()
+	return minf(a.position.x * ART_SIZE.x / a.size.x, side_w)
+
 ## [x0, y0, x1, y1], corners inclusive (toolkit/docs/FORMATS.md), as a rectangle.
 static func _corners(r: Array) -> Rect2:
 	return Rect2(float(r[0]), float(r[1]), float(r[2]) - float(r[0]) + 1.0, float(r[3]) - float(r[1]) + 1.0)

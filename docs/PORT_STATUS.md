@@ -666,7 +666,8 @@ the game:
   on / off like the game's map key (one flag for all views, on at the start; with the map on the cockpit's gear
   lever is not animated, as in the game). Background: outside the cockpit the board (the game: the dithered bitmap `mpbd`
   at (2, 2) of the buffer; Reloaded: a smooth gradient, `hud_map_board.gdshader`), in the cockpit view the dashboard art under it darkened twice by 0.6; a 2-pixel grey frame round the
-  buffer. In the cockpit view it scales with the dashboard art (no HUD scale). The map itself (the game): heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  buffer. In the cockpit view it scales with the dashboard art (no HUD scale); with the cockpit side art it sits at the window's
+  right edge (Reloaded). The map itself (the game): heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
   white lines (TR1: 13.5 nodes, 0x32074) from 29 steps behind to 30 ahead, open roads only up to 60 nodes past the
   finish (EXE table 0xaab4), a red finish line across the road; the racers (player slot 0, opponent slot 1) as a
   dot in the slot's palette colour under the ring `pos1` at their node, or as an arrow (`aro1` bottom = behind,
