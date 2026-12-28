@@ -930,7 +930,7 @@ func add_control(box: VBoxContainer, reload: Callable) -> void:
 	var lrow := HBoxContainer.new(); box.add_child(lrow); lrow.add_child(ll); lrow.add_child(_look_opt)
 	_fill_look_options({}, "", false)
 
-## Off without a reload (the Rebuilt look has just been switched on, rebuilt_world.gd).
+## Off without a reload (the Reimagined look has just been switched on, reimagined_world.gd).
 func switch_off() -> void:
 	enabled = false
 	if _check != null: _check.set_pressed_no_signal(false)

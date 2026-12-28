@@ -1605,7 +1605,7 @@ Cost: the vignette is one in-place compute pass (negligible); AgX costs the same
 
 #### 1.11.8 Road gloss and road reflections (track_material.gd `ROAD_*`, road_reflections.gd, 2026-12-16; rough sheen and grain 2026-12-27)
 
-Reloaded only: Classic, Remastered and Rebuilt. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
+Reloaded only: Classic, Remastered and Reimagined. The road is dry, stony asphalt. It mirrors nothing: sky, a low sun and the lamps lay a broad sheen on it, stronger
 towards grazing views, and its stones break that sheen up near the camera. The owner's words: a rough structure and yet a
 diffuse reflection. A first version of 2026-12-27 (edd66d6: roughness down to 0.12, a water film on CL3 T and in CY1's tunnel, traced
 outlines of rock, lamps and tail lights) looked wet and was dropped. TR4 keeps its flat road of 2026-12-17.
@@ -1623,7 +1623,7 @@ take `TRACK_LIGHT` with the slot empty (matte). Remastered (`--remastered`, GRAP
 reflections (`TrackMaterial.ROAD_FUNCS`); its asphalt's own roughness and normal map are the grain there, without the stones.
 
 **Roads with their own grain** share two more pieces: `ROAD_OWN` (fragment: roughness map -> gloss, tag, `m_rough`) and `ROAD_GLOW` (the sheen on that
-roughness and normal, in `TRACK_LIGHT`'s slot). Remastered's strips use them, and so does Rebuilt's road (docs/REBUILT.md): `corridor.gdshader` is one
+roughness and normal, in `TRACK_LIGHT`'s slot). Remastered's strips use them, and so does Reimagined's road (docs/REIMAGINED.md): `corridor.gdshader` is one
 surface from wall to wall and only its asphalt is road. `TrackMaterial.with_road(code, mean)` puts the shared road into such a shader file: it defines `ROAD_LIT`,
 fills in `ROAD_OWN` and appends `light()`; the shader scales `road_s` by its share of asphalt and keeps everything else at 0.95 or below. There the sun and
 the lamps keep Lambert's diffuse, as the ground beyond the walls has it, and what is not road keeps Godot's own highlight (`plain`). The material joins `road_extra`, so all panel knobs reach
@@ -1648,7 +1648,7 @@ At 7.5 cm they read as cobbles, at 3 cm with hard edges as a mosaic. Every size 
 **The tag.** The reflection pass sees no material, only depth and Godot's normal-roughness buffer. `ROUGHNESS` of the
 road is therefore only a tag (the diffuse uses roughness 1 in `light()`): one of the five values 126 ... 122 of 255 = the gloss
 from one end of `road_tag_range` to the other (`ROAD_GRAIN_GLOSS`; `ROAD_GRAIN_OWN` 0.2 ... 1.8 with Remastered, whose roughness map is its grain), dithered between them; the pass averages a pixel with its four neighbours. Everything else must stay off those
-values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Remastered and Rebuilt, the water and the car paint
+values: 127 (roughness 1) or at most 121 (0.95). So the ground, plants and props of Remastered and Reimagined, the water and the car paint
 are held at 0.95 or below. `StandardMaterial3D` props with a roughness texture cannot be held; the pass takes only surfaces less than about 45°
 from level (`LEVEL_MIN` 0.7) with a road neighbour. The tag survives MSAA (checked with 4x: the resolve picks one sample, it does not
 average). `SPECULAR` stays 0: Godot's own path would show SDFGI's coarse voxels instead of the sky.

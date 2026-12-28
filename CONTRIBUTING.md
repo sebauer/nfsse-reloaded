@@ -26,9 +26,9 @@ Rules:
 
 | folder | contents |
 |---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `remastered/`, `rebuilt/`, `audio/`, `fx/`, `ui/`, `debug/`) |
-| `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `rebuilt/` |
-| `assets/` | fonts, effect shaders and textures, the models and textures of Remastered |
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `reimagined/` |
+| `assets/` | fonts, effect shaders and textures, the models and textures of Remastered and Reimagined |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
 | `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
 | `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
@@ -45,3 +45,14 @@ for f in $(grep -l generator_parameters gamedata/tracks/*/*.png.import); do rm "
 rm -r .godot
 godot --headless --path . --import
 ```
+
+A clone or a branch from before 2026-12-28, when the looks were renamed (Reimagined -> Remastered, then Rebuilt -> Reimagined). Pull or merge
+first; Git follows the renames in this order, so new files of a branch end up under their old names: sort them in by hand, `reimagined` first. Then
+
+```
+mv gamedata/tracks/CL1/rebuilt gamedata/tracks/CL1/reimagined      # only if you have built that world
+godot --headless --path . --import
+```
+
+Assets keep their `.import` files: one that you move by hand needs its new path in `source_file`, `path` and `dest_files` (the number in the name is the
+md5 of the `res://` path) and keeps its `uid` and `[params]`. The folder `reimagined_cache` in Godot's user data is no longer used and can be deleted.

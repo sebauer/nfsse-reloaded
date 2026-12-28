@@ -312,7 +312,7 @@ const ROAD_SPECULAR := """
 		if (road_s > 0.0) se = mix(se, road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz)), road_s);
 		SPECULAR_LIGHT += se;
 """
-## A road that brings its own grain: its texture's roughness and normal map (Remastered's road strips, Rebuilt's corridor).
+## A road that brings its own grain: its texture's roughness and normal map (Remastered's road strips, Reimagined's corridor).
 ## ROAD_OWN, in fragment(): from `rough` (the roughness here, about ROAD_OWN_MEAN on average: road_own) and `world_p` the gloss, the tag
 ## and `m_rough` (a varying) for ROAD_GLOW, in TRACK_LIGHT's slot: road_glow on that roughness and normal.
 const ROAD_OWN := """	road_s = 0.0; road_film = 0.0; road_g = 1.0;
@@ -333,7 +333,7 @@ const ROAD_GLOW := """		if (road_s > 0.0 && cndl > 0.0) {        // the broad gl
 			float rs = ra2 / (PI * rd * rd) * 0.25 / ((cndl * (1.0 - rk) + rk) * (cndv * (1.0 - rk) + rk)) * (0.04 + 0.96 * schlick5(cldh)) * cndl;
 			SPECULAR_LIGHT += road_s * road_glow(LIGHT_COLOR * ATTENUATION, rs, kd, LIGHT_IS_DIRECTIONAL ? 1.0 : SPECULAR_AMOUNT, LIGHT_IS_DIRECTIONAL, dot(LIGHT, VIEW_MATRIX[1].xyz));
 		}"""
-## A road shader kept as a file (Rebuilt's corridor.gdshader; any other whose road is only a part of its surface) with the shared road in it: the define
+## A road shader kept as a file (Reimagined's corridor.gdshader; any other whose road is only a part of its surface) with the shared road in it: the define
 ## ROAD_LIT, road_funcs(), "ROAD_OWN" and "ROAD_MAIN" in it filled in (inside #ifdef ROAD_LIT: the file alone compiles without), and TRACK_LIGHT's
 ## light() behind it: the headlights as on every track surface, the sun and the lamps with Lambert's diffuse (Godot's default, as what lies
 ## beside such a road has it) and ROAD_GLOW. Beside the road (road_s 0; the shader scales it) and in the car's probe they get Godot's own highlight for

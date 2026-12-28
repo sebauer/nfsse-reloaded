@@ -3,12 +3,12 @@ extends SceneTree
 ## probe's drive, src/debug/perf_probe.gd: no physics, no steering) and every drawn frame is written as a picture, for
 ## verify/flashes.py (flashes and pops) or for a video. Unlike --write-movie it films at any window size. Needs a renderer:
 ##
-##   Godot --path . --fixed-fps 60 --resolution 3840x1080 -s res://verify/film.gd -- --track=CL1 --rebuilt --seg=300 --speed=150 \
+##   Godot --path . --fixed-fps 60 --resolution 3840x1080 -s res://verify/film.gd -- --track=CL1 --reimagined --seg=300 --speed=150 \
 ##         --nopanel --nodebug --nodebugmap --nohud --perf=base --perfsize=3840x1080 --perfframes=900 --film=<folder>
 ##   --film=<folder>       the pictures: f00000.jpg ... (made if missing), and nodes.txt: the road node of every frame
-##   --filmhide=a,b,...    hides suspects: names of materials (rb_glass ...) or the starts of node names of the Rebuilt world
+##   --filmhide=a,b,...    hides suspects: names of materials (rb_glass ...) or the starts of node names of the Reimagined world
 ##   --filmfull            everything in its full version at any distance (the reference for flashes.py --truth; slow)
-##   --filmset=k=v,...     sets a shader parameter on every material of the Rebuilt world, e.g. --filmset=gust=0
+##   --filmset=k=v,...     sets a shader parameter on every material of the Reimagined world, e.g. --filmset=gust=0
 ##
 ## Then: ffmpeg -framerate 60 -i <folder>/f%05d.jpg -c:v libx264 -crf 18 -pix_fmt yuv420p clip.mp4
 const WARM := 122                      # the probe's own warm-up and settling frames: the car only starts to move then
@@ -36,7 +36,7 @@ func _process(_d: float) -> bool:
 	return false                       # (the probe ends the run)
 
 func _switch() -> void:
-	var w: RebuiltWorld = main.rebuilt
+	var w: ReimaginedWorld = main.reimagined
 	if w == null or w.root == null: return
 	for h in hide:
 		if h.begins_with("rb_"):

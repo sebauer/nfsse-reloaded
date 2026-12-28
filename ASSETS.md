@@ -142,9 +142,9 @@ python3 build_assets.py --game <game folder> --only upscale --tracks CL1 --reale
 | `assets/tyre/side.png`, `tread.png`, `side_blur.png`, `tread_blur.png`: sidewall and tread of the own car models' tyres (slopes in R and G, brightness in B, linear), and the same averaged around the tyre for fast wheels | own work: drawn by the script, no game data and no real maker's design; CC BY-NC-SA 4.0 (`LICENSE-assets`). The lettering is set in Russo One, slanted (SIL Open Font License 1.1, see below) | `tools/tyre_texture.py` | `car_glb.gd` |
 | `assets/disc/plain_col.png`, `plain_dat.png`, `drilled_col.png`, `drilled_dat.png`: the own car models' brake discs, unrolled around the axle, plain and drilled (`_col` color; `_dat` slopes in R and G, bare steel in B, linear) | own work: drawn by the script, no game data and no photo; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/disc_texture.py` | `car_glb.gd` |
 | `assets/remastered/props/palm/palm.gltf`, `palm.bin`: the palm of Remastered (trunk + fronds, 7 500 triangles); `palm_impostor.png`, `palm_octa_*.webp`, `palm_octa.json`: its far pictures (`tools/bake_impostors.gd`, 0.9 MB) | own work: generated, no game data and no third-party mesh (its bark textures are Poly Haven's, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/make_remastered_props.py palm assets/remastered/props/palm` | `remastered_props.gd` |
-| `assets/rebuilt/banners/banners_diff.webp`: the painted cloth at the finish of the Rebuilt look (0.1 MB) | own work: painted by a script, own letters; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/make_prints.py` | `cloth.gdshader` |
-| `assets/rebuilt/prints/prints_diff.webp`, `prints.json`: mural, posters, stickers and shelves of the shops of the Rebuilt look (0.2 MB) | own work: painted by a script with the fonts below, every name invented; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/make_prints.py` | `print.gdshader` |
-| `assets/rebuilt/flora/flora_diff.webp`, `flora_nor.jpg`: the plant atlas of the Rebuilt look (palm fronds, fan leaves, twigs, blossom, needles, grass; 2048 px, 1.8 MB) | own work: painted by a script; the leaves of the twigs are cut from ambientCG's LeafSet022 and LeafSet024 (CC0, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/rebuilt/bake_flora.py` | `rebuilt_world.gd` |
+| `assets/reimagined/banners/banners_diff.webp`: the painted cloth at the finish of the Reimagined look (0.1 MB) | own work: painted by a script, own letters; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/reimagined/make_prints.py` | `cloth.gdshader` |
+| `assets/reimagined/prints/prints_diff.webp`, `prints.json`: mural, posters, stickers and shelves of the shops of the Reimagined look (0.2 MB) | own work: painted by a script with the fonts below, every name invented; CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/reimagined/make_prints.py` | `print.gdshader` |
+| `assets/reimagined/flora/flora_diff.webp`, `flora_nor.jpg`: the plant atlas of the Reimagined look (palm fronds, fan leaves, twigs, blossom, needles, grass; 2048 px, 1.8 MB) | own work: painted by a script; the leaves of the twigs are cut from ambientCG's LeafSet022 and LeafSet024 (CC0, see below); CC BY-NC-SA 4.0 (`LICENSE-assets`) | `tools/reimagined/bake_flora.py` | `reimagined_world.gd` |
 
 The maps hold class letters and UV regions only, no game pixels, so they are committed. The smoke flipbook is
 rendered from our own simulation; the PNGs are committed so that nobody needs Blender to run Reloaded. The light files hold
@@ -159,9 +159,9 @@ missing.)
 |---|---|---|---|
 | `assets/fonts/CopperplateCC-Bold.otf` (unmodified; its `.import` file sets the distance field rendering) | Copperplate CC 1.000, Copyright 2020 The Cowboy Collective (https://cowboycollective.cc) | SIL Open Font License 1.1 (`assets/fonts/CopperplateCC-OFL.txt`), not the project's licences | `hud.gd` |
 | `assets/fonts/CopperplateHud.ttf` (digits, R, N, / without serifs, bolder) | derived from the font above by `assets/fonts/make_hud_font.py` | SIL Open Font License 1.1, like its source | `hud.gd` |
-| `assets/rebuilt/fonts/BarlowSemiCondensed-Bold.ttf` (unmodified): road signs of the Rebuilt look | Barlow, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | SIL Open Font License 1.1 (`barlow-OFL.txt` beside it) | `tools/rebuilt/lettering.py` (letters become meshes; the game does not load the file) |
-| `assets/rebuilt/fonts/Bungee-Regular.ttf` (unmodified): shop fronts, boards, gates | Bungee, Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) | SIL Open Font License 1.1 (`bungee-OFL.txt`) | the same |
-| `assets/rebuilt/fonts/Pacifico-Regular.ttf` (unmodified): names in handwriting | Pacifico, Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico) | SIL Open Font License 1.1 (`pacifico-OFL.txt`) | the same |
+| `assets/reimagined/fonts/BarlowSemiCondensed-Bold.ttf` (unmodified): road signs of the Reimagined look | Barlow, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | SIL Open Font License 1.1 (`barlow-OFL.txt` beside it) | `tools/reimagined/lettering.py` (letters become meshes; the game does not load the file) |
+| `assets/reimagined/fonts/Bungee-Regular.ttf` (unmodified): shop fronts, boards, gates | Bungee, Copyright 2023 The Bungee Project Authors (https://github.com/djrrb/Bungee) | SIL Open Font License 1.1 (`bungee-OFL.txt`) | the same |
+| `assets/reimagined/fonts/Pacifico-Regular.ttf` (unmodified): names in handwriting | Pacifico, Copyright 2018 The Pacifico Project Authors (https://github.com/googlefonts/Pacifico) | SIL Open Font License 1.1 (`pacifico-OFL.txt`) | the same |
 | `assets/fonts/RussoOne-Regular.ttf` (unmodified) | Russo One, Copyright 2011-2012 Jovanny Lemonad (jovanny.ru), from https://github.com/google/fonts/tree/main/ofl/russoone | SIL Open Font License 1.1 (`assets/fonts/RussoOne-OFL.txt`), not the project's licences | `tools/tyre_texture.py` (not used by the game itself) |
 
 ### Tracked in the repository (third-party CC0 assets, not game data)
@@ -223,12 +223,12 @@ at `1k` / `jpg`; `hdri` at `4k` / `hdr`; the clear sky 2026-12-17 at `2k`, enoug
 sky's sun position) and `data/remastered/<T>.json` (which game texture becomes which class, the road lines) are our own tables:
 they hold material names and numbers we measured, no game pixels.
 
-#### Texture sets of the Rebuilt look (`assets/rebuilt/`)
+#### Texture sets of the Reimagined look (`assets/reimagined/`)
 
-Used only by the optional Rebuilt look (docs/REBUILT.md), all CC0 1.0 (same licence pages as above, read 2026-12-27). Not the
-unmodified downloads: `tools/rebuilt/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
+Used only by the optional Reimagined look (docs/REIMAGINED.md), all CC0 1.0 (same licence pages as above, read 2026-12-27). Not the
+unmodified downloads: `tools/reimagined/pack_textures.py` packed them as `<name>_diff.jpg`, `_nor.jpg` (OpenGL), `_arm.jpg` (AO /
 roughness / metal), 1024 px if the table says nothing else; `sets.json` holds the mean colour of each set (our own numbers). 10 MB
-with the plant atlas; the trees below come on top. The Rebuilt look also reads from `assets/remastered/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
+with the plant atlas; the trees below come on top. The Reimagined look also reads from `assets/remastered/`: `concrete_wall_008`, `weathered_brown_planks`, `steel`,
 `marble_cliff_03`, `dry_ground_rocks` and the sky `kloofendal_48d_partly_cloudy_puresky_4k.hdr`.
 
 | asset | source | author | licence | size |
@@ -252,13 +252,13 @@ with the plant atlas; the trees below come on top. The Rebuilt look also reads f
 | `grime/` (the pattern of the dirt on walls and pavements) | https://polyhaven.com/a/dirty_concrete | Rob Tuytel | CC0 | 0.8 MB |
 | leaves in `flora/` (cut out, scaled, tinted) | https://ambientcg.com/a/LeafSet022, https://ambientcg.com/a/LeafSet024 | ambientCG (Lennart Demes) | CC0 | in the atlas |
 
-#### Photoscanned plants and things of the Rebuilt look (CC0, changed by us)
+#### Photoscanned plants and things of the Reimagined look (CC0, changed by us)
 
 Poly Haven models (glTF, 1K, with the separate alpha maps), CC0 1.0 (https://polyhaven.com/license, read again 2026-12-27). The models are not in the repository, only what
 our tools draw from them or leave of them.
 
 - `sprigs/sprigs_diff.webp`, `sprigs_nor.jpg`, `sprigs.json`, `straw_mat/` (4.0 MB): pictures of small pieces of the plants with their real leaves, rendered by
-  `tools/rebuilt/bake_sprigs.py` and packed by `pack_sprigs.py`, which also turns the green grass into straw. The leaves of the fan palm among them are our own model.
+  `tools/reimagined/bake_sprigs.py` and packed by `pack_sprigs.py`, which also turns the green grass into straw. The leaves of the fan palm among them are our own model.
 
   | used for | source | author |
   |---|---|---|
@@ -273,7 +273,7 @@ our tools draw from them or leave of them.
   | dry grass, `straw_mat/` | https://polyhaven.com/a/grass_medium_02 | Rico Cilliers |
 
 - `things/things.npz` and the picture sets beside it (3.1 MB): stones, branches and technical things reduced to 150 ... 2400 triangles, their pictures to 512 px (`boulder` 1024),
-  by `tools/rebuilt/pack_things.py`.
+  by `tools/reimagined/pack_things.py`.
 
   | set | source | author |
   |---|---|---|
@@ -287,14 +287,14 @@ our tools draw from them or leave of them.
   | `gutter/` | https://polyhaven.com/a/modular_metal_gutter | Maxim Domnin |
   | `carton/` | https://polyhaven.com/a/cardboard_box_01 | Rahul Chaudhary |
 
-#### Trees of the Rebuilt look (CC BY 4.0, changed by us)
+#### Trees of the Reimagined look (CC BY 4.0, changed by us)
 
 **"Gravel Rally tree pack" by Deni S.** (Sketchfab user deni_spa), https://sketchfab.com/3d-models/65da19fc1a4449a988f8dbaf2513ae59,
 licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; licence read from Sketchfab's public API, December 2026). The author
 states that the trees come from their game's own procedural generator, which was AI-generated under their direction, and that the bark
 textures are Poly Haven's (CC0). Credit line: *Deni S., Gravel Rally tree pack*.
 
-**We changed the files** (`tools/rebuilt/pack_trees.py`, `tools/rebuilt/trees.py`): eleven of the 27 trees, summer version only, reduced to
+**We changed the files** (`tools/reimagined/pack_trees.py`, `tools/reimagined/trees.py`): eleven of the 27 trees, summer version only, reduced to
 their leaf cards and thicker limbs, then stretched, thinned out and recoloured as sycamores, pepper trees and pines (until 2026-12-27 the live oaks and the chaparral too); the twig
 pictures shrunk into one atlas, in which one field was painted anew (redwood sprays, fern, dry grass). Redwoods, Monterey cypresses and gum trees are our own shapes
 that use the pack's twigs. The original file is not in the repository.
@@ -303,7 +303,7 @@ that use the pack's twigs. The original file is not in the repository.
 |---|---|---|
 | `trees/trees.npz`, `trees/trees_diff.webp` | leaf cards, limbs, twig pictures | 1.5 MB |
 | `bark/` (diff, nor; `arm` derived from them) | its cedar bark (Poly Haven, CC0) | 0.3 MB |
-| `far/` (`far_diff.webp`, `far_geo.webp`, `far_sun.webp`, `far.json`, `far_fit.json`) | far pictures of the finished trees from eight sides with their depth and normals, and as the sun sees them, drawn by `tools/rebuilt/bake_far.py`; partly derived from the pack, partly from the sprigs (CC0, above) | 7.0 MB |
+| `far/` (`far_diff.webp`, `far_geo.webp`, `far_sun.webp`, `far.json`, `far_fit.json`) | far pictures of the finished trees from eight sides with their depth and normals, and as the sun sees them, drawn by `tools/reimagined/bake_far.py`; partly derived from the pack, partly from the sprigs (CC0, above) | 7.0 MB |
 
 ### Third-party code
 

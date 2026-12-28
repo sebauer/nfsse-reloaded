@@ -4,7 +4,8 @@ How the Remastered version of CL1 (Coastal 1) was built in the session of 2026-1
 what failed and why, and how to do the next track with agents. Written for the owner and for agent briefs.
 
 > **Naming: before 2026-12-28 this look was called "Reimagined"** (and until 2026-12-21 "modern"). Older notes, commits, branches and
-> screenshots that say "Reimagined" mean it. `--modern` is still accepted as an alias of `--remastered`.
+> screenshots that say "Reimagined" mean it; today's Reimagined is the invented
+> world of [REIMAGINED.md](REIMAGINED.md). `--modern` is still accepted as an alias of `--remastered`.
 >
 > "Remastered" = the track world that follows the original (ground, sky, sea, landscape, props, vegetation). "Modern" /
 > "Look: Modern" = only postfx's film curve and grade.

@@ -206,9 +206,9 @@ func _tag() -> void:
 		stack.append_array(n.get_children()); _node_added(n)
 	for g: Node in (main.flat_root as Node3D).get_children(): _static(g)       # the test ground (its cones and ribbons stand still)
 	if main.track_root == null: return
-	if main.rebuilt.active:                                    # Rebuilt: its land, road and buildings (the original model is not drawn)
-		for n: Node in main.rebuilt.solid_nodes(): _static(n)
-		for m: Material in main.rebuilt.solid_materials(): _terrain[m] = true
+	if main.reimagined.active:                                    # Reimagined: its land, road and buildings (the original model is not drawn)
+		for n: Node in main.reimagined.solid_nodes(): _static(n)
+		for m: Material in main.reimagined.solid_materials(): _terrain[m] = true
 		return
 	var water := main.remastered_ocean.strips as Array
 	var prop := RegEx.create_from_string("^prop_(\\d+)(_2)?$")
