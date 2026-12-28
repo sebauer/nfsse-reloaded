@@ -1085,7 +1085,7 @@ corrupt or wrong-typed file is a miss (computed, written anew), writes go throug
   while the profile blend falls back with the same k. An AI at an apex at the boosted profile may then be too fast for
   the grip left and run wide. A potential glitch, not observed in the game yet; deliberately left as is (owner
   2026-12-09).
-- The opponent's model ignores the tunnel look (`set_daylight`) and live changes of the car material settings.
+- The opponent's model ignores live changes of the car material settings.
 - Spin and turn-around ("Spin and turn-around"): the turn-around looks at the tarmac's edges and the cars arriving from
   behind on this road only (not at props, nor at a car standing beside it); the stuck timer (`TURN_STUCK` 20 s) is the
   fallback where both legs have no room (it would alternate between them). Cars arriving from ahead (driving the wrong

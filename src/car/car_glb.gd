@@ -285,15 +285,15 @@ uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC
 uniform vec3 rubber_tone = vec3(0.02, 0.035, 0.15);    // RUBBER_ALBEDO, RUBBER_FILL
 uniform vec2 rubber_look = vec2(0.7, 0.35);            // RUBBER_ROUGHNESS, RUBBER_SPECULAR"""
-const GLB_FUNC_GLSL := """// the wheel's rubber and rim: colour, class values (cls_a, cls_e) as TYRE_LIT_SHADER has them, the art-directed part by boost_w
+const GLB_FUNC_GLSL := """// the wheel's rubber and rim: colour, class values (cls_a, cls_e) as TYRE_LIT_SHADER has them
 void wheel_values(inout vec3 col, inout vec4 a, inout vec3 e) {
 	float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	if (glb_cls == 4) {
 		a = vec4(0.95, 0.2, 0.0, 0.0); e = vec3(rubber_look, 1.0);
-		col = mix(col, vec3(clamp(l, rubber_tone.x, rubber_tone.y)), boost_w);
+		col = vec3(clamp(l, rubber_tone.x, rubber_tone.y));
 	} else if (glb_cls == 3) {
-		a = vec4(0.35, 0.5, mix(0.5, wheel_look.w, boost_w), 0.0); e = vec3(wheel_look.z, 0.5, 1.0);
-		col = mix(col, vec3(l), wheel_look.y * boost_w);
+		a = vec4(0.35, 0.5, wheel_look.w, 0.0); e = vec3(wheel_look.z, 0.5, 1.0);
+		col = mix(col, vec3(l), wheel_look.y);
 	}
 }
 // lamp_glow for a lamp told by its material (Lamp: 1 tail, 2 brake only, 3 head), the same glow values and colours,
