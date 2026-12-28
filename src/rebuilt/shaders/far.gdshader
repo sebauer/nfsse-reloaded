@@ -5,7 +5,7 @@ render_mode cull_disabled;
 #include "res://src/rebuilt/shaders/fade.gdshaderinc"
 uniform sampler2D diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;       // 2 x 4 fields, one per side; UV = the first
 uniform sampler2D nor : filter_linear_mipmap, repeat_disable;                                  // the same places: which way the leaves look (x right, y up, z to the eye)
-uniform float bright = 0.86;
+uniform float bright = 0.66;
 varying flat float side;
 varying flat vec3 to_eye;
 void vertex() {

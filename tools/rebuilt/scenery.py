@@ -12,6 +12,7 @@ import flora
 import kit
 import roadside as us
 import sprigs
+import things
 import trees
 from meshlib import Mesh, rgb, rot_y, shade
 from shapes import Shapes
@@ -29,7 +30,7 @@ PIECE = 48              # nodes per piece of a zone (about 290 m): the unit of c
 
 
 GROUPS = {"oak": ("oak_0", "oak_1", "oak_2"), "chaparral": ("scrub_0", "scrub_1", "scrub_4"), "sage": ("scrub_2", "scrub_3"), "redwood": ("redwood_0", "redwood_1", "redwood_2"), "ice": ("ice_0", "ice_1"),
-          "gum": ("gum_0", "gum_1"), "straw": ("straw_0", "straw_1"), "meadow": ("meadow_0", "meadow_1", "meadow_2"), "fern": ("fern_0", "fern_1", "fern_2")}         # a name in the table that stands for several shapes
+          "gum": ("gum_0", "gum_1"), "straw": ("straw_0", "straw_1"), "cobbles": ("cobbles_0", "cobbles_1", "cobbles_2"), "branch": ("branch_0", "branch_1"), "meadow": ("meadow_0", "meadow_1", "meadow_2"), "fern": ("fern_0", "fern_1", "fern_2")}         # a name in the table that stands for several shapes
 
 
 class Scenery:
@@ -712,6 +713,7 @@ class Scenery:
             H = np.minimum(H, np.mean([self.land.height(xz + q) for q in ((3, 0), (-3, 0), (0, 3), (0, -3))], 0))          # (the mesh cuts the corners of a crest)
             cl = 0.5 + 0.5 * fbm(xz[:, 0] / 30, xz[:, 1] / 30, 3, 200 + ri)
             ok = (slope < r.get("slope", 0.7)) & (H > self.land.sea + 1.3) & (cl > r["clump"]) & (np.where(side < 0, True, f[3] > 2.5)) & (np.abs(f[1] - a) < 1.0 + a * 0.4) & (f[1] > low + 0.35)
+            if r.get("bare"): ok &= rng.uniform(0, 1, N) < (1 - self.land.cover(xz)) ** 0.5
             if r.get("cover"): ok &= rng.uniform(0, 1, N) < self.land.cover(xz) ** r["cover"]
             for g in r.get("clear", []): ok &= ~((s > g[0]) & (s < g[1]))
             for br in self.t["bridges"]: ok &= ~((s > br["nodes"][0] - 3) & (s < br["nodes"][1] + 3) & (a < 60))
@@ -764,6 +766,8 @@ class Scenery:
         for name, (_, make) in trees.shapes().items(): L[name] = (make(), trees.far(name))
         for a, b in (("oak_far_0", "oak_0"), ("oak_far_1", "oak_1"), ("oak_far_2", "oak_2"), ("scrub_far", "scrub_1"), ("pine_far", "pine"), ("redwood_far_0", "redwood_0"), ("redwood_far_1", "redwood_1")): L[a] = one(trees.far(b))
         for i in range(3): L[f"hedge_{i}"] = one(sprigs.hedge(i)); L[f"fern_{i}"] = one(trees.fern(20 + i))
+        for i in range(3): L[f"cobbles_{i}"] = one(things.cobbles(300 + i, 7 + 3 * i))
+        for k, scale, sink in (("boulder", 1.0, 0.12), ("stone", 1.0, 0.08), ("branch_0", 1.5, 0.02), ("branch_1", 1.6, 0.02)): L[k] = one(things.one(k, scale, (1.12, 1.0, 0.86) if k in ("boulder", "stone") else (0.85, 0.82, 0.80), sink))
         for i in range(3): L[f"meadow_{i}"] = one(sprigs.straw(84 + i, ("straw", "ears", "straw")[i], 1.7, 0.95, 4, (0.95, 0.97, 0.95), 0.62))
         for i in range(6): L[f"bed_{i}"] = one(fit.bed_plants(2.6, 1.0, 50 + i, i % 3 != 2))
         for i in range(2): L[f"ice_{i}"] = one(trees.ice_plant(70 + i)); L[f"straw_{i}"] = one(sprigs.straw(74 + i, ("straw", "ears")[i])); L[f"news_{i}"] = one(us.news_box(((0.03, 0.10, 0.28, 0), (0.45, 0.10, 0.03, 0))[i]))
