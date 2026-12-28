@@ -1,7 +1,8 @@
 """Paints what is printed or painted on the shops of the Rebuilt look: a mural, posters, stickers, shelves full of goods seen through a shop
 window. Everything is drawn here, every name is invented:
 
-  python tools/rebuilt/make_prints.py          -> assets/rebuilt/prints/prints_diff.webp, prints.json (name: x, y, w, h in pixels)"""
+  python tools/rebuilt/make_prints.py          -> assets/rebuilt/prints/prints_diff.webp, prints.json (name: x, y, w, h in pixels),
+                                                  assets/rebuilt/banners/banners_diff.webp (the cloths of the start and the finish, one above the other)"""
 import json
 import math
 import os
@@ -90,7 +91,50 @@ def sticker(txt, w, h, back, ink, kind="road", ring=None):
     return arr(im)
 
 
+def arc(cx, cy, rx, ry, a0, a1, n=16): return [(cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a))) for a in np.linspace(a0, a1, n)]
+
+
+# our own capitals as strokes of a wide brush: x, y in letter heights, y down
+GLYPHS = {"S": [arc(0.33, 0.26, 0.28, 0.25, -35, -270) + arc(0.33, 0.74, 0.29, 0.25, -90, 140)], "T": [[(-0.02, 0.03), (0.70, 0.0)], [(0.34, 0.02), (0.36, 1.0)]], "A": [[(0.0, 1.0), (0.33, 0.0)], [(0.33, 0.0), (0.70, 1.02)], [(0.12, 0.66), (0.58, 0.63)]],
+          "R": [[(0.05, 0.0), (0.03, 1.0)], [(0.03, 0.03)] + arc(0.32, 0.27, 0.27, 0.25, -80, 90) + [(0.06, 0.54)], [(0.28, 0.54), (0.66, 1.02)]], "C": [arc(0.36, 0.50, 0.33, 0.49, -48, -312, 24)], "H": [[(0.03, 0.0), (0.05, 1.0)], [(0.60, 0.0), (0.58, 1.02)], [(0.05, 0.52), (0.60, 0.48)]],
+          "E": [[(0.05, 0.0), (0.03, 1.0)], [(0.04, 0.03), (0.56, 0.0)], [(0.04, 0.50), (0.48, 0.48)], [(0.03, 0.98), (0.58, 0.96)]], "K": [[(0.05, 0.0), (0.03, 1.0)], [(0.60, 0.0), (0.07, 0.56)], [(0.22, 0.44), (0.64, 1.02)]], "P": [[(0.05, 0.0), (0.04, 1.02)], [(0.04, 0.03)] + arc(0.32, 0.29, 0.28, 0.27, -80, 90) + [(0.06, 0.57)]],
+          "O": [arc(0.36, 0.50, 0.34, 0.49, -100, 265, 30)], "I": [[(0.06, 0.0), (0.05, 1.0)]], "N": [[(0.03, 1.0), (0.05, 0.0)], [(0.05, 0.0), (0.58, 1.0)], [(0.58, 1.0), (0.60, 0.0)]]}
+
+
+def banner(txt, cloth, ink, seed, metres, gap, wide, w=2048, h=512):
+    """A sheet sewn from lengths of old cloth, folded for years, painted in one go with a wide brush; half-moons cut for the wind, eyelets in the hem. The picture
+    is stretched: it hangs `metres` x 1.95 m (banner.strung); `gap` = m between two letters, `wide` = how broad they are."""
+    r = np.random.default_rng(seed); y, x = np.mgrid[0:h, 0:w].astype(float); a = np.ones((h, w, 3)) * np.array(cloth); sx, sy = w / metres, h / 1.95
+    seams = [0] + sorted(int(w * q) for q in ((0.27, 0.52, 0.79) if seed % 2 else (0.34, 0.68))) + [w]
+    for s0, s1 in zip(seams, seams[1:]): a[:, s0:s1] *= r.uniform(0.90, 1.06) * (1 + r.uniform(-0.03, 0.03, 3))
+    a *= (1 + 0.05 * noise(h, w, 3, seed + 1, 1) + 0.10 * noise(h, w, 210, seed + 2, 3))[..., None]; stain = np.clip(noise(h, w, 170, seed + 3, 4) * 1.8 - 0.55, 0, 1)[..., None]; a = a * (1 - 0.30 * stain) + np.array((0.36, 0.29, 0.20)) * 0.30 * stain
+    for k in range(1, 12): q = np.abs(x - w * k / 12 - 5 * np.sin(y / 60 + k)); a *= (1 - 0.13 * np.exp(-q / 2.5) + 0.07 * np.exp(-np.abs(q - 7) / 4))[..., None]                 # where it lay folded
+    for k in range(1, 3): q = np.abs(y - h * k / 3 - 4 * np.sin(x / 130 + k)); a *= (1 - 0.13 * np.exp(-q / 2.5) + 0.07 * np.exp(-np.abs(q - 7) / 4))[..., None]
+    H = 1.27; size = [(max(q[0] for t in GLYPHS[c] for q in t) * H * wide + 0.21) * sx for c in txt]; at = np.cumsum([0] + [q + gap * sx for q in size]); x0 = (w - at[-1] + gap * sx) / 2; m = Image.new("L", (w, h), 0); d = ImageDraw.Draw(m); drips = []; bw = 0.105
+    for i, c in enumerate(txt):
+        k, tilt, ox, oy = r.uniform(0.92, 1.06), r.normal(0, 0.035), x0 + at[i] + 0.105 * sx + r.normal(0, 6), h * 0.17 + r.normal(0, 9) + (i / len(txt) - 0.5) * 16
+        for st in GLYPHS[c]:
+            p = [(ox + (gx * k + (0.5 - gy) * tilt) * H * wide * sx, oy + gy * k * H * sy) for gx, gy in st]; q = [p[0]]
+            for u, v in zip(p, p[1:]): L = math.hypot(v[0] - u[0], v[1] - u[1]); n = max(int(L / 10), 1); q += [(u[0] + (v[0] - u[0]) * j / n, u[1] + (v[1] - u[1]) * j / n) for j in range(1, n + 1)]
+            wob = np.cumsum(r.normal(0, 0.35, len(q)))
+            for (u, v), o in zip(q, wob - np.linspace(wob[0], wob[-1], len(wob))): e = bw * r.uniform(0.95, 1.05); d.ellipse([u + o - e * sx, v + o - e * sy, u + o + e * sx, v + o + e * sy], fill=255)
+            if r.uniform() < 0.45: drips.append((q[-1][0] + r.uniform(-15, 15), q[-1][1], r.uniform(20, 75)))
+    for u, v, L in drips: d.line([(u, v), (u + r.normal(0, 2), min(v + L, h - 12))], fill=255, width=int(r.integers(4, 7))); d.ellipse([u - 4, min(v + L, h - 12) - 4, u + 4, min(v + L, h - 12) + 6], fill=255)
+    e = np.asarray(m.filter(ImageFilter.GaussianBlur(3)), float) / 255; k = np.clip((e + 0.16 * noise(h, w, 10, seed + 5, 2) - 0.5) * 6 + 0.5, 0, 1); dry = np.asarray(Image.fromarray(noise(h, 90, 5, seed + 6, 2).astype(np.float32)).resize((w, h), Image.BICUBIC)); k = k * np.clip(1.02 - 0.16 * np.clip(dry * 1.6 - 0.1, 0, 1) - 0.22 * np.clip(noise(h, w, 60, seed + 7, 2), 0, 1), 0, 1)
+    a = a * (1 - k[..., None]) + np.array(ink) * (1 + 0.05 * noise(h, w, 40, seed + 8, 2))[..., None] * k[..., None]
+    for s0 in seams[1:-1]: a[:, s0 - 2:s0 + 2] *= 0.62
+    edge = np.minimum(np.minimum(y, h - 1 - y), np.minimum(x, w - 1 - x) * 0.75); a *= (1 - 0.30 * np.exp(-np.abs(edge - 26) / 2.0) - 0.14 * (edge < 26))[..., None]; al = np.ones((h, w)); im = Image.new("L", (w, h), 0); lit = Image.new("L", (w, h), 0); d, g = ImageDraw.Draw(im), ImageDraw.Draw(lit)
+    for i in range(12):                                                                   # eyelets, on the rope of banner.strung
+        cx = min(max(w * i / 11, 20), w - 20); g.ellipse([cx - 15, 14 - 11, cx + 15, 14 + 11], fill=255); d.ellipse([cx - 7, 14 - 5, cx + 7, 14 + 5], fill=255)
+    for i in range(1, len(txt)):                                                          # the half-moons, below the letters (between them they read as hyphens), their flaps hanging
+        if (i + seed) % (1 if len(txt) < 7 else 2): continue
+        cx, cy, s = x0 + at[i] - gap * sx * 0.5, h * (0.885 if i % 2 else 0.865), 30; d.chord([cx - s, cy - s * 0.62, cx + s, cy + s * 0.62], 0, 180, fill=255); g.arc([cx - s - 4, cy - s * 0.62 - 4, cx + s + 4, cy + s * 0.62 + 5], 0, 180, fill=120, width=5)
+    l = np.asarray(lit, float)[..., None] / 255; a = a * (1 - l * 0.6) + np.array((0.30, 0.27, 0.21)) * l * 0.6; al = np.where(np.asarray(im) > 128, 0.0, al)
+    ragged = 5 + 4 * noise(h, w, 26, seed + 9, 3); al = np.where(edge * 1.0 < ragged * 0.5, 0.0, al); return np.concatenate([np.clip(a, 0, 1), al[..., None]], 2)
+
+
 def main():
+    two = np.concatenate([banner("START", (0.205, 0.262, 0.335), (0.87, 0.83, 0.72), 3, 9.0, 0.50, 1.22), banner("CHECKPOINT", (0.16, 0.42, 0.42), (0.86, 0.83, 0.74), 8, 11.3, 0.20, 0.95)]); os.makedirs(os.path.join(ROOT, "banners"), exist_ok=True); Image.fromarray((two * 255 + 0.5).astype(np.uint8), "RGBA").save(os.path.join(ROOT, "banners", "banners_diff.webp"), quality=88, method=6, exact=True)
     out = np.ones((H, W, 3)); meta = {}
 
     def put(name, a, x, y): h, w = a.shape[:2]; out[y:y + h, x:x + w] = a; meta[name] = [x, y, w, h]

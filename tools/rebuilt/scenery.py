@@ -6,6 +6,7 @@ import math
 import numpy as np
 
 from course import curve, fbm, noise, srgb, sstep, wrap
+import banner
 import california as cal
 import fittings as fit
 import flora
@@ -481,11 +482,6 @@ class Scenery:
             m.add([(x, y, z1) for x, y in inner] + [(-ctr, 3, z1)], [(i, i + 1, N) for i in range(N - 1)], c("dark", 0.12))
             m.add([(x, y, z0) for x, y in outer] + [(x, y, z1) for x, y in outer], tr, c("straw", 0.9))
             self.m(self.chunk(n)).merge(dress(m, "rb_concrete"), p, h)
-        # the lighthouse on its spur, the hero of the start
-        q = L["lighthouse"]; p = C.place(q["node"], q["lat"]); y = self.ground(p[[0, 2]])[0]
-        self.m(self.chunk(q["node"])).merge(dress(self.sh.lighthouse(), "rb_stucco"), (p[0], y + 0.6, p[2]), self.yaw_road(q["node"]) + PI + 0.5); self.keepout.append((p[0], p[2], 34))
-        self.gate(L["start_gate"]["node"], "START", "turquoise", 7.4)
-        self.gate(L["checkpoint"]["node"] + 0.55, "CHECKPOINT", "signal", 8.6, big=True)
         n = L["welcome"]["node"]; p, _ = self.at(n, 1, 6.0); self.m(self.chunk(n)).merge(us.welcome(), p, self.yaw_road(n) + PI - 0.3); self.keepout.append((p[0], p[2], 5))
         for k in range(5): q, _ = self.at(n - 0.5 + 0.28 * k, 1, 4.9); self.put(f"bed_{k}", q[0], q[1], q[2], self.yaw_road(n) + PI / 2, node=n)
         self.pier(L["pier"])
@@ -506,20 +502,22 @@ class Scenery:
         for i, (x, z) in enumerate(((-420, 900), (-700, 1050), (-980, 1240), (-1150, 860), (-1500, 1550), (-1750, 1300), (-2300, 1900), (-2150, 2700), (-2050, 3500), (-1900, 4300), (-2500, 4600), (-3100, 4700), (-3900, 4300), (-4600, 4000))):
             self.put("sail_out", x, self.land.sea, z, 0.8 + 0.9 * math.sin(i * 2.1), 1.5, 1.5)
 
-    def gate(self, node, txt, col, clear, big=False):
-        """A start / checkpoint gantry: two pylons beyond the walls, a truss and a banner over the road."""
-        c = self.sh.c; p, _, h = self.c.at(node); el, er = float(self.edge(node, -1)) + 1.3, float(self.edge(node, 1)) + 1.3
-        m = Mesh(); w = c("white"); a = c(col); H = clear + (4.6 if big else 3.6)
-        for x in (el, -er):                                               # +x is left
-            m.box(x, -1.5, 0, 1.5, H + 2.2, 1.5, w); m.box(x, 0, 0, 1.62, 1.4, 1.62, a); m.box(x, H - 1.2, 0, 1.62, 1.2, 1.62, a)
-            for k in range(3): m.bar((x + (k - 1) * 0.5, H + .5, 0), (x + (k - 1) * 0.5, H + 4.4, 0), 0.05, w); m.add([(x + (k - 1) * .5, H + 4.3, 0), (x + (k - 1) * .5, H + 3.1, 0), (x + (k - 1) * .5 + 0.2, H + 3.7, 1.8)], [(0, 1, 2)], a if k % 2 == 0 else w)
-        cx, W = (el - er) / 2, el + er
-        for y in (clear + 0.15, H - 0.25):
-            for z in (-0.6, 0.6): m.box(cx, y, z, W, 0.2, 0.2, w, open_bottom=False)
-        m.box(cx, clear + 0.35, 0, W * 0.80, H - clear - 0.7, 0.9, a, open_bottom=False)
-        size = min((H - clear) * 0.62, W * 0.72 / (len(txt) * 0.98))                 # as tall as the banner lets it, never wider
-        for z, yaw in ((-0.62, PI), (0.62, 0.0)): self.sh.text(m, self.text, txt, size, (cx, (clear + H - size) / 2, z), w, yaw=yaw, depth=0.12)
-        self.m(self.chunk(node)).merge(dress(m, "rb_paint"), p, h)
+    def start(self):
+        """START across the road, tied to a utility pole on the hill's side and to a lone palm on the other, both outside the walls."""
+        n = self.t["landmarks"]["start_banner"]["node"]; o = self.c.place(n, 0.0); yaw = self.yaw_road(n) + PI; R = rot_y(yaw); local = lambda p: R.T @ (np.asarray(p, float) - o)
+        pole = min((r for r in self.inst["pole"]), key=lambda r: abs(r[9] - n)); assert abs(pole[9] - n) < 0.6, "no utility pole beside the start banner"
+        p, _ = self.at(pole[9], 1, 1.7); y = self.ground(p[[0, 2]])[0] - 0.1; self.put("banner_palm_0", p[0], y, p[2], yaw, node=n); self.keepout += [(p[0], p[2], 2.0)]
+        k = local((p[0], y, p[2])); t = local(pole[:3]); h1, h0 = 8.95, min(8.75, t[1] + 7.9); c, rad = banner.stem(0, h1 - k[1])
+        a, b = (np.array([t[0], h0, t[2]]), 0.145), (c + k, rad); m, low = banner.strung(*((a, b) if a[0][0] < b[0][0] else (b, a)), 0, 9.0, 1.95, 0.34, 5); assert low > banner.CLEAR, low
+        self.m(self.chunk(n)).merge(m, o, yaw)
+
+    def finish_banner(self, cloth, palms):
+        """CHECKPOINT between two palms at the places of the game's own three objects (the cloth and the two palms it hangs between), all of which a car
+        can knock over; [(prop, yaw)]. The shape `banner` is made for these places."""
+        d = self.c.raw; at = lambda i: np.array([-d["prop_x"][i], d["prop_y"][i], d["prop_z"][i]], float); i, yaw = cloth; R = rot_y(yaw); ends = []
+        for j, q in enumerate(palms): k = R.T @ (at(q) - at(i)); c, rad = banner.stem(j, (8.75, 8.5)[j]); ends.append((c + k, rad))
+        ends.sort(key=lambda e: e[0][0]); m, low = banner.strung(*ends, 1, 11.3, 1.95, 0.40, 9); assert low > banner.CLEAR, low
+        self.lib["banner"] = (m, None)
 
     def surf_lot(self, q):
         """The parking lot on the cape where the surfers look at the waves: stalls, a low rail, boards leaning on it, tables."""
@@ -753,19 +751,20 @@ class Scenery:
 
     def signs(self):
         """The game's hittable signs (inside the invisible walls), each replaced by one of ours at its own place."""
-        C = self.c; d = C.raw
+        C = self.c; d = C.raw; palms, cloth = [], None
         for i, n in enumerate(d["prop_node"]):
             h = C.head[C.i(n)]; lat = -d["prop_x"][i] * -math.cos(h) + d["prop_z"][i] * math.sin(h)
             if not (-C.bar_l[C.i(n)] - 0.5 < lat < C.bar_r[C.i(n)] + 0.5): continue
             w = d["prop_width"][i]
             j = np.clip(np.arange(n + 4, n + 22) + C.before, 0, C.total - 1); turn = float(C.head[j[-1]] - C.head[j[0]])
             k = len(self.hits); town = 240 < n < 560
-            if w > 8: shape = "banner"
-            elif w > 3: shape = "feather_flag"
+            if w > 8: shape = "banner"; cloth = (i, float(wrap(h + PI)))
+            elif w > 3: shape = f"banner_palm_{len(palms) % 2}"; palms.append(i)
             elif abs(turn) > 0.42: shape = "chevron_l" if turn > 0 else "chevron_r"
             elif abs(turn) > 0.20: shape = "curve_l" if turn > 0 else "curve_r"
             else: shape = ("speed_35", "route", "marker")[k % 3] if town else ("speed_55", "route", "marker", "call_box", "winding", "speed_55")[k % 6]
             self.hits.append({"prop": i, "node": int(n), "shape": shape, "yaw": round(float(wrap(h + PI)), 4)})
+        self.finish_banner(cloth, palms)
 
     # --- the library ---
     def library(self):
@@ -794,13 +793,11 @@ class Scenery:
                 "shop_0": lambda f: cal.shops(s, 16, 16, "white", "navy", ["LAUNDRY", "TAQUERIA"], 1, 1, "stucco", f), "shop_1": lambda f: cal.shops(s, 18, 16, "white", "signal", ["HARDWARE", "RECORDS"], 4, 2, "stucco", f), "span_0": lambda f: cal.spanish(s, 18, 14, 2, 3, f)}
         for k, make in two.items(): L[k] = (make(False).m, make(True).m)
         for k in range(3): L[f"turbine_{k}"] = one(s.turbine(0.4 + 0.7 * k))
-        L["boat_sail"] = one(dress(s.boat(True), "rb_paint", 0.5)); L["boat_motor"] = one(dress(s.boat(False, "sky"), "rb_paint", 0.5)); L["sail_out"] = one(s.sail_out()); L["feather_flag"] = one(s.feather_flag("navy"))
-        b = Mesh("rb_paint"); b.box(0, 6.1, 0, 10.4, 1.7, 0.12, s.c("white"), open_bottom=False)
-        for k in range(8): b.box(-4.55 + 1.3 * k, 6.1 + 0.85 * (k % 2), 0.07, 0.65, 0.85, 0.01, s.c("dark")); b.box(-4.55 + 1.3 * k - 0.65, 6.1 + 0.85 * ((k + 1) % 2), 0.07, 0.65, 0.85, 0.01, s.c("dark"))
-        L["banner"] = one(b)
+        L["boat_sail"] = one(dress(s.boat(True), "rb_paint", 0.5)); L["boat_motor"] = one(dress(s.boat(False, "sky"), "rb_paint", 0.5)); L["sail_out"] = one(s.sail_out())
+        for i in range(2): L[f"banner_palm_{i}"] = one(banner.palm(i))
 
     def build(self):
         self.library()
-        for f in (self.edges, self.promenade, self.street_furniture, self.streets, self.front, self.landmarks, self.town, self.coast_houses, self.beach, self.rows, self.shore_rocks, self.signs, self.scatter):
+        for f in (self.edges, self.promenade, self.street_furniture, self.streets, self.front, self.landmarks, self.town, self.coast_houses, self.beach, self.rows, self.start, self.shore_rocks, self.signs, self.scatter):
             f()
             print("  %-12s solid triangles %d, instances %d" % (f.__name__, sum(len(m.arrays()[1]) for m in self.solid.values()), sum(len(v) for v in self.inst.values())), flush=True)

@@ -148,8 +148,7 @@
 
   "landmarks": {
     "portal_start": {"node": -40}, "portal_end": {"node": 1936},
-    "lighthouse": {"node": 47, "lat": 150},
-    "start_gate": {"node": 36},
+    "start_banner": {"node": 38},
     "welcome": {"node": 243},
     "pier": {"node": 393, "from": 32, "to": 300},
     "tower": {"node": 484, "lat": 118, "floors": 11},
@@ -158,7 +157,6 @@
     "fish_shack": {"node": 718, "lat": 19},
     "arch": {"node": 1276},
     "gallery": {"nodes": [1484, 1514]},
-    "checkpoint": {"node": 1741},
     "observatory": {"at": [-5945, 4175]},
     "turbines": [[-700, 6500], [-1010, 6650], [-1330, 6760], [-1650, 6840], [-1980, 6900], [-2320, 6950], [-2660, 6960]]
   },
@@ -178,6 +176,8 @@
     {"seed": 64, "nodes": [-16, 84],   "side": "r", "a": [12, 60],  "per_ha": 4200, "clump": 0.10, "cover": 1.0, "shapes": {"meadow": 1}, "gap": 0.9, "scale": [0.55, 1.0]},
     {"seed": 65, "nodes": [-16, 84],   "side": "l", "a": [1.2, 60],  "per_ha": 1100, "clump": 0.35, "bare": 1, "shapes": {"cobbles": 8, "stone": 1.6, "boulder": 0.5, "branch": 1.6}, "gap": 1.2, "slope": 1.2, "scale": [0.5, 1.25]},
     {"seed": 66, "nodes": [-16, 84],   "side": "r", "a": [1.0, 40],  "per_ha": 900, "clump": 0.35, "bare": 1, "shapes": {"cobbles": 8, "stone": 1.3, "boulder": 0.3, "branch": 1.6}, "gap": 1.2, "slope": 1.2, "scale": [0.45, 1.1]},
+    {"seed": 67, "nodes": [24, 78], "side": "r", "a": [58, 205], "per_ha": 480, "clump": 0.45, "shapes": {"chaparral": 6, "sage": 5, "oak": 0.10, "agave": 0.2, "boulder": 0.15}, "gap": 1.9, "scale": [0.55, 1.35]},
+    {"seed": 68, "nodes": [24, 78], "side": "r", "a": [58, 190], "per_ha": 1500, "clump": 0.10, "cover": 1.0, "shapes": {"meadow": 1}, "gap": 1.2, "scale": [0.6, 1.1]},
     {"seed": 4, "nodes": [84, 240],   "side": "l", "a": [0.7, 16], "per_ha": 900, "clump": 0.25, "shapes": {"straw": 1}, "gap": 0.9, "scale": [0.7, 1.3]},
     {"seed": 5, "nodes": [84, 190],   "side": "r", "a": [0.7, 14], "per_ha": 900, "clump": 0.25, "shapes": {"straw": 1}, "gap": 0.9, "scale": [0.7, 1.3]},
     {"seed": 6, "nodes": [180, 246],  "side": "r", "a": [2, 24],   "per_ha": 160, "clump": 0.45, "shapes": {"dune_grass": 5, "ice": 3}, "gap": 2, "scale": [0.7, 1.2]},

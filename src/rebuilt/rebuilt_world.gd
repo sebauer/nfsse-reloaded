@@ -242,6 +242,7 @@ func material(n: String, shape := "") -> ShaderMaterial:
 		if key == "twigs": m.set_shader_parameter("diff", _texture("trees", "diff")); m.set_shader_parameter("cover", 0.20); m.set_shader_parameter("melt", 0.0); m.set_shader_parameter("shine", 0.12); m.set_shader_parameter("through", 0.60)
 		if thing: _set_textures(m, "", key.trim_prefix("thing_"))
 		if key == "print": m.set_shader_parameter("diff", _texture("prints", "diff"))
+		if key == "cloth": m.set_shader_parameter("diff", _texture("banners", "diff"))
 		if key == "sprig": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("sprigs", k))
 		if key == "far": for k in ["diff", "nor"]: m.set_shader_parameter(k, _texture("far", k))
 		if not q.is_empty():

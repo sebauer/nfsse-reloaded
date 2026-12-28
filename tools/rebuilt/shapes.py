@@ -183,17 +183,6 @@ class Shapes:
         v = [(at[0] + r * math.cos(a), at[1] + r * math.sin(a), at[2]) for a in an] + [at]
         m.add(v, [(i, (i + 1) % n, n) for i in range(n)], col)
 
-    def feather_flag(self, col="turquoise"):
-        """A tall festival pennant, 16 m; one slender mast."""
-        m = Mesh(); w = self.c("white")
-        m.tube([(0, 0, 0), (0, 9, 0), (0, 14.5, 0.1), (0, 16, 1.0)], [0.09, 0.07, 0.05, 0.03], w, 5, True)
-        ys = np.linspace(6.2, 15.6, 8); v, f, cc = [], [], []
-        for i, y in enumerate(ys):
-            t = i / 7; wd = 1.9 * math.sin(PI * (0.18 + 0.7 * t)) + 0.1
-            v += [(0, y, 0.05), (0.16 * math.sin(t * 6), y - 0.25, 0.05 + wd)]; k = self.c(col if (i // 2) % 2 == 0 else "white"); cc += [k, k]
-            if i: f += [(2 * i - 2, 2 * i - 1, 2 * i + 1), (2 * i - 2, 2 * i + 1, 2 * i)]
-        return m.add(v, f, np.array(cc))
-
     # ------------------------------------------------------------------ houses
     def gable(self, m, x, y, z, w, h, d, roof, wall, over=0.25):
         """Gable roof, its ridge along z."""
@@ -219,24 +208,6 @@ class Shapes:
         return m
 
     # ------------------------------------------------------------------ landmarks (one-off)
-    def lighthouse(self):
-        m = Mesh(); w, r, s = self.c("white"), self.c("#4a3530"), self.c("rock_pale")
-        m.revolve([(8.5, -9), (7.5, 0), (7.5, 1.2), (4.1, 1.2)], s, 16)
-        H = 30.0
-        band = [w] * 9
-        y = np.linspace(1.2, H, 10); rad = 4.0 - 1.55 * ((y - 1.2) / (H - 1.2)) ** 0.8
-        m.revolve(list(zip(rad, y)), band, 16, True)
-        m.revolve([(2.4, H), (3.7, H + 0.7), (3.7, H + 1.0), (3.6, H + 1.0), (2.0, H + 1.0)], self.c("dark"), 16)
-        for k in range(16):
-            a = k / 16 * 2 * PI; m.bar((3.6 * math.sin(a), H + 1, 3.6 * math.cos(a)), (3.6 * math.sin(a), H + 2.1, 3.6 * math.cos(a)), 0.05, w, 3)
-        m.revolve([(3.63, H + 2.05), (3.63, H + 2.15)], w, 16)
-        m.revolve([(1.9, H + 1.0), (1.9, H + 4.2)], self.c("#ffe9a8", 1, 0.9), 12); m.revolve([(2.4, H + 4.2), (2.0, H + 5.0), (0.4, H + 6.4), (0.08, H + 7.2), (0.05, H + 9)], r, 12)
-        for yy, az in ((5, 0.6), (12, 2.0), (19, 3.4), (25, 5.0)):
-            q = 4.0 - 1.55 * (yy / H) ** 0.8; m.box(q * math.sin(az), yy, q * math.cos(az), 0.9, 1.6, 0.3, self.c("glass"), yaw=az)
-        m.box(13, -5, 3, 13, 9.2, 8, w); self.hip(m, 13, 4.2, 3, 13, 2.6, 8, self.c("terracotta", 0.8)); m.box(13, 0.8, 7.03, 8, 1.4, 0.05, self.c("glass"))
-        m.box(24, -5, 0, 5, 7.6, 6, w); self.gable(m, 24, 2.6, 0, 5, 1.8, 6, r, w)
-        return m
-
     def text(self, m, make_text, txt, size, at, col, yaw=0.0, depth=0.25):
         v, f = make_text(txt, size, depth)
         m.add(np.asarray(v) @ rot_y(yaw).T + np.asarray(at, float), f, col)
