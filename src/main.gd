@@ -2266,13 +2266,13 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Roughness of the paint under the clear coat (%.2f = default)" % CarMesh.MAT_PARAMS.paint[0],
 			func(v: float) -> void: CarMesh.paint_roughness = v; refresh.call())
 	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
-			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
+			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nThe same in every scene and in tunnels" % CarMesh.COAT_SKY_GAIN,
 			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
 	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
 			"Extra painted sky above the horizon line in the clear coat (%.2f = default, 0 = off); it knows no trees or hills.\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
 			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the clear coat, and on the sky in glass and lenses (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the clear coat, and on the sky in glass and lenses (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nNot in tunnels (it is measured on the sky), not on the sun glint" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
@@ -2283,13 +2283,13 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 			"Painted sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off);\nit knows no trees or hills. Off in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
 			func(v: float) -> void: CarMesh.horizon_gain = v; refresh.call(), 2.0)
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
-			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
+			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels, at night and under overcast skies" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
 	_look_slider(box, "Light in the shade", CarMesh.car_shade,
-			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun, also for the road the car mirrors). Only with the metallic base" % CarMesh.CAR_SHADE,
+			"How much of the car fill light and of the metallic base's surroundings is left where no sun reaches the road\naround the car (%.2f = default, 1 = the same as in the sun, also for the road the car mirrors). Only with the metallic base,\nnot at night or under overcast skies" % CarMesh.CAR_SHADE,
 			func(v: float) -> void: CarMesh.car_shade = v)
 	_look_slider(box, "Metallic base", CarMesh.metal_base,
-			"Base coat of the paint as metal flakes: bright towards the light, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off). Off in tunnels and dark scenes" % CarMesh.METAL_BASE_DEFAULT,
+			"Base coat of the paint as metal flakes: bright towards sun, sky and lamps, dark at steep angles;\nand a less blue sky in the reflections of paint, glass and rims\n(%.2f = default, 0 = off)" % CarMesh.METAL_BASE_DEFAULT,
 			func(v: float) -> void: CarMesh.metal_base = v; refresh.call())
 	_look_slider(box, "Lamp reflections", CarMesh.lamp_reflect,
 			"Track lamps reflected by the car (%.2f = default); not × Reflections" % CarMesh.LAMP_REFLECT,
@@ -3156,12 +3156,15 @@ func _tunnel_light(dt: float) -> void:
 	# Reloaded: the dashboard of the cockpit view takes the light measured by its probe (cockpit.gd)
 	if cockpit.loaded(): cockpit.update_light(dt, scene_light, cam)
 	if car_mesh != null:
-		car_mesh.set_daylight(1.0 - t)
+		car_mesh.set_daylight(1.0 - t, 1.0 - dark)
 		# the track lights the car reflects: the pool lights with energy nearest to it (after their fades)
 		var n := track_lights.car_lights(car_mesh.global_position)
 		car_mesh.set_lights(track_lights.refl_ps, track_lights.refl_cl, n)
 		# the lights contributing most at the car cast its shadow (car layer only; TrackLights.car_shadows)
 		track_lights.car_shadows(car_mesh.global_position + Vector3.UP * 0.7, dt)
+	for o: Opponent in opponents:
+		if o.mesh != null and o.road != null: o.mesh.set_daylight(1.0 - TrackModes.tunnel_amount(o.road, o.car.segment, o.car.pos),
+				1.0 - TrackModes.tunnel_dark(o.road, o.car.segment, o.car.pos))
 
 ## Sun or shade around every car (CarShade), for the light of its paint ("Light in the shade").
 func _car_shade(dt: float) -> void:
