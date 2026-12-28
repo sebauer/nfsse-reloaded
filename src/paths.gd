@@ -20,6 +20,7 @@ const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
 const TYRE := "res://assets/tyre"
 const DISC := "res://assets/disc"
+const COCKPIT_SIDES := "res://assets/cockpit_sides"    # own art beside the cockpit pictures, a folder per car (cockpit.gd)
 
 ## The car specs (PBS values) of car `id`.
 static func car_json(id: String) -> String:

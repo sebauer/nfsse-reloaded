@@ -115,6 +115,8 @@ var cockpit: Cockpit         # the dashboard overlay of the cockpit view (camera
 var game_hud: GameHud        # the game's race HUD (bar, tachometer, map) over the 3D view and the dashboard
 var mirror_vp: SubViewport   # rear-view mirror of the cockpit view
 var mirror_cam: Camera3D
+var door_vp: SubViewport     # door mirror of the cockpit side art, renders only while its glass is in the window
+var door_cam: Camera3D
 var ui_panel: PanelContainer # the game settings panel on the right (F1 hides it, e.g. to see the cockpit's mirror)
 var phys_panel: PanelContainer   # the car's physics panel (PBS sliders, export), beside it; F2 / --physics, closed by default
 var sound_view := 0          # 0 = sound follows the view (cockpit sound in modes 0 and 1, closed cabin only with the dashboard drawn), 1 = always cockpit + closed cabin, 2 = always outside
@@ -619,7 +621,7 @@ func _warm_effects(on: bool) -> void:
 		if o.lights != null: o.lights.warm_up(on, cam.global_transform)
 	if cockpit.loaded():                 # the mirror: its size and environment; seen or not, _update_camera sets it again
 		_update_mirror(); mirror_cam.transform = cam.transform
-		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+		_mirrors_on(on)
 
 ## A car's PBS JSON from gamedata/cars/ ({} if there is none).
 func car_pbs(id: String) -> Dictionary:
@@ -1127,7 +1129,7 @@ func _load_track(i: int) -> void:
 	if road == null or track_root == null or remastered_horizon.nodes.is_empty() or not is_instance_valid(remastered_horizon.nodes[0]) \
 			or not track_root.is_ancestor_of(remastered_horizon.nodes[0]): remastered_horizon.active = false   # (no model: no landscape)
 	cam.far = reimagined.far_plane(remastered_horizon.far_plane())         # the game's 3000 m; with Remastered's distant landscape as far as that reaches
-	if mirror_cam != null: mirror_cam.far = cam.far
+	if mirror_cam != null: mirror_cam.far = cam.far; door_cam.far = cam.far
 	if scene_light.haze_far != remastered_horizon.haze_k():      # ... and the track's haze is thinner then
 		scene_light.haze_far = remastered_horizon.haze_k(); scene_light.apply_haze(true)
 	scene_light.coat_sun_changed.emit()    # the coat's sky colours (CarMesh.sky_top / sky_horizon) on every car; Remastered's sea's sky
@@ -1592,14 +1594,25 @@ func _build_cockpit() -> void:
 	pause_box.draw.connect(func() -> void: game_hud.draw_pause(pause_box))   # drawn natively (hud.gd)
 	pause_box.resized.connect(pause_box.queue_redraw)
 	cl.add_child(pause_box)
-	mirror_vp = SubViewport.new(); mirror_vp.size = Vector2i(8, 8)
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	add_child(mirror_vp)
-	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
-	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = cam.far; mirror_vp.add_child(mirror_cam)
-	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS
-	cockpit.mirror_texture = mirror_vp.get_texture()
-	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
+	mirror_cam = _new_mirror(); mirror_vp = mirror_cam.get_parent()
+	door_cam = _new_mirror(); door_vp = door_cam.get_parent()
+	cockpit.mirror_texture = mirror_vp.get_texture(); cockpit.door_texture = door_vp.get_texture()
+
+## A mirror's viewport (off) with its camera, which is returned.
+func _new_mirror() -> Camera3D:
+	var vp := SubViewport.new(); vp.size = Vector2i(8, 8)
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(vp)
+	var c := Camera3D.new(); c.keep_aspect = Camera3D.KEEP_WIDTH
+	c.fov = MIRROR_FOV_DEG; c.far = cam.far; vp.add_child(c)
+	c.cull_mask &= ~Cockpit.PROBE_LAYERS
+	post.add_viewport(vp)                           # the mirror gets the same anti-aliasing
+	return c
+
+## The mirrors render or not; the door mirror only while its glass is in the window (Cockpit.door_rect).
+func _mirrors_on(on: bool) -> void:
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
+	door_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if on and cockpit.door_rect().has_area() else SubViewport.UPDATE_DISABLED
 
 func _build_ui() -> void:
 	_build_cockpit()
@@ -2874,7 +2887,7 @@ func _inspect_view() -> void:
 	if cam_view_key != Vector2i(-2, 0): cam_view_key = Vector2i(-2, 0); post.camera_cut()
 	look_back_t = 0.0; listen_at_cam = false
 	body.visible = true; cockpit.visible = false
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_mirrors_on(false)
 	snd.in_car = sound_view == 1; snd.closed_cabin = sound_view == 1; snd.seat_x = 0.0
 	if road != null: cam_seg = car.segment
 	inspect.place_camera(cam, body, car_mesh, get_process_delta_time())
@@ -3085,7 +3098,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	var look := PI * smoothstep(0.0, 1.0, look_back_t)
 	body.visible = not inside
 	cockpit.visible = mode == CAM_COCKPIT and not bumper
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cockpit.visible else SubViewport.UPDATE_DISABLED
+	_mirrors_on(cockpit.visible)
 	snd.in_car = inside if sound_view == 0 else sound_view == 1
 	snd.closed_cabin = cockpit.visible if sound_view == 0 else sound_view == 1   # not the bumper cam / look-back
 	snd.seat_x = GAME_CAMS[mode][1].x if inside and not bumper else 0.0   # the voices centred on the driver's ear
@@ -3246,7 +3259,7 @@ func _place_listener(dt: float) -> void:
 ## towards the driver's eye, then the selected view. Drawn like the chase views (view object fov 96).
 func _start_camera() -> void:
 	body.visible = true; cockpit.visible = false
-	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_mirrors_on(false)
 	snd.in_car = false if sound_view == 0 else sound_view == 1
 	snd.closed_cabin = false if sound_view == 0 else sound_view == 1
 	snd.seat_x = 0.0
@@ -3289,11 +3302,11 @@ func _game_projection(mode: int) -> void:
 	_set_horizon_scale(hfov)
 
 ## The mirror's viewport gets the size of the mirror rectangle in window pixels; its camera sits at the driver's
-## eye and looks back (Cockpit draws the picture reversed left to right).
+## eye and looks back (Cockpit draws the picture reversed left to right). The door mirror of the side art the same way,
+## from the mirror's own place (sides.json, in the frame of the driver's view: x right, y up, z back), turned outwards.
 func _update_mirror() -> void:
-	var r := cockpit.mirror_rect()
-	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
-	if mirror_vp.size != sz: mirror_vp.size = sz
+	_size_mirror(mirror_vp, cockpit.mirror_rect())
+	mirror_cam.fov = cockpit.mirror_fov(MIRROR_FOV_DEG)      # wider with the completed mirror of the side art
 	mirror_cam.transform = Transform3D(cam.basis * Basis(Vector3.UP, PI), cam.position)
 	# 0x5adbc: in tunnels the game fills the mirror with one colour instead of drawing the horizon
 	var fill: Variant = TrackModes.mirror_fill(road, cam_seg) if road != null else null
@@ -3308,6 +3321,18 @@ func _update_mirror() -> void:
 		me.background_mode = Environment.BG_COLOR; me.background_color = fill
 		me.ambient_light_energy = env.ambient_light_energy
 		mirror_cam.environment = me
+	var dr := cockpit.door_rect()
+	if not dr.has_area(): return
+	_size_mirror(door_vp, dr)
+	var d := cockpit.door
+	door_cam.fov = float(d["fov"]); door_cam.environment = mirror_cam.environment
+	var out := Basis(Vector3.UP, PI - deg_to_rad(float(d["yaw"]))) * Basis(Vector3.RIGHT, deg_to_rad(float(d["pitch"])))
+	door_cam.transform = Transform3D(cam.basis * out, cam.position + cam.basis * Vector3(d["eye"][0], d["eye"][1], d["eye"][2]))
+
+## A mirror's viewport takes the size of its rectangle `r` in window pixels.
+func _size_mirror(vp: SubViewport, r: Rect2) -> void:
+	var sz := Vector2i(maxi(roundi(r.size.x), 1), maxi(roundi(r.size.y), 1))
+	if vp.size != sz: vp.size = sz
 
 ## Tunnel look of the car by the camera's place on the road (TrackModes.tunnel_amount) and the tunnel darkness of the
 ## scene (TrackModes.tunnel_dark, the depth into a long tunnel: SceneLight.set_tunnel_dark lowers the ambient, see the

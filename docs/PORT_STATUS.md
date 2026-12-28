@@ -607,13 +607,31 @@ the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
   colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
+- Side art (Reloaded, per car, so far DVIPER and ANSX; panel Lighting → Cockpit "Cockpit side art", default on,
+  `--cockpitsides=off`): on a window wider than 4:3 the picture goes on to the left and right, the original stays
+  complete and unchanged in the middle; beyond the side art (wider than about 2.5:1) the strips remain. Own drawings,
+  no game pixels: `assets/cockpit_sides/<CAR>/sides.json` with `width` (columns per side), `height` (480), `left` and
+  `right` (RGBA PNGs of `width` x 480 with the columns x < 0 and x >= 640 only, alpha 0 = window; imported as "Image",
+  so lossless and without mipmaps), `mirror.rect` (the completed interior mirror, art coordinates, corners inclusive, x
+  may exceed 639) and optionally `door_mirror`. `cockpit.gd` joins them with the exported dash picture in memory, so the
+  joins are filtered like any other place, and tints all of it with the cockpit light. For a car without side art, with
+  the switch off or on a 4:3 window nothing changes.
+- Live door mirror (Reloaded, part of the side art): `door_mirror` has the glass (`rect`, and `outline` for the shape the
+  picture is cut to) and its camera: `eye` (m from the driver's eye in the view's frame: x right, y up, z back), `yaw`
+  (degrees outwards from straight back), `pitch`, `fov` (across the glass). Drawn like the interior mirror, with the
+  same environment and tunnel fill; the own car is hidden in both, the strip of its flank in the glass is painted. Its
+  viewport renders only while the glass is inside the window: the Viper's at 21:9, not at 16:9; the NSX's at both.
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
 - Needles from the dial points (1024 rpm and 10 mph per point, stop at redline + 980 rpm), colour and width
   from the EXE's table; the digital speedometer of the Corvette and the Warrior.
-- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change.
-- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle.
+- Gear lever animation along the gate (old gear, neutral row, new gear) during a gear change; none while the map is on, as in
+  the game. Reloaded: with side art that has `gear` (the framed field in the gate picture, art coordinates, corners
+  inclusive) it is shown where the map would be, at the window's right edge.
+- Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle. With side art the
+  mirror is whole: same picture scale, the fov grows with the width (Viper 99 -> 198 columns, NSX 97 -> 195: 70 -> 109 degrees),
+  straight back stays in the middle.
 - A car change loads its dashboard.
 
 Approximated or missing:
@@ -650,7 +668,8 @@ the game:
   on / off like the game's map key (one flag for all views, on at the start; with the map on the cockpit's gear
   lever is not animated, as in the game). Background: outside the cockpit the board (the game: the dithered bitmap `mpbd`
   at (2, 2) of the buffer; Reloaded: a smooth gradient, `hud_map_board.gdshader`), in the cockpit view the dashboard art under it darkened twice by 0.6; a 2-pixel grey frame round the
-  buffer. In the cockpit view it scales with the dashboard art (no HUD scale). The map itself (the game): heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
+  buffer. In the cockpit view it scales with the dashboard art (no HUD scale); with the cockpit side art it sits at the window's
+  right edge (Reloaded). The map itself (the game): heading-up around the node of the car's segment, 8 track units per pixel, every 16th node joined by
   white lines (TR1: 13.5 nodes, 0x32074) from 29 steps behind to 30 ahead, open roads only up to 60 nodes past the
   finish (EXE table 0xaab4), a red finish line across the road; the racers (player slot 0, opponent slot 1) as a
   dot in the slot's palette colour under the ring `pos1` at their node, or as an arrow (`aro1` bottom = behind,

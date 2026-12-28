@@ -144,7 +144,7 @@ model box), `--inspectpose=<right>,<up>,<forward>,<yaw>,<pitch>[,<fov>]` (the ca
 m from the box centre, looking yaw degrees to the right of the car's heading and pitch degrees up; `I` shows the
 current one in the debug text). Example, a paint close-up of the bonnet from the front: `--track=CL1 --seg=100
 --stand --nopanel --nodebug --nodebugmap --nohud --inspect=1.8,165,35 --inspectat=bonnet --shot=<png>`, `--physics` (physics panel open), `--shot=<png>`, `--stand`, `--speed=<km/h>`,
-`--hudscale=<0.4..1>` (size of the HUD's tachometer and map outside the cockpit view, default 0.65), `--nomap` (the game's map off at startup), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
+`--hudscale=<0.4..1>` (size of the HUD's tachometer and map outside the cockpit view, default 0.65), `--nomap` (the game's map off at startup), `--cockpitsides=off` (cockpit view: no side art beside the 4:3 dashboard; panel "Cockpit side art"), `--steer=<-1..1>` (with `--seg` and `--shot`: steering held, 1 = left key), `--brake`, `--shotair=<n>`,
 `--shotframe=<n>` (with `--seg`: shoot at drawn frame n instead of 120), `--release=<n>` (with `--brake`: release
 the brake below 50 km/h and shoot n frames later), `--shotgo=<n>` (with `--seg` and `--shot`: brake until drawn frame n,
 then full throttle straight on until the shot; race screenshots, e.g. the results table: `--track=TR1 --race --field
