@@ -336,8 +336,20 @@ uniform float fog_fall = 15.0;
 // from picture row haze_rows.y down, none above row haze_rows.x. 0 = off (unchanged)
 uniform float haze_amount = 0.0;
 uniform vec2 haze_rows = vec2(0.0, 1.0);
+// Reloaded sun haze (SceneLight.apply_sun_haze, LIGHT_SCENE "sun_haze"): the haze glowing towards the low sun goes on in the
+// picture, with the colour the 3D fog has in that direction
+uniform vec2 sun_haze = vec2(0.0, 10.0);                 // amount straight at the sun, fall (degrees); 0 = off (unchanged)
+uniform vec3 sun_haze_base = vec3(0.0);                  // the haze's colour, the sun's part, the sun's direction
+uniform vec3 sun_haze_col = vec3(0.0);
+uniform vec3 sun_haze_dir = vec3(0.0, 1.0, 0.0);
 uniform vec4 gi_tint = vec4(1.0, 1.0, 1.0, 0.0);   // SDFGI only (sdfgi.gd): colour of the sky's light in the radiance map, a = 0: as drawn
 uniform float gi_low = 1.0e6;   // ... and the most luminance it has below the horizon there
+
+vec3 sun_hazed(vec3 c, vec3 d) {
+	float lobe = pow(max(dot(d, sun_haze_dir), 0.0), 4.0);       // its square = Godot's fog_sun_scatter lobe (^8)
+	float el = degrees(atan(d.y, max(length(d.xz), 1e-5)));
+	return mix(c, sun_haze_base + sun_haze_col * lobe * lobe, sun_haze.x * lobe * exp(-max(el, 0.0) / sun_haze.y));
+}
 
 void sky() {
 	// Reloaded frame = TRI (-x, y, z): game heading 0 looks along +z and grows towards TRI +x = Reloaded -x
@@ -372,6 +384,7 @@ void sky() {
 		fog = max(fog, haze_amount * band);            // the larger one: a fog zone's amount already holds the haze under it
 	}
 	if (fog > 0.0) COLOR = mix(COLOR, fog_color, fog);
+	if (sun_haze.x > 0.0 && !AT_CUBEMAP_PASS) COLOR = sun_hazed(COLOR, EYEDIR);   // not in the radiance map: light and reflections stay
 	if (AT_CUBEMAP_PASS && EYEDIR.y < 0.0) COLOR *= min(1.0, gi_low / max(dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), 1e-5));
 	if (AT_CUBEMAP_PASS) COLOR = mix(COLOR, gi_tint.rgb * dot(COLOR, vec3(0.2126, 0.7152, 0.0722)), gi_tint.a);
 }

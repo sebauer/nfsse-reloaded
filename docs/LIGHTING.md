@@ -729,7 +729,7 @@ post-processing in probes).
     colour     = LIGHT_SCENE.haze_color, else the horizon picture's skyline colour (horizon_haze_color: mean of the
                  rows HAZE_SAMPLE_ABOVE (6) above to HAZE_SAMPLE_BELOW (2) below the row at elevation 0, whole width)
     fog_sky_affect 0 (Godot's fog never touches the horizon picture; only "Horizon fog" and "Horizon haze" below mix it, in the
-    sky shader), fog_light_energy 1, no sun scatter, no aerial
+    sky shader), fog_light_energy 1, sun scatter only with "Sun haze" (below), no aerial
     perspective, no height fog
 
 Opacity at 0.0006 (day default): 6 % at 100 m, 26 % at 500 m; TR3 0.004: 33 % at 100 m, 70 % at 300 m; TR4 0.0025:
@@ -863,6 +863,26 @@ with a constant track haze the far 3D land (1 ... 3 km) went pale blue in front 
 Mean colour (sRGB) of the far land / the painted band beside it: AL1 seg 460 (63, 101, 131) / (14, 82, 1) before,
 (53, 91, 110) / (48, 99, 113) now; AL2 seg 420 (52, 81, 99) / (7, 36, 0) before, (54, 83, 102) / (59, 89, 115) now. The mountains
 above the band are unchanged. Check: `verify/fog_zones.gd` section 7.
+
+**Sun haze** (2026-12-28, CL3 T only): the distance haze glows golden towards the low sun; about 50° off it only the plain haze
+is left. LIGHT_SCENE `"sun_haze"` {`color`, `energy`, `sky`, `fall`}, `SceneLight.apply_sun_haze` (from `apply_haze`, per frame):
+
+    haze colour in direction d = haze colour + color × energy × k × lobe        lobe = max(0, d · sun)^8
+    painted sky, far sea       = mix(picture, that colour, sky × min(k, 1) × sqrt(lobe) × exp(-elevation / fall))
+    k = "Sun haze" (sunhaze_k) × the fog zone's "sun" (default 1; lerped by the zone's weight)
+
+- **Scenery:** Godot's own `fog_sun_scatter` (its lobe is the ^8), so everything with the depth fog has it, the rear-view mirror
+  included. The opacity stays the haze's: near things keep their blacks, and the thicker haze zones cannot get
+  brighter than the colour above.
+- **The colour's light, `haze_sun`:** Godot adds each directional light's colour × energy, and the scene's sun is too pale for it (the film
+  curve turned the haze milky white). A second DirectionalLight3D in the sun's direction carries `color`; it lights nothing: cull mask
+  0, no shadow, specular 0, indirect energy 0 (SDFGI takes every directional light whatever its bake mode or mask: without that the
+  whole scene burnt out). `SUN_HAZE_SCATTER` 0.002 keeps the real sun's share invisible; Godot drops the term at 0.001 and below.
+- **Sky and sea:** `sun_hazed` in main.gd `HORIZON_SHADER` and track_water.gd `sky_col` (keep the two alike), so land, sea and
+  painted sky fade into one colour at the skyline. Not in the sky's radiance map: SDFGI, the road's sheen and the car's reflections stay.
+- **Why not volumetric fog:** it ends at its `length` (the coast view goes on for kilometers), does not reach the painted sky, is
+  missing in the mirror, and on TR3 it gave a bright wall (below, "Sun shafts"). The price: no shadows in the haze (no shafts).
+- The sun glare (1.11.9) comes on top; `energy` is low enough that only the disc itself is white.
 
 **Volumetric fog** (2026-12-10, TR3 only): Godot's froxel fog (`Environment.volumetric_fog_*`, Forward+) around the
 camera, so the street lamps stand in glowing bells of mist. LIGHT_SCENE `"vol_fog"` (fields and defaults:
@@ -2007,13 +2027,16 @@ Values per track: section 3.3.
 | Haze colour | `LIGHT_SCENE.haze_color`, else `horizon_haze_color` (`HAZE_SAMPLE_ABOVE` 6 / `_BELOW` 2 rows) | the horizon's skyline colour | Color (sRGB) | what the distance fades to | must match the picture at the skyline or an edge shows | table | screenshot towards the horizon |
 | Haze with Reimagined's distant landscape | `SceneLight.haze_far` = `ReimaginedHorizon.HAZE_K` (table `data/reimagined/<T>.json` "horizon": `haze`) | 0.3 (1 without the landscape) | 0 ... 1 | × the track's own density, not the fog zones' (the land is seen 15 km out; GRAPHICS.md "Reimagined", distant landscape) | - | const / table | - |
 | "Haze" slider | `haze_k`, `HAZE_K_MAX`, `add_post_controls` | 1.0 | 0 ... 3 (step 0.05) | × density (zone value included); 0 = fog off | - | panel, `--haze=<k>` | label shows the density |
+| Sun haze | `LIGHT_SCENE.sun_haze` {`color`, `energy`, `sky`, `fall`}, `apply_sun_haze`, `haze_sun`, `SUN_HAZE_SCATTER`; main.gd `HORIZON_SHADER` and track_water.gd `sun_hazed` | off (CL3 T (1, 0.64, 0), 0.6, 0.7, 10°) | sRGB; ≥ 0; 0 ... 1; > 0° | the haze's golden glow towards the low sun; how much of it the painted sky and the far sea take at eye level, and how high it reaches (1.6) | strength near the camera = the haze density; `energy` above about 0.8: milky | table | screenshot CL3 T seg 121 and 143 |
+| "Sun haze" slider | `sunhaze_k`, `SUN_HAZE_K_MAX` | 1.0 | 0 ... 3 (step 0.05) | × `energy`; 0 = the plain haze | - | panel, `--sunhaze=<k>` | label shows the energy |
+| Zone sun | `fog_zones[i].sun`, `sun_haze_zone` | 1 (CL3 T's forest 0.1) | 0 ... 1 | sun haze left inside the zone (a roof of trees hides the sun) | × "Sun haze" | table | screenshot CL3 T seg 500 |
 | Fog zones | `LIGHT_SCENE.fog_zones` | none (TR3 and TR3 T / R; CL3, CL3 T; AL2, AL22 (`AL2_FOG_ZONES`) and their T (`AL2_T_FOG_ZONES`); CL1 (`CL1_FOG_ZONES`, R inherits) and CL1 T (`CL1_T_FOG_ZONES`)) | list of `{from, to, haze, fade, color}` | density (colour) along the track, see 1.6 "Zone fog" | laid over `haze` / `haze_color` in list order; × "Haze" | table | `verify/fog_zones.gd`, screenshots in and between the zones |
 | Zone from / to | `fog_zones[i].from`, `.to` | - | segment 0 ... count-1; from > to wraps on a closed track | full zone density from ... to (inclusive) | - | table | - |
 | Zone density | `fog_zones[i].haze` | - (missing = the track's haze) | ≥ 0 per m | density inside the zone | × "Haze" | table | "Haze" label ("zone") |
 | Zone fade | `fog_zones[i].fade`, `.fade_in`, `.fade_out`, `FOG_ZONE_FADE_DEFAULT` | 30 segments (in / out = fade) | ≥ 0 (0 = hard step) | smoothstep blend before `from` (in) and after `to` (out) | about 6 m per segment on TR3 | table | `verify/fog_zones.gd` (continuity) |
 | Zone light | `LIGHT_SCENE.zone_light` {`from`, `to`, `fade_in`, `fade_out` (or `zone`), `light`}, `zone_light_factor`, `apply_light_energy` | none (factor 1) (TR3 860-928, fade_in 90, fade_out 22, × 0.8; TR3 T × 0.85; CL3 430-610, fade_in 40, fade_out 20, × 0.85, CL3 T × 0.92) | factor > 0 (< 1 darker) | sun + ambient energy and the haze colour × lerp(1, light, zone weight) | after Brightness / contrast (ratio kept); lamps, cars, horizon not scaled | table | `verify/fog_zones.gd` section 5, picture luma |
 | Zone colour | `fog_zones[i].color` | none (keeps the track's colour) | Color (sRGB) | fog colour inside the zone, blended like the density | must suit the horizon at the skyline | table | screenshot towards the horizon |
-| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0, aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
+| Fog settings | `build` | exponential, `fog_sky_affect` 0, sun scatter 0 (but Sun haze), aerial perspective 0, height density 0, light energy 1; sun `light_volumetric_fog_energy` 0 | - | Godot's fog never touches the horizon picture (see Horizon fog) | - | code | - |
 | Horizon fog | `LIGHT_SCENE.horizon_fog` {`dist`, `max`, `fall`}, `horizon_fog_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` | off (TR3, CL3 and their variants: 350 m, 0.6, 15°; AL2, AL22 and their T: `AL2_HORIZON_FOG` 1100 m, 0.85, 25°; CL1 and its variants: `CL1_HORIZON_FOG` 1500 m, 0.85, 15°) | dist > 0 m, max 0 ... 1, fall > 0° | the horizon picture mixed towards the haze colour in the fog zones, below and just above the skyline | only the zones' extra density counts; also in coat reflections, cockpit probe, mirror | table | `verify/fog_zones.gd` section 6, screenshot towards the horizon |
 | Horizon haze | `DAY_SCENE.horizon_haze` {`dist`, `row`, `fade`}, `horizon_haze_amount`, `apply_horizon_fog`, main.gd `HORIZON_SHADER` (`haze_amount`, `haze_rows`) | off (AL1 1800 m, 64, 12; AL2, AL22 1200 m, 72, 10; CY1 800 m, 60, 20) | dist > 0 m, 0 < fade < row < skyline row | the painted ground band in the track's own haze (1.6) | × "Haze"; the larger of it and the horizon fog; not in the radiance map | table | `verify/fog_zones.gd` section 7, screenshot AL1 seg 460 |
 | Lighthouse beam | `LIGHT_SCENE.lighthouse` {`period`, `color`, `length`, `radius`, `energy`, `spot_energy`, `flash`, `flash_deg`, `fog_fade`, `spot_range`, `spot_angle`, `spot_tilt`, `flash_size`, `material`, `window`}, `Lighthouse.DEFAULTS`, panel "Lighthouse beam", `--nobeam`, `--beamangle=<deg>` | off (CL3 0.5 / 15 / 2, CL3 T 0.85 / 40 / 4) | energy ≥ 0, period > 0 s | two rotating beams, the lantern flash, two spots on the ground (1.10) | its own fog fade (Godot's fog off on it); a variant entry replaces the track's whole entry | table | `verify/lighthouse.gd`, screenshot `--beamangle` |
@@ -2403,7 +2426,7 @@ CL3 zone fog (2026-12-11, from the exploration and screenshots; 1840 nodes, open
 Zones (in this order): `{from 428, to 635, haze 0.0035, fade_in 60, fade_out 50, color (0.34, 0.35, 0.30)}`,
 `{from 1075, to 1839, haze 0.004, fade_in 75}`, `{from 1300, to 1450, haze 0.009, fade 40}`; zone light `{from 430,
 to 610, fade_in 40, fade_out 20, light 0.75}`. CL3 T (evening) has its own list, the same ranges denser: forest 0.0055
-with colour (0.25, 0.18, 0.13), coast 0.0056, core 0.0126 (× 1.4), its `haze_color` (0.55, 0.4, 0.28) on the coast, zone light
+with colour (0.25, 0.18, 0.13), coast 0.0056, core 0.0126 (× 1.4), its `haze_color` on the coast, zone light
 0.85 (the evening is dark already).
 Forest: the sampled sand yellow made the mist under the dark roof a bright wall (picture +45 % at 500, CL3 T +53 %
 with its brown); a darker grey (0.30, 0.31, 0.27) hid the mist entirely (-10 %); (0.46, 0.46, 0.39) (T: 0.6 × its
@@ -2428,7 +2451,9 @@ sea (1050, 1400) shows no disturbing edge. The sand colour is kept: the denser m
 Colour: the sampled sand yellow #beab80 of the sea line kept (the sea mist reads as warm, dusty coastal haze with
 the yellow band of the horizon picture; no grey zone colour needed). The fogged 3D sea (right from 800, both sides
 from 1650) against the unfogged painted sea of the horizon: no disturbing edge at 0.003 (1050) and in the core
-(1350, 1400). Visibility of the lighthouse: terrain hides it until about 1290 whatever the density (1050: 1.9 km,
+(1350, 1400). CL3 T (2026-12-28, 1.6 "Sun haze"): `haze` 0.001 (was the default 0.0006) and `haze_color` (0.5, 0.34, 0.17) (was (0.55, 0.4, 0.28):
+pinkish hills in the golden light), sun haze (1, 0.64, 0) × 0.6, sky 0.7, fall 10°; its forest zone keeps 0.1 of it. Tried: the
+sun's own colour and energy 1 (milky white), energy 0.9 (peach, far hills paler than the sky). Visibility of the lighthouse: terrain hides it until about 1290 whatever the density (1050: 1.9 km,
 1250: behind the crest); so the density before 1300 only sets the coast's mood, and the core (0.009: about 63 % fog
 at 110 m) still lets the tower read as a misty silhouette at 1350. Not compared with the game.
 
@@ -2555,7 +2580,7 @@ full beams killed the dusk / overcast mood); the night standards TR3, TR4, TR7 k
 | AL3 | evening | (-13, -100): 100°, 13° | red glow at the peaks | est. (1.0, 0.67, 0.48) | (haze 0) |
 | CL1 | evening | (-18, -65): 65°, 18° | yellow band (ambiguous, the whole sky glows) | est. (1.0, 0.99, 0.6) | set (0.62, 0.42, 0.38); auto (0.84, 0.41, 0.33) = glare line |
 | CL2 | evening | (-4, -44): 44°, 4° (sun 2.398; was 6°, 1.1.2) | centre of the glow at the sea line (x 90 ... 210; was 27°, its left end) | preset | set (0.6, 0.48, 0.38); auto (0.79, 0.62, 0.41) |
-| CL3 | evening | (-2, 0): 0°, 2° (sun 4.792; was 6°, 1.1.2) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.55, 0.4, 0.28); auto (0.64, 0.41, 0.15) |
+| CL3 | evening | (-2, 0): 0°, 2° (sun 4.792; was 6°, 1.1.2) | the sun disc at the sea line, half at x = 0: mirrored (`HORIZON_MIRROR`) one whole sun at heading 0 (was 2°) | preset | set (0.5, 0.34, 0.17); auto (0.64, 0.41, 0.15) |
 | CY1 | evening | (-23, -153): 153°, 23° (sun 1.400; was 20°, 1.1.2) | yellow clouds, right | est. (1.0, 0.99, 0.73) | (haze 0) |
 | CY2 | evening | (-28, -179): 179°, 28° (sun 1.166; was 20°, 1.1.2) | bright cloud, right edge | preset | set (0.42, 0.36, 0.34); auto (0.23, 0.19, 0.17) = dark skyline |
 | CY3 | evening | (-20, -3): 3°, 20° (24.3) | top left corner (the grey sky has no clear spot: weakest estimate) | preset | auto (0.34, 0.32, 0.26) |
@@ -2651,6 +2676,8 @@ and AL2 / AL22 T (the glow is centred near 93°). The other standard pictures sh
   screenshots (shadows only from the nearest lamps; the volumetric fog uses Godot's light shadows where enabled).
   Zone fog on TR3, CL3, AL2 / AL22 and CL1 (first guesses from screenshots, 2026-12-10 / 11); TR3 T's haze colour is set dark to hide the edge at its skyline
   treeline (section 3.5), to be judged in the game.
+  Sun haze (CL3 T, 2026-12-28): not shadowed, so it also glows in front of a cliff that hides the sun, and no shafts; far hills near the sun
+  come out about as bright as the sky behind them, their outline nearly lost; it softens the sun's glitter on the sea. GPU cost not measured.
   Haze colour is one colour per track (the horizon's mean at the skyline): a picture whose skyline changes a lot
   along its width (TR4 dark mountains / grey clouds) can show a slight edge in places.
 - **Pool light shadows are car-only:** lamps light through walls within their range (the track casts no lamp
@@ -2774,6 +2801,8 @@ higher levels; day scenes start to bloom: raise `GLOW_HDR_THRESHOLD` (check the
 pixel difference bloom 1 vs 0 on a day track). A lamp that should bloom more without lighting more: its emissive
 `strength`.
 
+**Haze glowing towards a low sun:** `"sun_haze"` in the scene's entry (1.6), tuned with "Sun haze" (`--sunhaze=<k>`): first the density
+(`"haze"`), then `energy`; the hills must not turn paler than the sky behind them.
 **More / less haze:** "Haze" slider (`--haze=<k>`, 0 = off); per track: `"haze"` in `LIGHT_SCENE` (density per m:
 opacity at d = 1 - exp(-haze × d)). An edge between the fogged scenery and the horizon picture: set `"haze_color"`
 to the picture's colour where the scenery meets it (the sampled colours are in section 3.5), or change
