@@ -13,6 +13,7 @@ uniform float melt = 1.0;
 uniform float through = 0.75;
 uniform float gust = 1.0;
 uniform float shine = 0.35;
+uniform vec3 gi_rest = vec3(0.0);       // SDFGI only (sdfgi.gd _apply_rest): crowns let light through, the grove below is not black
 varying float hue;
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz; hue = fract(sin(dot(o.xz, vec2(12.99, 78.23))) * 437.5);
@@ -46,4 +47,5 @@ void fragment() {
 	ALBEDO = col * (1.0 - 0.45 * occ); ROUGHNESS = 0.62 + 0.03 * lod; SPECULAR = shine * (1.0 - occ);
 	AO = 1.0 - 0.8 * occ; AO_LIGHT_AFFECT = 0.35;
 	BACKLIGHT = col * vec3(1.0, 1.05, 0.5) * through * (1.0 - 0.7 * occ);
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest * 3.5;
 }

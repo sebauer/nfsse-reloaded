@@ -1,22 +1,24 @@
 shader_type spatial;
 // Rebuilt: the land. COLOR.rgb = ground colour (linear), COLOR.a = how much of it is bare rock; UV = how much is sand, how
-// wet it is. The colour comes from the design table, the texture sets bring the detail (their mean colour divided out).
+// wet it is; UV2 = how closed the dry grass is, how deep in the shade of shrubs. The colour comes from the design table, the texture sets bring the detail (their mean colour divided out).
 uniform sampler2D noise_tex : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D grass_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D grass_nor : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D dry_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D mat_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;         // dry grass from above, its alpha = how closed it is
+uniform sampler2D mat_nor : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D soil_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D sand_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wet_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wet_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D rock_nor : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec3 grass_mean;
-uniform vec3 dry_mean;
+uniform vec3 mat_mean;
+uniform vec3 soil_mean;
 uniform vec3 sand_mean;
 uniform vec3 wet_mean;
 uniform vec3 rock_mean;
 uniform float scrub = 1.0;
+uniform vec3 gi_rest = vec3(0.0);       // SDFGI only (sdfgi.gd _apply_rest): the weak light the surface gives off in its voxels, never drawn
 varying vec3 wp;
 varying vec3 wn;
 void vertex() { wp = VERTEX; wn = NORMAL; }
@@ -24,19 +26,26 @@ vec3 lum(vec3 c, float k) { return mix(vec3(dot(c, vec3(0.3, 0.5, 0.2))), c, k);
 void fragment() {
 	float rock = smoothstep(0.30, 0.70, COLOR.a), sandy = smoothstep(0.35, 0.65, UV.x), wet = UV.y; vec2 p = wp.xz;
 	vec3 a = texture(noise_tex, p / 9.0).rgb, b = texture(noise_tex, p / 71.0).rgb, c3 = texture(noise_tex, p / 2.7).rgb;
-	vec3 base = COLOR.rgb, c = vec3(0.0), nw = vec3(0.0); float r = 0.95;
+	vec3 base = COLOR.rgb, c = vec3(0.0), nw = vec3(0.0); float r = 0.95, open_sky = 1.0;
 	if (rock < 0.995 && sandy < 0.995) {                     // grass and dry growth
-		vec3 g = texture(grass_diff, p / 2.3).rgb / grass_mean, g2 = texture(grass_diff, p.yx / 17.0).rgb / grass_mean, q = texture(dry_diff, p / 3.4).rgb / dry_mean;
-		float dry = smoothstep(0.42, 0.62, a.g * 0.45 + b.b * 0.55);
-		vec3 gc = base * mix(lum(g, 0.6) * mix(vec3(1.0), lum(g2, 0.4), 0.5), lum(q, 0.7), dry * 0.7) * (0.78 + 0.24 * a.r + 0.22 * b.g);
-		gc = mix(gc, gc * vec3(0.70, 0.82, 0.62), smoothstep(0.52, 0.66, a.g * 0.5 + b.b * 0.5) * 0.6);
+		// dry grass from above, two turned lays that take turns; soil and stones where it is thin, litter in the shade of the shrubs
+		float cov = UV2.x, shade = UV2.y, two = smoothstep(0.42, 0.58, c3.r * 0.6 + a.b * 0.4), near = 1.0 - smoothstep(30.0, 160.0, length(VERTEX));
+		vec4 m1 = texture(mat_diff, p / 2.4), m2 = texture(mat_diff, mat2(vec2(0.83, 0.56), vec2(-0.56, 0.83)) * p / 3.1 + 0.37), mt = mix(m1, m2, two);
+		vec3 stony = texture(soil_diff, p / 2.7).rgb / soil_mean, soil = mix(base, vec3(0.38, 0.27, 0.165), 0.55) * mix(vec3(1.0), stony, 0.85) * (0.62 + 0.30 * a.r + 0.25 * b.g);
+		float k = smoothstep(0.28, 0.62, mt.a * (0.30 + 0.62 * cov) + (c3.g - 0.5) * 0.35 + 0.10 * a.g);
+		vec3 gc = base * mt.rgb / mat_mean * (0.58 + 0.26 * a.r + 0.30 * b.g);
+		gc = mix(gc, gc * vec3(0.72, 0.86, 0.66), smoothstep(0.50, 0.68, a.g * 0.45 + b.b * 0.55) * 0.65);                 // a last green in the hollows
+		gc = mix(soil, gc, k);
+		vec3 litter = vec3(0.105, 0.074, 0.046) * mix(vec3(1.0), stony, 0.9);
+		gc = mix(gc, litter, 0.85 * smoothstep(0.25, 0.9, shade + (c3.b - 0.5) * 0.5) * (1.0 - 0.3 * mt.a)); open_sky = 1.0 - 0.70 * smoothstep(0.15, 1.0, shade);
+		vec3 gn = mix(texture(soil_nor, p / 2.7).xyz, texture(mat_nor, p / 2.4).xyz, k * (1.0 - two)) * 2.0 - 1.0;
 		// from afar: scrub and little woods the scattered plants cannot fill in
 		float away = smoothstep(220.0, 700.0, length(VERTEX)) * scrub;
 		if (away > 0.0) {
 		float m = smoothstep(0.42, 0.58, texture(noise_tex, p / 57.0).g * 0.40 + texture(noise_tex, p / 19.0).r * 0.30 + texture(noise_tex, p / 230.0).b * 0.30);
 		gc = mix(gc, vec3(dot(gc, vec3(0.3, 0.55, 0.15))) * vec3(1.12, 1.0, 0.70), 0.55 * away); gc = mix(gc, vec3(0.045, 0.052, 0.026) * (0.7 + 0.7 * a.g), m * 0.85 * away);
 		}
-		c += gc * (1.0 - sandy); nw += (texture(grass_nor, p / 2.3).xzy * 2.0 - 1.0) * vec3(1.0, 0.0, -1.0) * (1.0 - sandy);
+		c += gc * (1.0 - sandy); nw += vec3(gn.x, 0.0, -gn.y) * (0.35 + 0.9 * near) * (1.0 - sandy);
 	}
 	if (rock < 0.995 && sandy > 0.005) {                     // sand: trodden above, combed and damp towards the water
 		vec3 s1 = texture(sand_diff, p / 3.1).rgb / sand_mean, s2 = texture(sand_diff, p.yx / 13.0).rgb / sand_mean, w1 = texture(wet_diff, p / 4.0).rgb / wet_mean;
@@ -63,5 +72,7 @@ void fragment() {
 		vec3 w_n = normalize(up_n + (t * rn.x + vec3(0.0, 1.0, 0.0) * rn.y) * 1.1);
 		c = mix(c, rc, rock); vn = normalize(mix(vn, (VIEW_MATRIX * vec4(w_n, 0.0)).xyz, rock)); r = mix(r, 0.9, rock);
 	}
+	AO = open_sky; AO_LIGHT_AFFECT = 0.35;
 	NORMAL = vn; ALBEDO = clamp(c, 0.0, 0.9); ROUGHNESS = r; SPECULAR = mix(0.15, 0.5, sandy * smoothstep(0.4, 0.8, wet));
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;
 }

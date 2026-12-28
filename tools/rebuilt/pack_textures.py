@@ -39,7 +39,7 @@ def mean(im):
 
 
 def main(src):
-    means = {}
+    old = os.path.join(OUT, "sets.json"); means = json.load(open(old, encoding="utf-8")) if os.path.exists(old) else {}          # (straw_mat is pack_sprigs.py's)
     for name, (folder, size) in SETS.items():
         d = os.path.join(src, folder); o = os.path.join(OUT, name); os.makedirs(o, exist_ok=True)
         diff = find(d, "_Color", "_Diffuse").convert("RGB").resize((size, size), Image.LANCZOS)

@@ -8,7 +8,7 @@ import numpy as np
 
 from meshlib import MATS
 
-FACTORS = ("rb_flora", "rb_twigs", "rb_far", "rb_palm_bark")      # their colours are factors on the picture (the shaders double them again)
+FACTORS = ("rb_flora", "rb_twigs", "rb_sprig", "rb_far", "rb_palm_bark")      # their colours are factors on the picture (the shaders double them again)
 
 
 def to_blender(v):

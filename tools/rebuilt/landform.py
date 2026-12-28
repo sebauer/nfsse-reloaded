@@ -159,6 +159,7 @@ class Land:
         for q in t.get("flat", []):
             e = np.minimum(sstep(q["nodes"][0] - 4, q["nodes"][0], s), sstep(q["nodes"][1] + 4, q["nodes"][1], s)) * sstep(0, q["a"][0], ap) * sstep(q["a"][1] + 14, q["a"][1], ap) * (left == (q["side"] == "l"))
             H = H * (1 - e) + (hr + q["h"]) * e
+        H = H + self.relief(x, z, s, ap, hr, H)
         # --- down to the sea ---
         ct = np.maximum(curve(t["cliff_tan"], s) * (1 + 0.45 * fbm(x / 21, z / 21, 3, 17)), 0.5)
         outer = np.maximum(sstep(1500, 1950, s) * sstep(250, 500, ap), (s < -30) * sstep(200, 400, ap))   # the outer coast: gentler
@@ -194,11 +195,37 @@ class Land:
             H = np.where(ok, np.minimum(H, v + sstep(200, 420, inl) * 200), H)
         return H
 
+    # --- the small forms of the ground ---
+    def fine(self, s, ap):
+        """How far a place belongs to the stretches with a finely divided ground (table "fine")."""
+        w = np.zeros(len(s))
+        for q in self.t.get("fine", []): w = np.maximum(w, np.minimum(sstep(q["nodes"][0], q["nodes"][0] + 6, s), sstep(q["nodes"][1], q["nodes"][1] - 6, s)) * sstep(q["a"], q["a"] - 14, ap))
+        return w
+
+    def relief(self, x, z, s, ap, hr, H):
+        """Hummocks, small terraces that grazing cattle tread along a slope and rills: what keeps a hill from being a smooth sheet."""
+        w = self.fine(s, ap) * sstep(0.2, 3.5, ap); out = np.zeros(len(x)); on = w > 0
+        if on.any():
+            X, Z = x[on], z[on]; up = sstep(1.5, 8.0, np.abs(H[on] - hr[on])); step = np.sin(2 * np.pi * (H[on] / 1.25 + 0.35 * noise(X / 13, Z / 13, 71)))
+            out[on] = w[on] * (0.30 * fbm(X / 7.5, Z / 7.5, 3, 72) + 0.10 * noise(X / 1.9, Z / 1.9, 73) + 0.10 * up * step - 0.55 * up * sstep(0.72, 0.95, 1 - np.abs(noise(X / 17, Z / 17, 74))))
+        return out
+
+    def cover(self, xz):
+        """0 bare soil ... 1 closed dry grass."""
+        x, z = np.asarray(xz, float).reshape(-1, 2).T; n = fbm(x / 15, z / 15, 3, 75) + 0.55 * fbm(x / 4.2, z / 4.2, 2, 76)
+        return sstep(-0.42, 0.10, n)
+
     # --- the points of the terrain mesh ---
     def points(self):
         """Point groups in the order of their precedence: [(xz, radius)] for thin()."""
         c = self.c
         out = []
+        for q in self.t.get("fine", []):                              # a fine, slightly uneven grid beside the road
+            rng = np.random.default_rng(q["nodes"][0] + 991); a = 0.9
+            while a < q["a"]:
+                d = q["step"] * (1 + max(a - 14, 0) / 26); s = np.arange(q["nodes"][0], q["nodes"][1], d / 6.0); s = s + rng.uniform(-0.35, 0.35, len(s)) * d / 6.0; p, r, _ = c.at(s)
+                for side in (-1, 1): out.append((p[:, [0, 2]] + r[:, [0, 2]] * (side * (c.val(c.edge_l if side < 0 else c.edge_r, s) + a + rng.uniform(-0.3, 0.3, len(s)) * d))[:, None], 0.55 * d))
+                a += d
         for gi, g in enumerate([1.4, 3.0, 4.8, 6.8, 9.2, 12, 15.2, 19, 19.6, 23.5, 29, 35.5, 43, 52, 62]):
             step = 0.25 if g < 4 else 0.5 if g < 13 else (0.75 if g < 30 else 1.25)
             s = np.arange(-c.before + 0.25, c.count + c.after - 1.5, step) + (0.5 * step if gi % 2 else 0)

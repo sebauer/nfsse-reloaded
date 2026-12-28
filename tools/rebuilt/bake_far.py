@@ -45,7 +45,7 @@ def draw(m, w, h, tex, half=None):
 
 
 def textures():
-    return {"rb_twigs": picture("trees", "trees_diff.webp"), "rb_flora": picture("flora", "flora_diff.webp"), "rb_palm_bark": (0.36, 0.29, 0.22)}
+    return {"rb_twigs": picture("trees", "trees_diff.webp"), "rb_flora": picture("flora", "flora_diff.webp"), "rb_sprig": picture("sprigs", "sprigs_diff.webp"), "rb_palm_bark": (0.36, 0.29, 0.22)}
 
 
 def tree(name):

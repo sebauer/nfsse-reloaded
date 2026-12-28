@@ -14,6 +14,7 @@ uniform sampler2D grit_nor : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D conc_diff : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D lid_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D grate_diff : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec3 gi_rest = vec3(0.0);       // SDFGI only (sdfgi.gd _apply_rest): the weak light the surface gives off in its voxels, never drawn
 uniform vec3 road_mean;
 uniform vec3 slab_mean;
 uniform vec3 sand_mean;
@@ -122,6 +123,7 @@ void fragment() {
 	}
 	col = mix(col, yellow * (0.80 + 0.25 * grain), centre * stay * 0.92); col = mix(col, paint * (0.76 + 0.22 * grain) * (0.9 + 0.12 * n.g), white * stay * 0.94);
 	float pt = max(centre, white) * stay; rough = mix(rough, 0.62, pt); bump.xy *= 1.0 - 0.6 * pt;
+	if (PROJECTION_MATRIX[3][3] > 0.5) EMISSION = gi_rest;
 	// --- together ---
 	float ragged = (n.g - 0.5) * 0.35 * (1.0 - pave) + (f.r - 0.5) * 0.03;
 	float on = clamp((-d + ragged) / max(wx, 0.03) + 0.5, 0.0, 1.0); on = max(on, mouth);

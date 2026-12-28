@@ -1,4 +1,4 @@
-"""The trees and shrubs of the Californian coast: some cut from the Gravel Rally tree pack (pack_trees.py), the others built
+"""The trees and shrubs of the Californian coast: oaks, chaparral and figs from sprigs.py; some cut from the Gravel Rally tree pack (pack_trees.py), the others built
 here from the pack's twigs: redwood, Monterey cypress, blue gum, fern, dune plants. Leaves are cards with the material rb_twigs
 (the colour is the leaf's own, linear; fourth channel = occlusion), their normals follow the crown. For the distance every tree
 has pictures of itself from eight sides (rb_far, made by bake_far.py)."""
@@ -10,6 +10,7 @@ import numpy as np
 
 from flora import blossom_bush, card as flora_card, palm, tint
 from meshlib import Mesh
+from sprigs import chaparral, fig, live_oak
 
 PI = math.pi
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "rebuilt")
@@ -60,34 +61,8 @@ def twig(m, kind, p, d, L, n, rng, col, occ, mid, width=None, bend=0.0):
 
 
 # --- the species ---
-OAK, SAGE, CHAMISE, TOYON, BUCK = (0.075, 0.100, 0.036), (0.150, 0.158, 0.100), (0.120, 0.125, 0.052), (0.060, 0.088, 0.032), (0.215, 0.140, 0.075)
-
-
-def sunk(m, d):
-    m.arrays()[0][:, 1] -= d
-    return m
-
-
-def live_oak(i):
-    """Low and wide, dark, the crown nearly down to the grass."""
-    key, wide, high, n = (("walnut", 1.30, 0.80, 620), ("fruit_tree", 1.75, 1.40, 560), ("walnut", 1.05, 0.72, 520))[i]
-    return sunk(cut(key, n, OAK, 11 + i, wide, high, 1.15, (0.17, 0.14, 0.115)), (1.3, 1.6, 1.0)[i])
-
-
-def chaparral(i):
-    """0, 1 chamise and toyon, 2 sagebrush, 3 dry buckwheat, 4 a low mat."""
-    key, n, col, wide, high = (("thicket", 190, CHAMISE, 0.75, 0.62), ("bush", 170, TOYON, 1.05, 0.85), ("scrub", 150, SAGE, 0.85, 0.80), ("broom", 130, BUCK, 0.75, 0.60), ("scrub", 130, CHAMISE, 1.25, 0.62))[i]
-    return cut(key, n, col, 30 + i, wide, high, 1.05, vary=0.28, limbs=0, down=-0.25 if key != "broom" else 0.05)
-
-
 def sycamore():
     return cut("plane", 620, (0.135, 0.165, 0.055), 5, 1.0, 0.85, 1.1, (0.42, 0.38, 0.31))
-
-
-def street_tree(i):
-    """The trees of the pavements: a dense round fig, a locust."""
-    if i == 0: return cut("walnut", 560, (0.068, 0.105, 0.036), 21, 0.72, 0.70, 1.15, (0.30, 0.27, 0.235))
-    return cut("locust", 520, (0.110, 0.150, 0.045), 22, 0.80, 0.70, 1.1, (0.20, 0.17, 0.14))
 
 
 def pepper():
@@ -194,7 +169,7 @@ def shapes():
     for i in range(3): add(f"oak_{i}", lambda i=i: live_oak(i), False)
     for i in range(5): add(f"scrub_{i}", lambda i=i: chaparral(i), False)
     for i in range(2): add(f"cypress_{i}", lambda i=i: cypress(i), False)
-    for i in range(2): add(f"street_{i}", lambda i=i: street_tree(i), False)
+    for i in range(2): add(f"street_{i}", lambda i=i: fig(i), False)
     add("sycamore", sycamore, False); add("pepper", pepper, False); add("pine", monterey_pine, False); add("palm_date_0", lambda: palm("date", 7.4, 14), False)
     return q
 

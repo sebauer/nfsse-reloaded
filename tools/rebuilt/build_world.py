@@ -16,7 +16,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, kdtree
 from mathutils.geometry import delaunay_2d_cdt
 
 import output
@@ -138,6 +138,18 @@ class Builder:
         dry = H[tri].max(1) > land.sea - 0.6
         return v, tri, nrm, col, gr, dc, f, dry, wet
 
+    def under(self, v):
+        """What the terrain's shader draws of the ground cover per vertex: dry grass (0 bare ... 1 closed) and the shade and litter below
+        the shrubs and trees of the stretches with fine ground."""
+        xz = v[:, [0, 2]]; f = self.land.fields(xz); w = self.land.fine(f[0], np.maximum(f[1], 0)); k = np.flatnonzero(w > 0); shade = np.zeros(len(v)); t = kdtree.KDTree(len(k)); size = {q: r[0] for q, r in self.sc.spread().items()}
+        for i, j in enumerate(k): t.insert((xz[j, 0], xz[j, 1], 0.0), i)
+        t.balance()
+        for shape, r in size.items():
+            for q in self.sc.inst.get(shape, []):
+                R = r * q[4]
+                for _, i, d in t.find_range((q[0], q[2], 0.0), R * 1.35): shade[k[i]] = max(shade[k[i]], 1 - max(d / R - 0.45, 0) / 0.9)
+        return np.stack([self.land.cover(xz), np.clip(shade, 0, 1) * w], 1)
+
     def tile(self, tri, f, xz):
         """Which piece a triangle belongs to: (zone, k) near the road, ('far', i, j) beyond."""
         s = f[0][tri].mean(1); a = f[1][tri].min(1); p = xz[tri].mean(1); out = []
@@ -162,7 +174,8 @@ class Builder:
             v, t, n, a, b, col = part(cv, ct, ctile == k, cn, uv, uv2, cc)
             meshes.setdefault((k // 1000, k % 1000), []).append(("corridor", output.mesh("corridor", v, t, point=col, normals=n, uvs=(a, b), mat="rb_corridor")))
         self.log("corridor:", len(ct), "triangles")
-        v, tri, nrm, col, gr, dc, f, dry, wet = self.terrain()
+        self.sc.build(); self.log("scenery done")
+        v, tri, nrm, col, gr, dc, f, dry, wet = self.terrain(); below = self.under(v)
         sea = self.land.sea
         depth = np.clip((sea - v[:, 1]) / 16.0, 0, 1); wc = np.stack([np.sqrt(depth), np.clip(-dc / 80.0, 0, 1), np.clip(1 - np.abs(sea - v[:, 1]) / 0.9, 0, 1), np.ones(len(v))], 1)
         flat = v.copy(); flat[:, 1] = sea; up = np.zeros_like(v); up[:, 1] = 1
@@ -170,16 +183,14 @@ class Builder:
         for q in np.unique(code):
             m = code == q; key = tiles[int(np.argmax(m))]
             if (m & dry).any():
-                a, t, n, c, g = part(v, tri, m & dry, nrm, col, gr)
-                meshes.setdefault(key, []).append(("terrain", output.mesh("terrain", a, t, point=c, normals=n, uvs=(g,), mat="rb_terrain")))
+                a, t, n, c, g, u = part(v, tri, m & dry, nrm, col, gr, below)
+                meshes.setdefault(key, []).append(("terrain", output.mesh("terrain", a, t, point=c, normals=n, uvs=(g, u), mat="rb_terrain")))
             if (m & wet).any():
                 a, t, n, c = part(flat, tri, m & wet, up, wc)
                 meshes.setdefault(key, []).append(("water", output.mesh("water", a, t, point=c, normals=n, mat="rb_water")))
         self.log("land:", int(dry.sum()), "triangles, sea:", int(wet.sum()))
-        self.sc.build()
         for key, m in sorted(self.sc.solid.items()):
             meshes.setdefault(key, []).append(("solid", output.built("solid", m)))
-        self.log("scenery done")
         self.write(meshes)
 
     def write(self, meshes):
