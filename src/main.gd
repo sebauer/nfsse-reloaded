@@ -2219,9 +2219,9 @@ func _add_render_scale_control(box: VBoxContainer) -> void:
 
 ## Game panel: "Car materials" (CarMesh.materials_on; --nocarmat), "Reflect scenery" (CarMesh.scenery, default on; --noscenery)
 ## and the reflection strength slider 0 ... 2 (--reflect=<k>); the paint's clear coat "Coat" 0 ... 1 (--coat=<k>) and
-## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Sky in coat"
-## 0 ... 3 (--skyboost=<k>), "Coat limit" 0 ... 1 (--coatknee=<k>), "Sun glint"
-## 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Horizon in coat" 0 ... 2 (--horizon=<k>), "Car fill light" 0 ... 2 (--carfill=<k>), "Light in the shade" 0 ... 1 (--carshade=<k>), "Metallic base" 0 ... 1
+## base roughness "Paint roughness" 0 ... 1 (--roughness=<k>); "Coat reflection" 0 ... 3 (--coatsky=<k>), "Coat limit" 0 ... 1
+## (--coatknee=<k>), "Sun glint" 0 ... 3 (--sunglint=<k>), "Metallic flakes" 0 ... 1 (--flakes=<k>), "Car fill light" 0 ... 2
+## (--carfill=<k>), "Light in the shade" 0 ... 1 (--carshade=<k>), "Metallic base" 0 ... 1
 ## (--metalbase=<k>) and "Lamp reflections" 0 ... 1
 ## (--lampreflect=<k>, on its own, not × "Reflections"); --matview shows the material classes.
 func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
@@ -2234,7 +2234,6 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 		if a.begins_with("--coat="): CarMesh.coat_strength = clampf(float(a.substr(7)), 0.0, 1.0)
 		if a.begins_with("--roughness="): CarMesh.paint_roughness = clampf(float(a.substr(12)), 0.0, 1.0)
 		if a.begins_with("--coatsky="): CarMesh.coat_sky_gain = clampf(float(a.substr(10)), 0.0, 3.0)
-		if a.begins_with("--skyboost="): CarMesh.sky_boost = clampf(float(a.substr(11)), 0.0, 3.0)
 		if a.begins_with("--coatknee="): CarMesh.coat_knee = clampf(float(a.substr(11)), 0.0, 1.0)
 		if a.begins_with("--sunglint="): CarMesh.sun_glint = clampf(float(a.substr(11)), 0.0, 3.0)
 		if a.begins_with("--flakes="): CarMesh.flakes = clampf(float(a.substr(9)), 0.0, 1.0)
@@ -2242,7 +2241,6 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 		if a.begins_with("--carfill="): CarMesh.car_fill = clampf(float(a.substr(10)), 0.0, 2.0)
 		if a.begins_with("--carshade="): CarMesh.car_shade = clampf(float(a.substr(11)), 0.0, 1.0)
 		if a.begins_with("--metalbase="): CarMesh.metal_base = clampf(float(a.substr(12)), 0.0, 1.0)
-		if a.begins_with("--horizon="): CarMesh.horizon_gain = clampf(float(a.substr(10)), 0.0, 2.0)
 	var refresh := func() -> void:
 		if car_mesh != null: car_mesh.apply_look()
 	var mat := CheckBox.new(); mat.text = "Car materials"; mat.button_pressed = CarMesh.materials_on
@@ -2268,20 +2266,14 @@ func _add_car_look_controls(box: VBoxContainer, adv: VBoxContainer) -> void:
 	_look_slider(box, "Coat reflection", CarMesh.coat_sky_gain,
 			"Real scenery and sky in the clear coat: × its Fresnel F0 0.04 (1 = physical, %.2f = default).\nIn tunnels and dark scenes capped at %.3f (lamps)" % [CarMesh.COAT_SKY_GAIN, CarMesh.COAT_LAMP_GAIN],
 			func(v: float) -> void: CarMesh.coat_sky_gain = v; refresh.call(), 3.0)
-	_look_slider(box, "Sky in coat", CarMesh.sky_boost,
-			"Extra painted sky above the horizon line in the clear coat (%.2f = default, 0 = off); it knows no trees or hills.\nOff in tunnels and dark scenes" % CarMesh.SKY_BOOST,
-			func(v: float) -> void: CarMesh.sky_boost = v; refresh.call(), 3.0)
 	_look_slider(box, "Coat limit", CarMesh.coat_knee,
-			"Soft limit on bright sky and scenery in the clear coat, and on the sky in glass and lenses (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
+			"Soft limit on bright sky and scenery in the paint's clear coat (%.2f = default, 0 = off; Reimagined HDRI sky: × %.1f).\nDark scenes and the sun glint are not limited" % [CarMesh.COAT_KNEE, CarMesh.COAT_KNEE_HDRI],
 			func(v: float) -> void: CarMesh.coat_knee = v; refresh.call())
 	_look_slider(box, "Sun glint", CarMesh.sun_glint, "The sun's highlight in the clear coat (1 = default)",
 			func(v: float) -> void: CarMesh.sun_glint = v; refresh.call(), 3.0)
 	_look_slider(box, "Metallic flakes", CarMesh.flakes,
 			"Metallic flakes in the paint: a coloured sheen around the sun glint (%.2f = default, 0 = off)" % CarMesh.FLAKES_DEFAULT,
 			func(v: float) -> void: CarMesh.flakes = v; refresh.call())
-	_look_slider(box, "Horizon in coat", CarMesh.horizon_gain,
-			"Painted sky above and road below the horizon line in the clear coat towards grazing angles (%.2f = default, 0 = off);\nit knows no trees or hills. Off in tunnels and dark scenes" % CarMesh.HORIZON_GAIN,
-			func(v: float) -> void: CarMesh.horizon_gain = v; refresh.call(), 2.0)
 	_look_slider(box, "Car fill light", CarMesh.car_fill,
 			"Ambient once more on the car's side and down-facing faces (%.2f = default, 0 = off).\nOff in tunnels and dark scenes" % CarMesh.CAR_FILL,
 			func(v: float) -> void: CarMesh.car_fill = v; refresh.call(), 2.0)
