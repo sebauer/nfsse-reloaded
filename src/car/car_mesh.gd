@@ -2439,6 +2439,7 @@ func update(car: CarModel, dt: float) -> void:
 		var mat := w.mat as ShaderMaterial
 		mat.set_shader_parameter("blur", smoothstep(WHEEL_BLUR_FROM_DEG, WHEEL_BLUR_FULL_DEG, deg))
 		for t: MeshInstance3D in w.get("glb_tyres", []): t.set_instance_shader_parameter("tyre_blur", mat.get_shader_parameter("blur"))   # CarGlb
+		if w.has("glb_rims"): RimBlur.update(w.glb_rims, mat.get_shader_parameter("blur"))
 		(w.pivot as Node3D).rotation.y = turn_f if front else 0.0
 
 ## The sprung part's rotation for the spring angles `a` (x pitch about +x, y roll about +z, as drawn).
