@@ -480,6 +480,11 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   `verify/ai_drive.gd` (crest apex, <= 1.4 m).
 ## Sound
 
+- [ ] Live engine simulation (2026-12-28, branch engine-sound, prototype: docs/SOUND.md "Live engine"): the player's Viper.
+  Open: **by ear** in the game (idle level: outside about 10 dB below the samples; the rev limiter's stutter
+  `CUT_PERIOD`, heard for seconds while the wheels spin in first gear; tunnels); the other seven cars; the opponents
+  (simulating 7 is too expensive: loops rendered from the simulation); a build for macOS / Linux and prebuilt binaries
+  for players.
 - [x] New sound system (the owner, 2026-12-09: "Altkram rauswerfen"): the game's logic kept (`sound_logic.gd`, frozen by
   `verify/sound_logic.gd`), the 16-channel mixer replaced by Godot: every car's voices in 3D (the player's too),
   buses Player / Opponent Engine, Tyres, FX, Ambient, Road Noise (default 70 %, 2026-12-09) with panel sliders and `--vol-<group>=`, tunnel reverb, cabin

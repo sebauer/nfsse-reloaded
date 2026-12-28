@@ -1,0 +1,6 @@
+firing-order 1.5.0 by Meenic, MIT licence (LICENSE)
+https://github.com/Meenic/firing-order commit 913614ff13eab86d5f4d5db48b788ee41ea7efa9
+
+Changed for NFSSE Reloaded (marked NFSSE in the file):
+- Engine::raspScale (public): multiplies the wave steepening at run time (less of it on the overrun);
+- Studio::render is a template over its signal source, so two microphones can listen to one simulated engine.

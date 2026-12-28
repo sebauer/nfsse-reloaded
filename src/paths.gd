@@ -18,6 +18,8 @@ const FONTS := "res://assets/fonts"
 const FX := "res://assets/fx"
 const TYRE := "res://assets/tyre"
 const DISC := "res://assets/disc"
+# built locally, ignored by git (native/engine_sim/build.py); may be missing
+const ENGINE_SIM := "res://native/engine_sim/bin/engine_sim.gdextension"
 
 ## The car specs (PBS values) of car `id`.
 static func car_json(id: String) -> String:

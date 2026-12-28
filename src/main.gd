@@ -419,6 +419,7 @@ func _ready() -> void:
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
+	CarSound.live_on = not "--classicengine" in OS.get_cmdline_user_args()   # the simulated engine off (docs/SOUND.md "Live engine")
 	CarSound.field_db = 0.0                                 # static: no budget left from an earlier instance
 	ai_lines.visible = "--ailines" in OS.get_cmdline_user_args(); add_child(ai_lines)
 	_build_ui()
@@ -1806,6 +1807,15 @@ func _build_ui() -> void:
 	var incar_label := Label.new(); incar_label.text = "Sound view"; incar_label.add_theme_font_size_override("font_size", 13)
 	incar_label.tooltip_text = incar.tooltip_text; incar_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	var incar_row := HBoxContainer.new(); g_vol.add_child(incar_row); incar_row.add_child(incar_label); incar_row.add_child(incar)
+	# Reloaded only: the player's engine simulated live instead of the game's samples (car_sound.gd live_on)
+	var sim := CheckBox.new(); sim.text = "Live engine simulation"; sim.focus_mode = Control.FOCUS_NONE
+	sim.button_pressed = CarSound.live_on and EngineSim.available(); sim.disabled = not EngineSim.available()
+	sim.tooltip_text = ("Reloaded only: your car's engine is simulated while you drive instead of played from the game's samples (off). "
+		+ "So far only the Viper. --classicengine = off") if EngineSim.available() else "Not built: native/engine_sim/build.py (CONTRIBUTING.md)"
+	for k in ["font_color", "font_pressed_color", "font_hover_color", "font_hover_pressed_color"]:
+		sim.add_theme_color_override(k, Color(1, 0.85, 0.3))
+	sim.toggled.connect(func(on: bool) -> void: CarSound.live_on = on)
+	g_vol.add_child(sim)
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))

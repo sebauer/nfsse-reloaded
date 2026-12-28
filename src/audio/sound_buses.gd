@@ -25,6 +25,7 @@ const AMBIENT := &"Ambient"
 const ROAD_NOISE := &"Road Noise"
 const OPPONENTS := &"Opponents"     # the opponent groups' sum: the compressor, then its slider (opponents' master)
 const CABIN := &"Cabin"             # the own car's sum in the closed cabin (shelves, small room); no slider
+const LIVE_ENGINE := &"Live Engine" # the simulated engine (CarSound.live): past the Cabin bus, its cabin microphone is muffled already; the Player Engine slider
 ## The groups in panel order: bus, command line key (--vol-<key>=<percent>), tooltip, default (%).
 ## Every default is 100 % (the mix as designed) except Road Noise: 70 % (-3.1 dB), the owner's choice by ear
 ## (2026-12-09: the wind / road noise was too loud against the rest at 100 %).
@@ -177,6 +178,7 @@ static func ensure() -> void:
 			imp.cutoff_hz = CABIN_IMPACT_HZ; imp.gain = 1.0
 			AudioServer.add_bus_effect(i, imp, 0)
 			AudioServer.set_bus_effect_enabled(i, 0, false)
+	_add(LIVE_ENGINE, SFX)
 	set_master(master_fx)
 	apply_reverb()
 	set_cabin(cabin, true)
@@ -200,6 +202,9 @@ static func set_group(name: StringName, pct: float) -> void:
 	percent[name] = pct
 	AudioServer.set_bus_mute(i, pct <= 0.0)
 	AudioServer.set_bus_volume_db(i, linear_to_db(pct / 100.0) if pct > 0.0 else -80.0)
+	if name == PLAYER_ENGINE:
+		var l := AudioServer.get_bus_index(LIVE_ENGINE)
+		AudioServer.set_bus_mute(l, AudioServer.is_bus_mute(i)); AudioServer.set_bus_volume_db(l, AudioServer.get_bus_volume_db(i))
 
 static func group(name: StringName) -> float:
 	ensure()

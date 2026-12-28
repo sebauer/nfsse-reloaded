@@ -38,3 +38,5 @@ analysis/
 build_manifest.json
 # material map editor (tools/material_editor.gd): the old map before the first save of a session
 data/materials/*.bak
+# native extensions: built locally (native/engine_sim/build.py)
+/native/*/bin/

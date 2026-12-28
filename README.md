@@ -43,6 +43,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Natively rendered, adjustable HUD:** instead of static graphics, the new HUD is rendered natively for a much smoother track map, sharper font, widescreen compatibility and an overall better and more modern look.
 - **More precise steering:** higher-resolution steering input instead of just a couple of steering steps, with full gamepad support (analog stick and triggers, buttons for shifting, camera, look behind and horn; adjustable rumble for hits, landings, crashes, gear shifts, tire slip, gravel and the rev limiter). Throttle and brake can be pressed at the same time (left-foot braking, burnouts).
 - **Sound:** the original's sound logic on an actual 3D-calculated sound environment for every car, with distance, wide stereo, Doppler and tunnel reverb, and a mixer with sliders per group (engines, tyres, effects, ambient, road noise; yours and the opponents' apart). Cars behind you sound duller than cars ahead. Opponent cars now play actual engine, tyre and wind sounds matching their RPM instead of the previous static sample. The cockpit view sounds like a closed cabin: the world outside is muffled and your own car is heard through its body.
+- **Live engine sound:** the engine is simulated while you drive instead of looped from samples. For now only the Viper, and only after building the extension (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Modern racing AI:** modern AI to allow for more competitive racing against the opponents; in a single race all seven opponents read each other's plans, pass, follow and hold their line against each other as well as against you.
 - **Modernized physics:** modernized physics based on Godot's physics engine. While keeping the overall feel of NFSSE, the modern physics allow for more realistic behavior in car-to-car contacts and close racing.
 - **Look behind:** players can now look behind in cockpit and follow cam.
@@ -153,6 +154,7 @@ log headless (docs/AI_DRIVER.md "Drive log").
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
 - `assets/fonts/CopperplateCC-Bold.otf` (the HUD's text; `assets/fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
   the project's licences: see [assets/fonts/CopperplateCC-OFL.txt](assets/fonts/CopperplateCC-OFL.txt).
+- `native/engine_sim/firing-order/` is third-party code (firing-order by Meenic) under the MIT licence: see its [LICENSE](native/engine_sim/firing-order/LICENSE).
 - `toolkit/` is a separate repository with its own licences (MIT for code, CC BY 4.0 for the docs).
 - Game data from Electronic Arts (car specs, tracks, textures, sounds, models, cockpits) is never included: bring
   your own game files and export them as described under "Setup". The exports (`gamedata/cars/`, `gamedata/tracks/`) are ignored by

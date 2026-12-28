@@ -222,6 +222,7 @@ they hold material names and numbers we measured, no game pixels.
 | code | source | author | licence |
 |---|---|---|---|
 | the grass blade shader in `reimagined_grass.gd` (`SHADER`: adapted, see the file's header and docs/GRAPHICS.md "Reimagined", "Grass") | https://github.com/2Retr0/GodotGrass (`assets/shaders/spatial/grass.gdshader`) | Ethan Truong (2Retr0), (c) 2024 | MIT, text in `data/reimagined/LICENSE-GodotGrass.txt` |
+| `native/engine_sim/firing-order/firing-order.cpp`: the engine simulation behind the live engine (two small changes, see `SOURCE.txt` there) | https://github.com/Meenic/firing-order, commit 913614f (1.5.0) | Meenic, (c) 2026 | MIT, text in `native/engine_sim/firing-order/LICENSE` |
 
 ### Not generated: gaps
 

@@ -34,6 +34,8 @@
 #   opponent against verify/sound_logic_ref.txt, recorded from the old mixer port),
 #   sound mixer (sound_mixer.gd: bus layout, a group at 0 % muted, 50 / 200 % = -6 / +6 dB, closed cabin, tunnel reverb
 #   on AL1, the panel's group sliders and Reset, --vol-ambient=50, the cabin per view),
+#   live engine (engine_sim.gd: the native engine simulation: finite, audible, firing orders at the rpm, no click on a
+#   microphone change; not built = the sample loops, no error),
 #   pause (pause.gd: the P key in a race on AL1 against one opponent: clock, ticks and drive log stand, every voice held
 #   and the SFX bus muted, particles stand; the resume ticks at the frame time's rate, no catch-up).
 #   ai_drive / ai_start / ai_line FAIL (with a "SKIP ... (missing ...)" line) when a track or car they need is not exported.
@@ -91,6 +93,7 @@ run race_setup.gd --track=AL1
 run opponent_sound.gd --track=AL1 --opponent=DVIPER --cam=0
 [ -e "$ROOT/gamedata/tracks/TR6/TR6_road.json" ] && [ -e "$ROOT/gamedata/tracks/TR7/TR7_road.json" ] && run sound_logic.gd
 run sound_mixer.gd --vol-ambient=50
+run engine_sim.gd --check
 run pause.gd --track=AL1 --opponent=DVIPER --race
 if [ "$1" = "--emu" ] || { [ -x "$PYTHON" ] && [ -e "$NFSSE_GAME/NFS.EXE" ]; }; then
 	echo "--- EXE comparisons (largest differences; read, no PASS / FAIL)"

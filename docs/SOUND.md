@@ -35,6 +35,7 @@ Master             hard limiter (LIMITER_CEILING_DB -0.3 dBFS), the last effect
     │  │                   (+ cabin impact low shelf)
     │  └ Road Noise        wind / road noise (slot 41, the `wind` voice of every car: player and opponents), default 70 %
     ├ Ambient           roadside loop, TR6 tunnel / bridge sounds           (+ cabin low-pass)
+    ├ Live Engine       the simulated engine of the player's car (section 4 "Live engine"); follows the Player Engine slider
     └ Opponents         compressor (COMP_*) on the opponents' sum, then the "Opponents" slider (the opponents' master)
        ├ Opponent Engine   the opponents' engine loops                   (+ cabin low-pass: CABIN_OUTSIDE_CUTOFF_HZ, faded)
        ├ Opponent Tyres    the opponents' squeal                         (+ cabin low-pass)
@@ -494,6 +495,33 @@ the +3.01 dB amplifier, `seat_x`).
 - Closed cabin in the cockpit view: outside low-pass, the own car's shelves and small room, heavier impacts (section 2,
   "Closed cabin").
 
+### Live engine (2026-12-28, prototype, the player's Viper only)
+
+The player's engine simulated while driving instead of the two sample loops: cylinders, valves and pressure waves in the
+exhaust, 96 000 steps a second. The simulation is firing-order (MIT, `native/engine_sim/firing-order/`), the Viper's engine
+is `native/engine_sim/engines.h` (V10 firing 90 / 54 degrees, one side pipe per bank; pipe sizes and levels chosen by
+measurement and by the owner's ear, not measured on a car). The game's own law maps the rpm linearly to semitones, so its
+engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by 6.
+
+- **Native extension** (`native/engine_sim/engine_sim.cpp`, plain C interface; build: CONTRIBUTING.md). `EngineSim`
+  (`engine_sim.gd`) loads it at run time if it is there. Not built, another car, an opponent, headless: the sample loops
+  as before. `sound_logic.gd` and the physics do not know about it.
+- **Input**, once per physics tick (`CarSound._live_tick`): `CarModel.rpm`, `sound_pedal` (0 during a gear change), and
+  a rev limiter: at the game's rpm limit with the pedal down the spark is cut in pulses (`CUT_PERIOD`; the game itself has
+  no ignition cut). rpm and gas glide to a tick's values over `LIVE_GLIDE_TICKS`.
+- **Threads and latency**: a thread of its own simulates 256-frame blocks up to 26.7 ms (`LEAD`) ahead of the audio thread,
+  which only copies. WASAPI at 48 kHz takes 480 frames at a time: the lead never fell below 16 ms. A driver that
+  takes more at once (Godot's Dummy driver) underruns a few times, each time the lead grows by 10.7 ms. An underrun fades out
+  and in. Paused or switched off, nobody reads and the thread sleeps.
+- **Two microphones** listen to one engine: outside, and in the cabin while `closed_cabin`, crossfaded over
+  `CABIN_FADE_S`. The cabin one is muffled by the simulation already, so the voice runs on its own bus **Live Engine**
+  past the Cabin bus: Cabin damping and Cabin room do not act on it; the Player Engine slider, the tunnel reverb, the
+  effects volume and the distance law do.
+- **Level**: equal loudness (LUFS) with the sample engine at full throttle, 2500 ... 6000 rpm, outside and through the cabin
+  stage at its default. The simulation has more dynamics: idle is about 10 dB quieter outside, 5 dB in the cabin.
+- Panel "Live engine simulation" (Sound tab, on when built), `--classicengine` = off; crossfaded, for A / B while driving.
+  `--enginestats` prints underruns, the lowest lead and the CPU load at exit.
+
 ## 5. Regression check
 
 `verify/sound_logic.gd` (in `run_all.sh`) drives a fixed AL1 run (Viper, 3000 ticks: full throttle, a lift, full
@@ -586,6 +614,12 @@ their result is what the reference above froze.
 | `car_sound.gd` | `ENGINE_Z` / `ENGINE_Z_DEFAULT`, `ENGINE_Y` | 1.3 m (front), Diablo / 512 TR -1.0, NSX -0.9, 911 -1.7; 0.5 m | engine voice position |
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
 | `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
+| panel / `--classicengine` | Live engine simulation | on (if built) | `CarSound.live_on`: the simulated engine or the sample loops |
+| `car_sound.gd` | `LIVE_OUTSIDE_DB`, `LIVE_CABIN_DB` | +5.4, +1.4 dB | live engine: level of its two microphones |
+| `car_sound.gd` | `LIVE_FADE_S`, `LIVE_GLIDE_TICKS`, `LIVE_CUT_PEDAL` | 0.15 s, 1.25 ticks, 240 / 255 | live engine: crossfade with the samples, smoothing between ticks, the gas from which the rev limiter acts |
+| `engine_sim.cpp` (rebuild) | `LEAD`, `BLOCK` | 1280, 256 frames | live engine: how far it runs ahead (latency against underruns) |
+| `engine_sim.cpp` (rebuild) | `OVERRUN_RASP`, `BODY_HZ` / `BODY_Q` / `BODY_DB`, `CUT_PERIOD` | 0.10, 180 Hz / 0.6 / +5 dB, 0.07 s | live engine: exhaust rasp left with the gas shut (more of it rattles), body in the cabin, limiter stutter |
+| `engines.h` (rebuild) | `inLevel`, `intakeHiss`, `exNoise`, `steep`, `deep`, `exhaust` ... | see the file | live engine: intake, air noise, rasp, bass, pipes of a car |
 | `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
 
 Known side effects to listen for: the TR6 bridge rattle restarts a voice every tick as the game did (unconfirmed by

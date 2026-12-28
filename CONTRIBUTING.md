@@ -29,9 +29,23 @@ Rules:
 | `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `race/`, `track/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
 | `data/` | our own tables: `lights/`, `materials/`, `reimagined/` |
 | `assets/` | fonts, effect shaders and textures, the models and textures of Reimagined |
+| `native/` | native extensions: `engine_sim/` (the live engine sound); hidden from Godot by `.gdignore`, builds in `bin/` (ignored by git) |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
 | `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
 | `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
+
+### Building the live engine sound
+
+Optional; without it the game plays the original engine samples. Windows x86_64 only so far. The compiler comes from a
+Python package, nothing is installed system-wide:
+
+```
+python -m venv .venv
+.venv/Scripts/python -m pip install ziglang
+GODOT=<Godot 4.7 binary> .venv/Scripts/python native/engine_sim/build.py
+```
+
+Close the game before building again (it locks the DLL). Design and knobs: [docs/SOUND.md](docs/SOUND.md) "Live engine".
 
 ### Existing clones
 
