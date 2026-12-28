@@ -34,6 +34,11 @@ const SHAPE := Vector4(0.35, 1.45, -0.45, 0.45)
 ## Dark colours keep most of the even light, or a dark green flank in the shade turned black-brown (only the road's reflection was
 ## left): from the colour's largest channel (linear) x ... y the cut grows from z of it to all of it; w = FILL's strength without it.
 const SHAPE_DARK := Vector4(0.02, 0.12, 0.2, 0.8)
+## The number plate (cls_light__plate...): matt sheet metal, not a lens. Nearly white and square to a low sun behind the car, it jumped by
+## 40 % for a frame or two whenever the shadow of a tree or a sign swept over it (evening tracks). x = its brightness, y = how much
+## of the direct lights it takes, z = the ambient it gets instead (outside tunnels), w = roughness.
+const PLATE := Vector4(0.7, 0.4, 0.55, 0.7)
+const PLATE_SPECULAR := 0.2
 enum Lamp { NONE, TAIL, BRAKE, HEAD }
 const LAMP_NAMES := {"tail": Lamp.TAIL, "brake3": Lamp.BRAKE, "head": Lamp.HEAD}
 ## The glow follows the lamp's own picture so the lens structure stays readable while lit: × (the texel's brightest
@@ -348,6 +353,9 @@ static func _surface_of(src: Material) -> Vector4:
 static func _is_solid(src: Material) -> bool:
 	return _class_of(src) == "paint" and src.resource_name.get_slice_count("__") >= 3 and src.resource_name.get_slice("__", 2) == SOLID
 
+static func _is_plate(src: Material) -> bool:
+	return _class_of(src) == "light" and src.resource_name.get_slice("__", 1).to_lower().begins_with("plate")
+
 ## Whether a wheel's material is a lacquered rim (LACQUER).
 static func _is_lacquer(src: Material) -> bool:
 	return _class_of(src) in SURFACE_CLASSES and src.resource_name.get_slice_count("__") > 2 and src.resource_name.get_slice("__", 2) == LACQUER
@@ -360,7 +368,8 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	var sm := ShaderMaterial.new()
 	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED, bumpy, tyre, disc))
 	var lacquer := wheel and _is_lacquer(src)
-	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find("paint" if lacquer else _class_of(src)))
+	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find("paint" if lacquer else ("trim" if _is_plate(src) else _class_of(src))))
+	sm.set_shader_parameter("glb_plate", PLATE if _is_plate(src) else Vector4.ZERO)
 	sm.set_shader_parameter("glb_lacquer", LACQUER_LOOK)
 	sm.set_shader_parameter("glb_lacquer_wall", LACQUER_WALL)
 	sm.set_shader_parameter("glb_wheel", wheel)
@@ -368,7 +377,7 @@ static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMe
 	sm.set_shader_parameter("glb_lamp", _lamp_of(src))
 	# nothing on the wheels has flakes: glitter on a turning lacquered rim (LACQUER) would only flicker
 	sm.set_shader_parameter("flake_on", 0.0 if wheel or _is_solid(src) else 1.0)
-	sm.set_shader_parameter("glb_surf", Vector4.ZERO if lacquer else _surface_of(src))
+	sm.set_shader_parameter("glb_surf", Vector4.ZERO if lacquer else (Vector4(PLATE.w, PLATE_SPECULAR, 0.0, 1.0) if _is_plate(src) else _surface_of(src)))
 	sm.set_shader_parameter("glb_fill", FILL)
 	sm.set_shader_parameter("glb_shape", SHAPE)
 	sm.set_shader_parameter("glb_dark", SHAPE_DARK)
@@ -433,6 +442,8 @@ static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool, disc:
 			"float fw = smoothstep(fill_shape.x, fill_shape.y, fn_w.y) * (1.0 - smoothstep(0.0, fill_shape.z, dot(fn_w, sun_dir)));\n"
 			+ "			if (glb_wheel && glb_cls == 0) fw *= glb_lacquer.x;\n"
 			+ "			if (!glb_wheel) fw *= mix(glb_dark.w, glb_fill.x, glb_cutk(c.rgb)) * mix(1.0, glb_fill.y, smoothstep(glb_fill.z, glb_fill.w, fn_w.y));"],
+		["		ground_dim(gp, NORMAL, VIEW, ROUGHNESS, ALBEDO, METALLIC, SPECULAR);\n", "		ground_dim(gp, NORMAL, VIEW, ROUGHNESS, ALBEDO, METALLIC, SPECULAR);\n"
+			+ "		if (glb_plate.x > 0.0) { ALBEDO *= glb_plate.x; metal_d = vec3(glb_plate.y); EMISSION = EMISSION * glb_plate.x + ALBEDO * metal_amb * glb_plate.z * (1.0 - tunnel); }\n"],
 		["metal_env(md) * mf;", "metal_env(md) * mf * mix(1.0, mix(glb_shape.x, glb_shape.y, smoothstep(glb_shape.z, glb_shape.w, md.y)), glb_cutk(c.rgb)) * (glb_wheel ? glb_lacquer.z : 1.0);"],
 		["fill_amb * fw;", "fill_amb * fw * " + ("tyre_k.y;" if tyre else "(glb_wheel && glb_cls == 4 ? rubber_tone.z : 1.0);")]]
 	if tyre: swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	tyre_n = NORMAL;\n"])
@@ -459,6 +470,7 @@ uniform vec4 glb_fill = vec4(1.0);                   // CarGlb.FILL
 uniform vec4 glb_shape = vec4(1.0, 1.0, -1.0, 1.0);  // CarGlb.SHAPE
 uniform vec3 glb_lacquer = vec3(1.0);                // CarGlb.LACQUER_LOOK: fill, coat, surroundings of a lacquered rim
 uniform vec2 glb_lacquer_wall = vec2(0.45, 0.8);     // CarGlb.LACQUER_WALL
+uniform vec4 glb_plate = vec4(0.0);                   // CarGlb.PLATE, 0: not the plate
 uniform vec4 glb_dark = vec4(0.02, 0.12, 0.2, 0.8);   // CarGlb.SHAPE_DARK
 uniform vec3 lamp_shade = vec3(0.03, 1.4, 1.0);     // LAMP_FLOOR, LAMP_CONTRAST, the texture's peak (_peak)
 uniform vec4 wheel_look = vec4(0.0, 1.0, 0.25, 0.6);   // as TYRE_LIT_SHADER: (unused), RIM_DESAT, RIM_ROUGHNESS, RIM_METALLIC

@@ -2631,6 +2631,8 @@ missing) is reported once and the game's model stays.
   the disc and wide along the radius, and the mirrored surroundings are brighter where the radius points up or down (the sky;
   not in tunnels). Both stand still while the wheel turns. Tuning: `CarGlb.DISC` (`bump`, `rust`, `sun`, `fan`); the steel's
   roughness, specular and metallic are the surface's in `CarGlb.SURFACES`. On the body both surfaces are only those values.
+- Number plate: `cls_light__plate...` is matt sheet metal, not a lens (`CarGlb.PLATE`): darker than its picture, only part of the direct
+  light, more of the ambient. Nearly white and square to a low sun, it jumped in brightness with every shadow that swept over the car.
 - Lamps, by the start of the name: `cls_light__tail...` glows like the original's tail lamp texels (tail lights and
   brake), `cls_light__brake3...` with the brake only, `cls_light__head...` with the headlights; any other lamp
   (`cls_light__marker...`) never glows. The values are those of "Car lights" below; the glow follows the lamp's own
