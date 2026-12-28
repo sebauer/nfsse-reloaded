@@ -32,7 +32,7 @@ func _fallback() -> void:
 
 func _sim() -> void:
 	var s := EngineSim.create()
-	s.call("drive", 1500.0, 1.0, 0.0, 0.0); s.call("view", 0.0, 0.0); s.call("gains", 1.0, 1.0)
+	s.call("drive", 1500.0, 1.0, 0.0, 0.0, 0.0); s.call("view", 0.0, 0.0); s.call("gains", 1.0, 1.0)
 	var t := Time.get_ticks_msec()
 	while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
 	_ok("ready", float(s.call("stat", 0.0)) > 0.0, "%d ms" % (Time.get_ticks_msec() - t))
@@ -40,7 +40,7 @@ func _sim() -> void:
 	_pull(p, 100)
 	var load_rms := 0.0
 	for rpm: float in [1500.0, 3000.0]:
-		s.call("drive", rpm, 1.0, 0.0, 0.05); _pull(p, 60)
+		s.call("drive", rpm, 1.0, 0.0, 0.05, 0.0); _pull(p, 60)
 		var b := _pull(p, 100)
 		var on := _line(b, rpm / 60.0 * 2.5) + _line(b, rpm / 60.0 * 5.0)
 		var off := (_line(b, rpm / 60.0 * 2.5 * 1.13) + _line(b, rpm / 60.0 * 5.0 * 1.13) + _line(b, rpm / 60.0 * 2.5 * 0.87)
@@ -53,7 +53,7 @@ func _sim() -> void:
 	var change := _step(_pull(p, 60))
 	_ok("no click when the microphone changes", change < 1.5 * steady, "largest step %.4f, before %.4f" % [change, steady])
 	load_rms = _rms(_pull(p, 100))                       # the same microphone as the closed throttle after it
-	s.call("drive", 3000.0, 0.0, 0.0, 0.05); _pull(p, 100)
+	s.call("drive", 3000.0, 0.0, 0.0, 0.05, 0.0); _pull(p, 100)
 	var coast := _rms(_pull(p, 100))
 	_ok("closed throttle is quieter", coast > 1e-4 and coast < 0.7 * load_rms, "%.1f dB, full %.1f dB" % [linear_to_db(coast), linear_to_db(load_rms)])
 	p.stop(); p = null

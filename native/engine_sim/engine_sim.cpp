@@ -8,49 +8,20 @@
 // Threads: the main thread sets targets under a mutex; the simulation thread fills the ring ahead of the audio thread by
 // LEAD frames; the audio thread reads the ring without locks. Nobody reading (paused, stopped) = ring full = the
 // simulation sleeps.
-#define FIRING_ORDER_NO_APP
-#include "firing-order/firing-order.cpp"
-#include "engines.h"
+#include "live_engine.h"
 #include <condition_variable>
 #include "gdextension_interface.h"            // dumped from the Godot binary by build.py
 
 namespace {
 
-constexpr int BLOCK = 256;                    // frames per simulation step (5.3 ms)
 constexpr int LEAD = 1280;                    // frames the simulation runs ahead (26.7 ms): the latency it adds at most
 constexpr int LEAD_STEP = 512, LEAD_MAX = 6144;     // an audio driver that takes more at once: the lead grows per underrun
 constexpr int RING = 8192;                    // power of two
-constexpr double OVERRUN_RASP = 0.10;         // share of the wave steepening left with the gas shut: its shock fronts rattle there
-constexpr double BODY_HZ = 180, BODY_Q = 0.6, BODY_DB = 5;   // cabin microphone: a wide boost for body
-constexpr double CUT_PERIOD = 0.07;           // rev limiter: spark off for the first half of each period (s)
-constexpr double IGNITION_RPM = 300;          // below it the engine is off (crash mode lets it run down to 0)
-
-// One block of the engine's signals, so that both microphones hear the same engine.
-struct Tap {
-    const EngineSpec& spec;
-    bool inCabin = false;                     // Studio sets it; the engine's own flag follows the view instead
-    double road = 0, wind = 0, hissDelta[3]{}, hissBlend = 0;
-    struct Step { double a, b, c, d, road, wind, h[3], blend; };
-    std::array<Step, BLOCK * 2> rec; int at = 0;
-    explicit Tap(const EngineSpec& s) : spec(s) {}
-    void record(Engine& e) {
-        for (Step& s : rec) {
-            e.step(s.a, s.b, s.c, s.d); s.road = e.road; s.wind = e.wind; s.blend = e.hissBlend;
-            for (int i = 0; i < 3; ++i) s.h[i] = e.hissDelta[i];
-        }
-    }
-    void step(double& a, double& b, double& c, double& d) {
-        const Step& s = rec[at++]; a = s.a; b = s.b; c = s.c; d = s.d; road = s.road; wind = s.wind; hissBlend = s.blend;
-        for (int i = 0; i < 3; ++i) hissDelta[i] = s.h[i];
-    }
-    bool startSounds() const { return false; }
-    void airflow(int, double& l, double& r) { l = r = 0; }      // the game has its own wind
-};
 
 struct Core {
     // targets, main thread -> simulation thread
     std::mutex mx; std::condition_variable cv;
-    double rpm = 700, gas = 0, glide = 0; bool cut = false; uint32_t seq = 0;
+    double rpm = 700, gas = 0, glide = 0; bool cut = false, free = false; uint32_t seq = 0;
     std::atomic<double> cabin{0}, viewFade{0.15}, gainOut{1}, gainCab{1};
     std::atomic<bool> quit{false}, ready{false};
     std::atomic<uint32_t> lead{LEAD};
@@ -68,48 +39,17 @@ struct Core {
 
     void run() {
         flushDenormals();
-        const EngineSpec spec = viperSpec();
-        auto e = std::make_unique<Engine>(spec);                // calibrates its levels: about 0.1 s
-        auto out = std::make_unique<Studio>(), cab = std::make_unique<Studio>(); auto tap = std::make_unique<Tap>(e->spec);
-        out->mic = 0; cab->mic = 2;
-        for (Studio* s : {out.get(), cab.get()}) { s->volume = 0.6; s->levelControl = 0.6; }
-        Biquad body[2];                                         // RBJ peaking filter
-        const double A = std::pow(10, BODY_DB / 40), w = 2 * PI * BODY_HZ / RATE, al = std::sin(w) / (2 * BODY_Q), a0 = 1 + al / A;
-        for (Biquad& b : body) { b.b0 = (1 + al * A) / a0; b.b1 = b.a1 = -2 * std::cos(w) / a0; b.b2 = (1 - al * A) / a0; b.a2 = (1 - al / A) / a0; }
-
-        const double step = static_cast<double>(BLOCK) / RATE;
-        double r = 700, g = 0, r1 = r, g1 = g, left = 0, soft = 0, cutT = 0, mix = cabin.load(); bool c = false; uint32_t seen = 0;
-        double go = gainOut, gc = gainCab;
-        std::array<float, BLOCK * 2> x, y;
-        auto take = [&] {                                       // the newest target
-            std::lock_guard<std::mutex> l(mx);
-            if (seq == seen) return;
-            seen = seq; r1 = rpm; g1 = gas; left = glide; c = cut;
-            if (left <= 0) { r = r1; g = g1; }
-        };
+        auto e = std::make_unique<LiveEngine>(viperSpec());     // calibrates its levels: about 0.1 s
+        uint32_t seen = 0; std::array<float, BLOCK * 2> x;
         auto block = [&] {
-            take();
-            if (left > 0) { const double k = std::min(1.0, step / left); r += (r1 - r) * k; g += (g1 - g) * k; left -= step; }
-            else { r = r1; g = g1; }
-            cutT = c ? std::fmod(cutT + step, CUT_PERIOD) : 0;
-            e->hold(r, g, c && cutT < CUT_PERIOD / 2, r >= IGNITION_RPM, step);
-            soft += (g - soft) * (1 - std::exp(-step / 0.04)); e->raspScale = OVERRUN_RASP + (1 - OVERRUN_RASP) * smooth01(soft / 0.35);
-            const double to = cabin.load(), dm = step / std::max(1e-3, viewFade.load());
-            const double mix1 = clampd(to, mix - dm, mix + dm), go1 = gainOut, gc1 = gainCab;
-            e->inCabin = to > 0.5;
-            tap->record(*e);
-            tap->at = 0; out->render(*tap, x.data(), BLOCK);
-            tap->at = 0; cab->render(*tap, y.data(), BLOCK);
+            { std::lock_guard<std::mutex> l(mx); if (seq != seen) { seen = seq; e->target(rpm, gas, cut, glide, free); } }
+            e->cabin = cabin; e->viewFade = viewFade; e->gainOut = gainOut; e->gainCab = gainCab;
+            e->block(x.data()); rpmNow = e->rpmNow();
             const uint32_t h = head.load(std::memory_order_relaxed);
-            for (int i = 0; i < BLOCK; ++i) {
-                const double u = (i + 1.0) / BLOCK, m = (mix + (mix1 - mix) * u) * PI / 2;
-                const double a = std::cos(m) * (go + (go1 - go) * u), b = std::sin(m) * (gc + (gc1 - gc) * u);
-                for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] =
-                    static_cast<float>(a * x[2 * i + k] + b * body[k].run(y[2 * i + k]));
-            }
-            mix = mix1; go = go1; gc = gc1; rpmNow = e->rpm();
+            for (int i = 0; i < BLOCK; ++i) for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] = x[2 * i + k];
         };
-        e->warmStart(); take(); r = r1; g = g1; left = 0;
+        { std::lock_guard<std::mutex> l(mx); seen = seq; e->target(rpm, gas, false, 0, free); }
+        e->cabin = cabin; e->gainOut = gainOut; e->gainCab = gainCab; e->snap();
         for (int i = 0; i < 280 && !quit; ++i) block();         // 1.5 s so the filters and the level control settle; not played
         ready = true;
         while (!quit) {
@@ -117,7 +57,7 @@ struct Core {
                 std::unique_lock<std::mutex> l(mx);
                 cv.wait_for(l, std::chrono::milliseconds(3)); continue;
             }
-            const auto t0 = std::chrono::steady_clock::now();
+            const double step = static_cast<double>(BLOCK) / RATE; const auto t0 = std::chrono::steady_clock::now();
             block();
             head.fetch_add(BLOCK, std::memory_order_release);
             cpu = cpu + std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); made = made + step;
@@ -203,9 +143,10 @@ GDExtensionClassCallVirtual playback_virtual(void*, GDExtensionConstStringNamePt
 // Script methods: floats in, a float out.
 struct Method { const char* name; uint32_t argc; double (*call)(Core&, const double*); };
 const Method METHODS[] = {
-    // drive(rpm, gas 0..1, cut 0/1, glide s): the engine's next state, reached over `glide` seconds
-    {"drive", 4, [](Core& c, const double* a) { std::lock_guard<std::mutex> l(c.mx);
-        c.rpm = clampd(a[0], 0, 9000); c.gas = clampd(a[1], 0, 1); c.cut = a[2] > 0.5; c.glide = clampd(a[3], 0, 1); ++c.seq; return 0.0; }},
+    // drive(rpm, gas 0..1, cut 0/1, glide s, free 0/1): the engine's next state, reached over `glide` seconds; cut = at the
+    // rev limiter, free = the clutch is open
+    {"drive", 5, [](Core& c, const double* a) { std::lock_guard<std::mutex> l(c.mx);
+        c.rpm = clampd(a[0], 0, 9000); c.gas = clampd(a[1], 0, 1); c.cut = a[2] > 0.5; c.glide = clampd(a[3], 0, 1); c.free = a[4] > 0.5; ++c.seq; return 0.0; }},
     // view(cabin 0/1, fade s): which microphone is heard
     {"view", 2, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; return 0.0; }},
     // gains(outside, cabin): linear
@@ -218,12 +159,12 @@ const Method METHODS[] = {
         case 5: return c.cpu; case 6: return c.made; case 7: return static_cast<double>(c.lead) / RATE; default: return 0; } }},
 };
 void method_ptrcall(void* u, Ptr p, Args a, Ret r) {
-    const auto* m = static_cast<const Method*>(u); double v[4]{};
+    const auto* m = static_cast<const Method*>(u); double v[5]{};
     for (uint32_t i = 0; i < m->argc; ++i) v[i] = *static_cast<const double*>(a[i]);
     *static_cast<double*>(r) = m->call(*static_cast<Stream*>(p)->core, v);
 }
 void method_call(void* u, Ptr p, const GDExtensionConstVariantPtr* a, GDExtensionInt n, GDExtensionVariantPtr r, GDExtensionCallError* err) {
-    const auto* m = static_cast<const Method*>(u); double v[4]{};
+    const auto* m = static_cast<const Method*>(u); double v[5]{};
     if (n != m->argc) { err->error = n < m->argc ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS; err->expected = m->argc; return; }
     for (uint32_t i = 0; i < m->argc; ++i) to_float(&v[i], const_cast<GDExtensionVariantPtr>(a[i]));
     double x = m->call(*static_cast<Stream*>(p)->core, v); from_float(r, &x); err->error = GDEXTENSION_CALL_OK;
@@ -249,8 +190,8 @@ void initialize(void*, GDExtensionInitializationLevel level) {
     for (const Method& m : METHODS) {
         Name n = name(m.name);
         GDExtensionPropertyInfo f{GDEXTENSION_VARIANT_TYPE_FLOAT, EMPTY_NAME.d, EMPTY_NAME.d, 0, EMPTY_STRING.d, 6};
-        GDExtensionPropertyInfo args[4] = {f, f, f, f};
-        GDExtensionClassMethodArgumentMetadata meta[4]; for (auto& x : meta) x = GDEXTENSION_METHOD_ARGUMENT_METADATA_REAL_IS_DOUBLE;
+        GDExtensionPropertyInfo args[5] = {f, f, f, f, f};
+        GDExtensionClassMethodArgumentMetadata meta[5]; for (auto& x : meta) x = GDEXTENSION_METHOD_ARGUMENT_METADATA_REAL_IS_DOUBLE;
         GDExtensionClassMethodInfo i{}; i.name = n.d; i.method_userdata = const_cast<Method*>(&m); i.call_func = method_call; i.ptrcall_func = method_ptrcall;
         i.method_flags = GDEXTENSION_METHOD_FLAGS_DEFAULT; i.has_return_value = true; i.return_value_info = &f; i.return_value_metadata = meta[0];
         i.argument_count = m.argc; i.arguments_info = args; i.arguments_metadata = meta;

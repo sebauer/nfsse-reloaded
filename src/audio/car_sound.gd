@@ -92,10 +92,10 @@ const OPPONENT_SQUEAL_DB := -6.0
 const OPPONENT_WIND := true
 const ONE_SHOT_VOICES := 6
 ## Live engine (docs/SOUND.md "Live engine"): the player's engine simulated instead of the two sample loops, for the
-## cars EngineSim has, when the extension is built and "Live engine simulation" is on. Levels: measured against the
-## sample engine at full throttle (2500 ... 6000 rpm, equal LUFS), outside and through the cabin stage.
-const LIVE_OUTSIDE_DB := 5.4
-const LIVE_CABIN_DB := 1.4
+## cars EngineSim has, when the extension is built and "Live engine simulation" is on. Levels: 6 dB (LUFS) above the
+## sample engine at full throttle, outside and through the cabin stage (equal loudness was too quiet, the owner).
+const LIVE_OUTSIDE_DB := 4.7
+const LIVE_CABIN_DB := 1.8
 const LIVE_FADE_S := 0.15            # crossfade simulation <-> samples (checkbox, start)
 const LIVE_GLIDE_TICKS := 1.25       # rpm and gas reach a tick's values over this many ticks (a bit more than one hides late ticks)
 const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm limit with at least this much gas (0..255)
@@ -581,7 +581,8 @@ func _live_tick() -> void:
 	var pedal := car.sound_pedal
 	var limit := (int(car.p.redline) * pedal) >> 8
 	var cut := pedal > LIVE_CUT_PEDAL and car.rpm >= limit and not car.nitro
-	s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK)
+	s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK,
+		0.0 if car.clutch else 1.0)
 	s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S)
 	if live.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
 		live.slot = 0; live.logic_db = 0.0

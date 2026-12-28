@@ -506,9 +506,18 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
 - **Native extension** (`native/engine_sim/engine_sim.cpp`, plain C interface; build: CONTRIBUTING.md). `EngineSim`
   (`engine_sim.gd`) loads it at run time if it is there. Not built, another car, an opponent, headless: the sample loops
   as before. `sound_logic.gd` and the physics do not know about it.
-- **Input**, once per physics tick (`CarSound._live_tick`): `CarModel.rpm`, `sound_pedal` (0 during a gear change), and
-  a rev limiter: at the game's rpm limit with the pedal down the spark is cut in pulses (`CUT_PERIOD`; the game itself has
-  no ignition cut). rpm and gas glide to a tick's values over `LIVE_GLIDE_TICKS`.
+- **Code**: `live_engine.h` is the engine without Godot (targets in, blocks of sound out), so an offline renderer can use
+  exactly what the game plays; `engine_sim.cpp` adds the thread, the ring buffer and Godot's interface.
+- **Input**, once per physics tick (`CarSound._live_tick`): `CarModel.rpm`, `sound_pedal` (0 during a gear change), at the
+  rpm limit or not, clutch open or not. rpm and gas glide to a tick's values over `LIVE_GLIDE_TICKS`. With the clutch
+  open the gas is what such a rise or fall of the rpm takes (`freeRise`, `freeHold`), not the pedal.
+- **Pipes**: equal headers keep the ten firings in step. Unequal ones (the first build) smeared them: at 4000 rpm and full
+  load only 10 % of the sound was on the V10's own orders (multiples of 2.5 per turn), a fast free rev was mere noise;
+  now 87 ... 98 % from 1500 to 5500 rpm. Headers, muffler and tailpipe of clearly different lengths avoid the trumpet
+  (shared resonances) that equal lengths gave on the overrun.
+- **Rev limiter** (Reloaded only, the game has no ignition cut): the spark off for half of each uneven period of about 90 ms, the
+  rpm sags with it (`cutDrop`; a fixed rpm was a held trumpet note), the exhaust's rasp follows the combustion instead of
+  the pedal (shock fronts of an engine that does not burn scratch) and the unburnt mixture does not bang.
 - **Threads and latency**: a thread of its own simulates 256-frame blocks up to 26.7 ms (`LEAD`) ahead of the audio thread,
   which only copies. WASAPI at 48 kHz takes 480 frames at a time: the lead never fell below 16 ms. A driver that
   takes more at once (Godot's Dummy driver) underruns a few times, each time the lead grows by 10.7 ms. An underrun fades out
@@ -517,8 +526,10 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   `CABIN_FADE_S`. The cabin one is muffled by the simulation already, so the voice runs on its own bus **Live Engine**
   past the Cabin bus: Cabin damping and Cabin room do not act on it; the Player Engine slider, the tunnel reverb, the
   effects volume and the distance law do.
-- **Level**: equal loudness (LUFS) with the sample engine at full throttle, 2500 ... 6000 rpm, outside and through the cabin
-  stage at its default. The simulation has more dynamics: idle is about 10 dB quieter outside, 5 dB in the cabin.
+- **Level** (2026-12-28, the owner found equal loudness much too quiet): about 6 dB (LUFS) above the sample engine at full
+  throttle, a free rev and the limiter, 5 ... 6 dB at idle, level with it when cruising or coasting (cabin up to 2 dB
+  above). The simulation's level control (`level`) lifts idle and part load, a soft saturation (`drive`) makes it denser
+  without higher peaks: recorded on AL1 -4.5 dBFS in the cockpit, -10 dBFS in the chase view, the limiter idle.
 - Panel "Live engine simulation" (Sound tab, on when built), `--classicengine` = off; crossfaded, for A / B while driving.
   `--enginestats` prints underruns, the lowest lead and the CPU load at exit.
 
@@ -615,10 +626,13 @@ their result is what the reference above froze.
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
 | `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
 | panel / `--classicengine` | Live engine simulation | on (if built) | `CarSound.live_on`: the simulated engine or the sample loops |
-| `car_sound.gd` | `LIVE_OUTSIDE_DB`, `LIVE_CABIN_DB` | +5.4, +1.4 dB | live engine: level of its two microphones |
+| `car_sound.gd` | `LIVE_OUTSIDE_DB`, `LIVE_CABIN_DB` | +4.7, +1.8 dB | live engine: level of its two microphones |
 | `car_sound.gd` | `LIVE_FADE_S`, `LIVE_GLIDE_TICKS`, `LIVE_CUT_PEDAL` | 0.15 s, 1.25 ticks, 240 / 255 | live engine: crossfade with the samples, smoothing between ticks, the gas from which the rev limiter acts |
 | `engine_sim.cpp` (rebuild) | `LEAD`, `BLOCK` | 1280, 256 frames | live engine: how far it runs ahead (latency against underruns) |
-| `engine_sim.cpp` (rebuild) | `OVERRUN_RASP`, `BODY_HZ` / `BODY_Q` / `BODY_DB`, `CUT_PERIOD` | 0.10, 180 Hz / 0.6 / +5 dB, 0.07 s | live engine: exhaust rasp left with the gas shut (more of it rattles), body in the cabin, limiter stutter |
+| `live_engine.h` (rebuild) | `level`, `drive` | 1.1, 6 dB | live engine: level control (0 = natural dynamics, higher = idle and part load closer to full load), soft saturation |
+| `live_engine.h` (rebuild) | `overrunRasp`, `bodyHz` / `bodyQ` / `bodyDb` | 0.10, 180 Hz / 0.6 / +5 dB | live engine: exhaust rasp left when nothing burns (more of it rattles), body in the cabin |
+| `live_engine.h` (rebuild) | `cutPeriod`, `cutShare`, `cutJitter`, `cutDrop`, `cutCatalyst` | 0.09 s, 0.5, 0.25, 700 rpm, 60 | live engine: the limiter's stutter |
+| `live_engine.h` (rebuild) | `freeRise`, `freeHold` | 6000 rpm/s, 0.4 | live engine: gas with the clutch open |
 | `engines.h` (rebuild) | `inLevel`, `intakeHiss`, `exNoise`, `steep`, `deep`, `exhaust` ... | see the file | live engine: intake, air noise, rasp, bass, pipes of a car |
 | `sound_logic.gd` | `SHIFT_SOUND_IN_ANY_VIEW` | false | true = shift sound also in the outside views (not the game) |
 
