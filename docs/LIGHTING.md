@@ -485,7 +485,7 @@ Lamp limit (the author, 2026-12-16: lamps in the paint must not get brighter). T
 Classic (brighter mid-tones), so `LAMP_REFLECT` = 0.8; (2) the probe mirrors the emissive lamps (tunnel lamps,
 street lamps, neon) in the coat. Until 2026-12-27 the coat's gain was therefore capped at 0.175 (`COAT_LAMP_GAIN`, the old f0 0.007 /
 f90 0.35) in tunnels and "dark" scenes. The owner took the cap out: it belonged to the old paint with the painted sky on top, and at "Paint
-roughness" 0.15 as well as 0.03, and the share of blown-out paint pixels stays the same (GRAPHICS.md "The same paint in every scene"). The gain is now
+roughness" 0.15 as well as 0.03 the share of blown-out paint pixels stays the same (GRAPHICS.md "The same paint in every scene"). The gain is now
 the same everywhere. The measurements below are from before that, for the lamp term. Measured (CY2 tunnel seg 636, chase near, 1600×900; the region where the
 lamp term adds > 8 / 255, 13432 px; sRGB luminance of the pixels, and of the lamp term alone = picture minus the same
 picture with `--lampreflect=0`):
