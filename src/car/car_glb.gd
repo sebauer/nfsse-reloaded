@@ -17,6 +17,8 @@ extends RefCounted
 const OPTION := "--carglb"
 const PREFIX := "cls_"
 const WHEELS := ["fl", "fr", "rl", "rr"]
+## Optional nodes caliper_fl ... (origin = the wheel's centre): what steers and springs with the wheel but does not roll.
+const CALIPER := "caliper_"
 ## Lamps: cls_light__<name> by the start of <name>; every other lamp (marker, turn signals, ...) never glows.
 ## The car fill light (CarMesh.CAR_FILL) on these models' bodies: it is strongest on down-facing faces because the original
 ## cars' textures are painted darker there; a model without painted shade looked lit from below. x = its strength, y = what is
@@ -139,7 +141,7 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 	for k: String in WHEELS:
 		var n := scene.find_child("wheel_" + k, true, false) as Node3D
 		if n == null: return "no node wheel_" + k
-		hub[k] = _to_root(n, scene).origin; parts[k] = []
+		hub[k] = _to_root(n, scene).origin; parts[k] = []; parts[CALIPER + k] = []
 	for nd: Node in [scene] + scene.find_children("*", "Node3D", true, false):
 		var mesh: Mesh = null
 		if nd is ImporterMeshInstance3D and nd.mesh != null: mesh = nd.mesh.get_mesh()
@@ -148,10 +150,12 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		var key := ""
 		var p := nd
 		while p != null and key == "":
-			for k: String in WHEELS: if p.name == "wheel_" + k: key = k
+			for k: String in WHEELS:
+				if p.name == "wheel_" + k: key = k
+				elif p.name == CALIPER + k: key = CALIPER + k
 			p = p.get_parent()
 		parts[key].append([mesh, _to_root(nd as Node3D, scene), str(nd.name)])
-	for k: String in parts: if parts[k].is_empty(): return "no mesh in " + ("the body" if k == "" else "wheel_" + k)
+	for k: String in parts: if parts[k].is_empty() and not k.begins_with(CALIPER): return "no mesh in " + ("the body" if k == "" else "wheel_" + k)
 	# along the car: the axles' midpoint on the game model's
 	var dz := 0.0
 	for k: String in WHEELS: dz += (float(m.wheels[k].centre.z) - float(hub[k].z)) / WHEELS.size()
@@ -179,6 +183,9 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		(w.pivot as Node3D).position = w.centre - Vector3(sx * (CarMesh.STEER_PIVOT * float(w.width) if w.front else 0.0), 0, 0)
 		var off: Vector3 = c - (w.pivot as Node3D).position
 		var dim := _tyre_dim(parts[k], hub[k], sx)
+		for q: Array in parts[CALIPER + k]:
+			var cx: Transform3D = q[1]
+			(w.pivot as Node3D).add_child(_instance(m, q, Transform3D(cx.basis, cx.origin - hub[k] + off), true, mats))
 		w.glb_tyres = []                 # update() sets their tyre_blur
 		for q: Array in parts[k]:
 			var xf: Transform3D = q[1]

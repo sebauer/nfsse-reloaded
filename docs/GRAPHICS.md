@@ -2564,7 +2564,8 @@ missing) is reported once and the game's model stays.
 
 - Frame: glTF +y up, +z = the nose, +x = the car's left, metres, transforms applied (scale 1), tyres on y = 0, centre
   line x = 0. Four nodes `wheel_fl`, `wheel_fr`, `wheel_rl`, `wheel_rr`, origin = the wheel's centre, hold everything
-  that spins; every other mesh is body, with its own wheel arches. Along the car the model is moved so that the
+  that spins; every other mesh is body, with its own wheel arches. Optional nodes `caliper_fl` ... `caliper_rr` (same origin)
+  hold what steers with the wheel but does not roll. Along the car the model is moved so that the
   midpoint of its axles lies on the game model's.
 - The game's model is still built, only its meshes (body, well liners, 3D tyres) are hidden. Suspension, travel limits,
   steering and rolling move the GLB's parts through the same nodes; physics and collision box do not know about it. From
