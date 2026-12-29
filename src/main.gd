@@ -431,6 +431,12 @@ const PARAMS := [
 
 
 func _ready() -> void:
+	# Godot hands _process at most max_physics_steps_per_frame physics steps of time (8 / 60 = 0.133 s): the only cap of
+	# the car ticks one frame catches up after a stall (_simulate). push_error, not assert: it must show in release too.
+	if float(Engine.max_physics_steps_per_frame) / Engine.physics_ticks_per_second > 0.15:
+		push_error("main.gd: max_physics_steps_per_frame %d / physics_ticks_per_second %d = %.3f s > 0.15 s: a stalled frame catches up that many car ticks at once" % [
+			Engine.max_physics_steps_per_frame, Engine.physics_ticks_per_second,
+			float(Engine.max_physics_steps_per_frame) / Engine.physics_ticks_per_second])
 	_setup_input()
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
@@ -2586,7 +2592,10 @@ func _export() -> void:
 	var c := car.to_pbs()
 	if c.is_empty(): status.text = "No PBS car loaded."; return
 	var path := GamePaths.car_json(car.car_name + "_tuned")
-	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		status.text = "Cannot write %s (error %d)" % [ProjectSettings.globalize_path(path), FileAccess.get_open_error()]; return
+	f.store_string(JSON.stringify(c, " "))
 	f.close()
 	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build gamedata/cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
