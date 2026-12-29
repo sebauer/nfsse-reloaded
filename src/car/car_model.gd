@@ -347,12 +347,20 @@ func reset() -> void:
 		var s := track.start(START_NODE, track.grid_lateral(TrackRoad.GRID_PLAYER_SLOT, START_NODE))
 		heading = s.heading; segment = s.segment; pos = s.pos
 		place_on_road()
-	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height; prev_pitch = pitch; prev_roll = roll
+	snap_prev()
 	_update_limits(0.0)
 	if not p.is_empty():
 		# the car init (0x3fcaf) leaves the surface out: only the first tick sees these
 		lim_front = G * _share(true) * _mode("grip_front")
 		lim_rear = G * _share(false) * _mode("grip_rear")
+
+## After a teleport (reset, grid place, recovery, the end of a crash, a placed traffic car): the previous tick's state
+## = the current one, so the drawing between ticks starts from the new place (no slide from the old one, no hanging
+## wheels or landing bump from a stale road height). Drawing only: the tick takes its own prev_* over.
+func snap_prev() -> void:
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height
+	prev_pitch = pitch; prev_roll = roll
+	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll; prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
 
 ## Drive on a virtual road (null = flat ground) and go to its start.
 func set_track(t: TrackRoad) -> void:
@@ -1629,8 +1637,7 @@ func _crash_reset(f: Dictionary, ns: int) -> void:
 	crashed = false; crash_end = 2
 	place_on_road()
 	vel = Vector2.ZERO; vy = 0.0; yaw = 0.0; speed_est = 0.0
-	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
-	prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
+	snap_prev()
 
 # compatibility with the Reloaded UI
 var vx: float:

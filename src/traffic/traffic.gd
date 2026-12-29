@@ -1259,8 +1259,7 @@ func _end_pass(c: TrafficCar, done: bool) -> void:
 func _place(c: TrafficCar, first := false) -> void:
 	var s := c.shell
 	if not first:
-		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
-		s.prev_pitch = s.pitch; s.prev_roll = s.roll
+		s.snap_prev()
 	var i := c.seg
 	var u := clampf((c.x - cs[i]) / slen[i], 0.0, 1.0)
 	var a := road.pos[i]; var b := road.pos[road.node(i + 1)]
@@ -1279,8 +1278,7 @@ func _place(c: TrafficCar, first := false) -> void:
 	s.brake_pos = 40 if c.brake else 0
 	s.timer_ticks += 1
 	if first:
-		s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_road_height = s.road_height
-		s.prev_pitch = s.pitch; s.prev_roll = s.roll
+		s.snap_prev()
 
 ## The plan a traffic car publishes for the racers' AI (docs/TRAFFIC.md "The published plan"; design
 ## docs/AI_RACECRAFT_DESIGN.md 14.14): its own driving model (_drive: _perceive, the offset reset of _decide, _pass_tick,
@@ -1601,7 +1599,7 @@ func _wreck_tick(c: TrafficCar, dt: float) -> void:
 	var s := c.shell
 	c.wreck_t += dt
 	c.v = 0.0; c.vx = 0.0; c.acc = 0.0
-	s.prev_pos = s.pos; s.prev_heading = s.heading; s.prev_height = s.height; s.prev_pitch = s.pitch; s.prev_roll = s.roll
+	s.snap_prev()
 	s.prev_crash_basis = s.crash_basis; s.prev_crash_pos = s.crash_pos
 	var cb := s.crash
 	if c.frozen:

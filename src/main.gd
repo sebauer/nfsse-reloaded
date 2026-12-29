@@ -782,8 +782,7 @@ func _start_at(seg: int) -> void:
 	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
 	car.heading -= shot_crash   # --crashangle: turned towards the right wall (a crash with --speed=180)
 	car.set_speed(shot_speed)
-	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	car.prev_pitch = car.pitch; car.prev_roll = car.roll
+	car.snap_prev()
 	race_end.reset(car); race_start.reset(car)
 	race.start_mid(car)          # a start mid-lap: no time for its first lap
 	cam_heading = car.heading; cam_seg = car.segment
@@ -794,8 +793,7 @@ func _start_at(seg: int) -> void:
 		var oc: CarModel = opponents[0].car
 		var os_ := road.start(road.node(n + shot_opp_ahead), road.verge_r[n] * 0.5)
 		oc.reset(); oc.heading = os_.heading; oc.segment = os_.segment; oc.pos = os_.pos; oc.place_on_road()
-		oc.prev_pos = oc.pos; oc.prev_heading = oc.heading; oc.prev_height = oc.height; oc.prev_road_height = oc.road_height
-		oc.prev_pitch = oc.pitch; oc.prev_roll = oc.roll
+		oc.snap_prev()
 		opponents[0].ai.start_here()
 		if opponents[0].lights != null: opponents[0].lights.auto_reset()
 	post.adapted = NAN                               # the eye adaptation from the new place at once

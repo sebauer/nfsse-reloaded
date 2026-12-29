@@ -103,8 +103,7 @@ static func put(c: CarModel, r: TrackRoad, slot_: int, racers_: int, ahead := 0.
 	c.heading = s.heading; c.segment = s.segment
 	c.pos = s.pos + Vector2(0.0, ahead)
 	c.place_on_road()
-	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height; c.prev_road_height = c.road_height
-	c.prev_pitch = c.pitch; c.prev_roll = c.roll
+	c.snap_prev()
 
 ## A new road (null = the test ground: the opponent is hidden and stands).
 func set_road(r: TrackRoad) -> void:
