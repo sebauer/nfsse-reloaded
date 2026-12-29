@@ -1546,7 +1546,7 @@ func _build_cockpit() -> void:
 	mirror_cam = Camera3D.new(); mirror_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	mirror_cam.fov = MIRROR_FOV_DEG; mirror_cam.far = cam.far; mirror_vp.add_child(mirror_cam)
 	mirror_cam.cull_mask &= ~Cockpit.PROBE_LAYERS & ~Cockpit3D.LAYER
-	cockpit.mirror_texture = mirror_vp.get_texture(); cockpit_3d.cockpit = cockpit
+	cockpit.mirror_texture = mirror_vp.get_texture(); cockpit_3d.cockpit = cockpit; cockpit_3d.light = scene_light
 	post.add_viewport(mirror_vp)                    # the mirror gets the same anti-aliasing
 
 func _build_ui() -> void:

@@ -2248,7 +2248,7 @@ func _set_probe(on: bool) -> void:
 	probe.max_distance = PROBE_MAX_DISTANCE
 	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit3D.LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~ReimaginedMaterial.DETAIL_LAYER   # no per-view glare / fog cones
-	probe.reflection_mask = CAR_LAYER | Cockpit3D.LAYER
+	probe.reflection_mask = CAR_LAYER | Cockpit3D.BODY_LAYER
 	probe.blend_distance = 0.0
 	add_child(probe)
 	if is_inside_tree(): probe.global_position = to_global(Vector3(0, PROBE_HEIGHT, 0))
