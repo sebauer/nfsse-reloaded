@@ -607,7 +607,7 @@ the code) and the cockpit archive:
 
 - The 640×480 art at 4:3, centred and as large as the window allows, the strips beside it in a neutral
   colour (`BORDER_COLOR`); the 3D view's fov is fitted to the art, so the windows show what the game shows.
-- Side art (Reloaded, per car, so far DVIPER, ANSX, P911 and F512TR; panel Lighting → Cockpit "Cockpit side art", default on,
+- Side art (Reloaded, per car, so far DVIPER, ANSX, P911, F512TR and TSUPRA; panel Lighting → Cockpit "Cockpit side art", default on,
   `--cockpitsides=off`): on a window wider than 4:3 the picture goes on to the left and right, the original stays
   complete and unchanged in the middle; beyond the side art (wider than about 2.5:1) the strips remain. Own drawings,
   no game pixels: `assets/cockpit_sides/<CAR>/sides.json` with `width` (columns per side), `height` (480), `left` and
@@ -620,8 +620,8 @@ the code) and the cockpit archive:
   picture is cut to) and its camera: `eye` (m from the driver's eye in the view's frame: x right, y up, z back), `yaw`
   (degrees outwards from straight back), `pitch`, `fov` (across the glass). Drawn like the interior mirror, with the
   same environment and tunnel fill; the own car is hidden in both, the strip of its flank in the glass is painted. Its
-  viewport renders only while the glass is inside the window: the Viper's at 21:9, not at 16:9; the NSX's, the 911's and the
-  512 TR's at both.
+  viewport renders only while the glass is inside the window: the Viper's at 21:9, not at 16:9; the NSX's, the 911's, the
+  512 TR's and the Supra's at both.
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
@@ -632,7 +632,7 @@ the code) and the cockpit archive:
   inclusive) it is shown where the map would be, at the window's right edge.
 - Rear-view mirror: a second camera (fov 70 across the mirror) rendered into the mirror rectangle. With side art the
   mirror is whole: same picture scale, the fov grows with the width (Viper 99 -> 198 columns, NSX 97 -> 195: 70 -> 109 degrees;
-  512 TR 97 -> 149: 94 degrees),
+  512 TR 97 -> 149, Supra 94 -> 143: 94 degrees),
   straight back stays in the middle.
 - A car change loads its dashboard.
 
