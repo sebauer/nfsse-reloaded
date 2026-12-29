@@ -219,7 +219,7 @@ func compute(car: CarModel, dt: float) -> Vector2:
 	weak = out.x; strong = out.y
 	return out
 
-## Called once per frame: computes and sends to `pad` (main.gd: PlayerInput.pad(), the pad used last; nothing without
+## Called once per frame: computes and sends to `pad` (main.gd: PlayerInput.pad(), the first connected one; nothing without
 ## a pad (-1) or at strength 0).
 func update(car: CarModel, dt: float, pad: int) -> void:
 	var v := compute(car, dt)

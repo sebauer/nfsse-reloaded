@@ -8,13 +8,15 @@ extends Node
 ## Per input (steering, pedals) the device used last acts: the keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad
 ## (Reloaded: direct analog input, CarModel.steer_analog / pedal_analog, no ramp). The stick and the triggers are their
 ## own actions (steer_left_pad / steer_right_pad / throttle_pad / brake_pad), read raw (Input.get_action_raw_strength:
-## the axis value itself, not rescaled by the action's deadzone; those deadzones only decide which pad counts as used,
-## pad()). Pad events are bound to every device: with several pads the larger value per direction acts.
+## the axis value itself, not rescaled by the action's deadzone).
+## One gamepad is the input device: the first connected one (pad()). project.godot binds the pad events to every device
+## (-1, the definition of what each button / axis does); bind_pad rebinds every joypad event of the InputMap to that one
+## pad, so for every node and action any other pad does nothing (stick, triggers, buttons; no rumble either).
 ## One-off presses of the driver (flash) arrive in _unhandled_input and hold for the frame (end_frame); held inputs and
 ## the shift keys are polled.
 
 const PEDAL_DEAD := 0.05        # a trigger beyond this takes the pedals from the keys (raw axis value)
-const PAD_AXES := [&"steer_left_pad", &"steer_right_pad", &"throttle_pad", &"brake_pad", &"look_back"]
+const NO_PAD := 1000            # the device the pad events are bound to while no gamepad is connected (no joypad has it)
 
 # the frame's input (poll)
 var throttle := 0.0             # 0 ... 1
@@ -30,14 +32,49 @@ var flash := false              # the headlight flash pressed this frame (traffi
 
 var shift_latch := 0            # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
 var shift_keys := ShiftKeys.new()   # the game's rule level -> event (0x48714, +0x3d5 and the countdown; shift_keys.gd)
-var last_pad := -1              # the device id of the last joypad event (a button, or an axis beyond its action's deadzone)
+static var bound_pad := -1      # the device the InputMap's pad events are bound to now (-1 = every device: project.godot)
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventJoypadButton:
-		if event.is_pressed(): last_pad = event.device
-	elif event is InputEventJoypadMotion:
-		for a: StringName in PAD_AXES:
-			if event.is_action_pressed(a): last_pad = event.device; return
+func _ready() -> void:
+	Input.joy_connection_changed.connect(func(_device: int, _connected: bool) -> void: bind_pad())
+	bind_pad()
+
+## Binds every joypad event of the InputMap (project.godot's actions and Godot's ui_* ones) to the one gamepad, pad();
+## none connected: to NO_PAD (no pad acts until one is connected). At the start and on every pad connect / disconnect
+## (the first pad gone: the next first one takes over). The pads that counted until then first get a release of every
+## bound button and axis, flushed into Input before the rebinding, so nothing they held stays pressed (an action held
+## by a key stays held). The new pad's axes are sent again with their current values, so a stick or trigger it holds
+## acts at once; its buttons count from their next press (a held Start must not pause on a pad change). The InputMap's
+## events are edited in place (device only; deadzones and the rest unchanged).
+func bind_pad() -> void:
+	var pads := connected_pads()
+	var dev: int = pads[0] if not pads.is_empty() else NO_PAD
+	if dev == bound_pad: return
+	var evs: Array[InputEvent] = []
+	var buttons := {}; var axes := {}
+	for a: StringName in InputMap.get_actions():
+		for e: InputEvent in InputMap.action_get_events(a):
+			if e is InputEventJoypadButton: evs.append(e); buttons[(e as InputEventJoypadButton).button_index] = true
+			elif e is InputEventJoypadMotion: evs.append(e); axes[(e as InputEventJoypadMotion).axis] = true
+	var old: Array[int] = []
+	if bound_pad == -1: old = pads
+	elif bound_pad != NO_PAD: old = [bound_pad]
+	for d in old:
+		if d == dev: continue
+		for b: int in buttons:
+			var r := InputEventJoypadButton.new(); r.device = d; r.button_index = b as JoyButton; r.pressed = false
+			Input.parse_input_event(r)
+		for x: int in axes:
+			var m := InputEventJoypadMotion.new(); m.device = d; m.axis = x as JoyAxis; m.axis_value = 0.0
+			Input.parse_input_event(m)
+	Input.flush_buffered_events()
+	for e in evs: e.device = dev
+	bound_pad = dev
+	if dev == NO_PAD: return
+	for x: int in axes:
+		var m := InputEventJoypadMotion.new(); m.device = dev; m.axis = x as JoyAxis
+		m.axis_value = Input.get_joy_axis(dev, x as JoyAxis)
+		Input.parse_input_event(m)
+	Input.flush_buffered_events()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"flash"): flash = true
@@ -91,12 +128,10 @@ func looking_back() -> bool:
 func end_frame() -> void:
 	flash = false
 
-## The pad for rumble and direct pad reads: the last one used if it is still connected, else the first connected one
-## (-1: none).
+## The one gamepad (input, rumble and direct pad reads): the first connected one (-1: none).
 func pad() -> int:
 	var pads := connected_pads()
-	if pads.is_empty(): return -1
-	return last_pad if last_pad in pads else pads[0]
+	return pads[0] if not pads.is_empty() else -1
 
 ## The connected gamepads (a method of its own so a check can stand in for real pads).
 func connected_pads() -> Array[int]:

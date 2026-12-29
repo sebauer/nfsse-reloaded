@@ -10,8 +10,14 @@ extends SceneTree
 # Then PlayerInput.poll through the real InputMap (project.godot [input]) against main.gd's old _input_axis (OLD below:
 # the stick and the triggers read with Input.get_joy_axis on the first pad), one frame per situation with the state
 # carried on: keys only, the stick at rest 0.07 with and without keys, stick 0.5, triggers 0.04 / 0.06 / 1.0, keys over
-# triggers, a second pad resting at 0 beside the first; throttle, brake, steering input, steer_pad and pedal_pad equal.
-# The pads are synthetic (devices 6 and 7, InputEventJoypadMotion; FakePads stands in for the connected list).
+# triggers, keys over triggers; throttle, brake, steering input, steer_pad and pedal_pad equal.
+# One gamepad is the input device, the first connected one (PlayerInput.bind_pad binds the InputMap's pad events to it;
+# OLD reads that pad too): with two pads the second one's stick, triggers and buttons do nothing, the first one's act;
+# the first removed, the second takes over and nothing the first held stays pressed; no pad: no pad event acts, until
+# one is connected again. Buttons are checked as Input.is_action_pressed and as the presses a separate node (Probe)
+# gets in _unhandled_input (handbrake, view, pause).
+# The pads are synthetic (devices 6 and 7, InputEventJoypadMotion / InputEventJoypadButton; FakePads stands in for the
+# connected list, bind_pad is called when it changes).
 #   Godot --headless --path . -s res://verify/pad_deadzone.gd
 # Prints "pad_deadzone: PASS" or "pad_deadzone: FAIL" (exit code 1) with the numbers.
 var ok := true
@@ -20,7 +26,8 @@ var old := [false, false]    # OLD's steer_pad, pedal_pad (kept from frame to fr
 var f := 0
 const P0 := 6
 const P1 := 7
-# [what, pads, keys held, joypad events [device, axis, value] sent the frame before]
+# [what, pads, keys held, joypad events [device, axis, value] sent the frame before(, button events [device, button,
+#  pressed] sent with them, the actions expected pressed (Input.is_action_pressed and the Probe's presses) of BUTTONS)]
 var cases := [
 	["keys only, no gamepad: left + throttle", [], ["left", "throttle"], []],
 	["keys only, gamepad there: left + throttle", [P0], ["left", "throttle"], []],
@@ -36,10 +43,33 @@ var cases := [
 	["brake key over the triggers", [P0], ["brake"], []],
 	["triggers again after the key", [P0], [], [[P0, JOY_AXIS_TRIGGER_RIGHT, 0.5]]],
 	["triggers at 0.04 / 0.0 (pedals stay with the pad)", [P0], [], [[P0, JOY_AXIS_TRIGGER_RIGHT, 0.04], [P0, JOY_AXIS_TRIGGER_LEFT, 0.0]]],
-	["two pads, the second resting at 0: stick -0.4, trigger 0.7", [P0, P1], [], [[P1, JOY_AXIS_LEFT_X, 0.0], [P0, JOY_AXIS_LEFT_X, -0.4], [P0, JOY_AXIS_TRIGGER_RIGHT, 0.7]]],
-	["two pads, key left", [P0, P1], ["left"], [[P0, JOY_AXIS_LEFT_X, 0.0], [P0, JOY_AXIS_TRIGGER_RIGHT, 0.0]]],
+	["two pads, the first: stick -0.4, trigger 0.7; the second: stick 0.6, triggers 1.0 / 0.8, A, Y, Start", [P0, P1], [],
+		[[P1, JOY_AXIS_LEFT_X, 0.6], [P1, JOY_AXIS_TRIGGER_RIGHT, 1.0], [P1, JOY_AXIS_TRIGGER_LEFT, 0.8], [P0, JOY_AXIS_LEFT_X, -0.4], [P0, JOY_AXIS_TRIGGER_RIGHT, 0.7]],
+		[[P1, JOY_BUTTON_A, true], [P1, JOY_BUTTON_Y, true], [P1, JOY_BUTTON_START, true]], []],
+	["two pads, the first at rest, the second: stick -0.9, trigger 0.9; key left", [P0, P1], ["left"],
+		[[P0, JOY_AXIS_LEFT_X, 0.0], [P0, JOY_AXIS_TRIGGER_RIGHT, 0.0], [P1, JOY_AXIS_LEFT_X, -0.9], [P1, JOY_AXIS_TRIGGER_RIGHT, 0.9]], [], []],
+	["two pads, the first: A and Y, trigger 0.6 (held into the next case)", [P0, P1], [], [[P0, JOY_AXIS_TRIGGER_RIGHT, 0.6]],
+		[[P0, JOY_BUTTON_A, true], [P0, JOY_BUTTON_Y, true]], ["handbrake", "view"]],
+	["the first pad removed holding A and the trigger: the second takes over (stick 0.5, trigger 0.3)", [P1], [],
+		[[P1, JOY_AXIS_LEFT_X, 0.5], [P1, JOY_AXIS_TRIGGER_RIGHT, 0.3]], [], []],
+	["the second pad alone: Start", [P1], [], [], [[P1, JOY_BUTTON_START, true]], ["pause"]],
+	["the second pad alone: everything back to rest, key left", [P1], ["left"],
+		[[P1, JOY_AXIS_LEFT_X, 0.0], [P1, JOY_AXIS_TRIGGER_RIGHT, 0.0], [P1, JOY_AXIS_TRIGGER_LEFT, 0.0]], [[P1, JOY_BUTTON_START, false]], []],
 	["pad gone, key left", [], ["left"], []],
+	["no pad: pad events (former first pads) do nothing", [], [], [[P0, JOY_AXIS_TRIGGER_RIGHT, 1.0], [P1, JOY_AXIS_LEFT_X, -0.7]],
+		[[P0, JOY_BUTTON_A, true], [P1, JOY_BUTTON_Y, true], [P1, JOY_BUTTON_START, true]], []],
+	["a pad connected again: it acts (stick 0.4, A)", [P1], [], [[P1, JOY_AXIS_LEFT_X, 0.4], [P1, JOY_AXIS_TRIGGER_RIGHT, 0.0]],
+		[[P1, JOY_BUTTON_A, true], [P1, JOY_BUTTON_Y, false], [P1, JOY_BUTTON_START, false]], ["handbrake"]],
 ]
+const BUTTONS := [&"handbrake", &"view", &"pause"]
+var probe := Probe.new()
+
+## A node other than PlayerInput: the presses of BUTTONS it gets as events.
+class Probe extends Node:
+	var got: Array[StringName] = []
+	func _unhandled_input(event: InputEvent) -> void:
+		for a: StringName in BUTTONS:
+			if event.is_action_pressed(a) and a not in got: got.append(a)
 
 ## PlayerInput with a stand-in list of connected pads.
 class FakePads extends PlayerInput:
@@ -89,27 +119,44 @@ func _initialize() -> void:
 	print("switch vs analog_target over %d stick positions (edge +- 2e-14 and -1 ... 1): %d disagree -> %s" % [n, bad,
 		"ok" if bad == 0 else "FAIL"])
 	root.add_child(pi)
+	root.add_child(probe)
 
 ## One situation per frame: its events are sent, read on the next frame (Input takes them at the frame's start).
 func _process(_d: float) -> bool:
 	if f > 0:
 		var c: Array = cases[f - 1]
-		pi.pads.assign(c[1])
 		var want := _old(c[1])
 		pi.poll()
 		var got := [pi.throttle, pi.brake, pi.steer, pi.steer_pad, pi.pedal_pad]
 		var good: bool = got == want
+		var btn := ""
+		if c.size() > 4:
+			var held: Array[StringName] = []
+			for a: StringName in BUTTONS:
+				if Input.is_action_pressed(a): held.append(a)
+			var exp: Array[StringName] = []
+			exp.assign(c[5])
+			var bgood: bool = held == exp and probe.got == exp
+			good = good and bgood
+			btn = ", buttons held %s, node got %s (expect %s)" % [str(held), str(probe.got), str(exp)]
+		probe.got.clear()
 		ok = ok and good
-		print("%s: [thr, brk, steer, steer_pad, pedal_pad] %s (old %s) -> %s" % [c[0], str(got), str(want), "ok" if good else "FAIL"])
+		print("%s: [thr, brk, steer, steer_pad, pedal_pad] %s (old %s)%s -> %s" % [c[0], str(got), str(want), btn,
+			"ok" if good else "FAIL"])
 	for a in ["left", "right", "throttle", "brake"]: Input.action_release(a)
 	if f == cases.size():
 		print("pad_deadzone: %s" % ("PASS" if ok else "FAIL"))
 		quit(0 if ok else 1); return true
 	var n: Array = cases[f]
+	pi.pads.assign(n[1]); pi.bind_pad()    # as Input.joy_connection_changed would (before the pads' events)
 	for a: String in n[2]: Input.action_press(a)
 	for e: Array in n[3]:
 		var m := InputEventJoypadMotion.new(); m.device = e[0]; m.axis = e[1]; m.axis_value = e[2]
 		Input.parse_input_event(m)
+	if n.size() > 4:
+		for e: Array in n[4]:
+			var b := InputEventJoypadButton.new(); b.device = e[0]; b.button_index = e[1]; b.pressed = e[2]
+			Input.parse_input_event(b)
 	f += 1
 	return false
 

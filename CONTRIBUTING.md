@@ -42,7 +42,9 @@ input (held keys, the stick, the triggers, the shift keys) goes through `src/inp
 which main.gd asks once per frame and once per car tick (the shift keys reach the car as one event per tick: the game's
 rule from the key level is `src/input/shift_keys.gd`, `ShiftKeys`; a check that feeds key levels uses it too). The
 stick and the triggers have their own actions (`steer_left_pad`, `steer_right_pad`, `throttle_pad`, `brake_pad`), read
-raw (`Input.get_action_raw_strength`), so the deadzone of those actions does not change the values; pad events are bound to every device. One-off presses (reset,
+raw (`Input.get_action_raw_strength`), so the deadzone of those actions does not change the values. Pad events are bound to every device in `project.godot`
+(the definition of each button / axis); `PlayerInput.bind_pad` rebinds them at runtime to the one gamepad, the first
+connected one, so any other pad does nothing. One-off presses (reset,
 view, pause, panels, HUD keys ...) are handled in `_unhandled_input` of the node they belong to, by action. The key
 list of the debug overlay (`F3`) is built from the InputMap (`main.gd` `KEY_HELP`): a new action that the player
 should know about gets a row there. A check script that presses a one-off key sends an event
