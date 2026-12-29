@@ -885,6 +885,10 @@ func _steer_keys(dir: int) -> void:
 			if dir == 0: st /= 2.0
 	steer = move_toward(steer, target, st)
 
+const STEER_DEAD_STEPS := 3.0                          # of the STEER_STEPS: the joystick's dead zone (0x4e0b8)
+const STEER_DEAD_ZONE := STEER_DEAD_STEPS / STEER_STEPS  # analog_target is 0 up to this |x| (3/35); main.gd: a stick
+                                                         # inside it does not take the steering over from the keys
+
 ## Steering angle (units, + = left) for the analog position x (-1..1, + = left as everywhere in Reloaded), applied
 ## directly (Reloaded deviation, see steer_analog). The game's joystick (0x4e0b8 / 0x4853c) has 32 steps per side
 ## (x x 35, 3 of them dead zone) and the angle table 0xc538 (the Enhanced patch "analog" interpolates inside a step);
@@ -893,8 +897,8 @@ func _steer_keys(dir: int) -> void:
 ## joystick angle). Unlike the game it is 0 at the centre (the game's step 0 is +0.2 units, slightly right).
 func analog_target(x: float) -> float:
 	var pv := absf(clampf(x, -1.0, 1.0)) * STEER_STEPS
-	if pv <= 3.0: return 0.0
-	var w := (pv - 3.0) / (STEER_STEPS - 3.0) * 33.0        # 0 = dead zone edge (angle 0), k = T[k - 1]
+	if pv <= STEER_DEAD_STEPS: return 0.0
+	var w := (pv - STEER_DEAD_STEPS) / (STEER_STEPS - STEER_DEAD_STEPS) * 33.0   # 0 = dead zone edge (angle 0), k = T[k - 1]
 	var k := mini(int(w), 32)
 	var a0: float = 0.0 if k == 0 else STEER_TABLE[k - 1]
 	var a := lerpf(a0, STEER_TABLE[mini(k, 32)], w - float(k))

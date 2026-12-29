@@ -2593,18 +2593,18 @@ func _input_axis() -> Array:
 	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
 	# steering and pedal devices: keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad (Reloaded: direct analog input,
 	# CarModel.steer_analog / pedal_analog, no ramp); per input the last device used wins
-	if st != 0.0: steer_pad = false
+	var pads := Input.get_connected_joypads()
+	var sd := steer_device(st, -Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X) if pads.size() > 0 else 0.0, steer_pad,
+		pads.size() > 0)
+	steer_pad = sd[0]; st = sd[1]
 	if thr != 0.0 or brk != 0.0: pedal_pad = false
-	if Input.get_connected_joypads().size() > 0:
-		var j := Input.get_connected_joypads()[0]
-		var ax := -Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
-		if abs(ax) > 0.05: steer_pad = true
-		if steer_pad: st = ax
+	if pads.size() > 0:
+		var j := pads[0]
 		var tr := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT); var tl := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
 		if thr == 0.0 and brk == 0.0 and (tr > 0.05 or tl > 0.05): pedal_pad = true
 		if pedal_pad: thr = tr; brk = tl
 	else:
-		steer_pad = false; pedal_pad = false
+		pedal_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
 		var go := shot_frames - shot_go
 		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
@@ -2622,6 +2622,17 @@ func _input_axis() -> Array:
 		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
+
+## Which device steers (`_input_axis`): `key` = the keys' axis (left - right), `pad` = the stick's x (+ = left), `was` =
+## the stick steered before (steer_pad), `connected` = a gamepad is there. The last device used wins: a key turns the
+## stick off, a stick outside the steering curve's dead zone (CarModel.STEER_DEAD_ZONE, below it the angle is 0 anyway)
+## turns it on and wins over a key held at the same time; inside the dead zone the stick keeps what it had. Returns
+## [steer_pad, the steering input]; no gamepad: the keys.
+static func steer_device(key: float, pad: float, was: bool, connected: bool) -> Array:
+	if not connected: return [false, key]
+	var on := was and key == 0.0
+	if absf(pad) > CarModel.STEER_DEAD_ZONE: on = true
+	return [on, pad if on else key]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
 var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old Reloaded camera
