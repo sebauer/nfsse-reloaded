@@ -2540,7 +2540,11 @@ func _on_car_selected(i: int) -> void:
 	var data = JSON.parse_string(txt)
 	if typeof(data) != TYPE_DICTIONARY:
 		status.text = "Cannot read JSON: " + car_files[i]; return
-	car.load_pbs(data)
+	if not car.load_pbs(data):          # invalid values (CarModel.pbs_problems, in the log): the previous car stays
+		status.text = "Invalid car values in %s (see the log); %s kept" % [car_files[i], car.car_name]
+		var prev := car_files.find(car.car_name + ".json")
+		if prev >= 0: car_select.select(prev)
+		return
 	cam_heading = car.heading
 	crash_cam.eye_y = float(car.pbs.get("menu_36c", 0.9))   # modes 0 and 10 (0x147be / 0x147c4)
 	_sync_sliders()

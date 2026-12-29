@@ -245,16 +245,25 @@ var prev_crash_basis := Basis()
 var crash_pos := Vector3.ZERO       # car position (body centre - half height x up), this tick and the last one
 var prev_crash_pos := Vector3.ZERO
 
-func load_pbs(car: Dictionary) -> void:
+const PBS_KEYS := ["mass", "mass_front", "mass_rear", "front_drive", "brake_front", "weight_transfer",
+		"brake_max_low", "brake_max_high", "drag", "top_speed", "efficiency", "wheelbase",
+		"rpm_per_mps", "final_drive", "wheel_radius", "slip_cap", "redline", "idle",
+		"grip_front", "grip_rear", "lat_max", "drive_scale", "shift_ticks", "rev_drop_free",
+		"rev_rise_free", "rev_drop", "rev_rise", "engine_brake"]
+const PBS_TABLES := ["gear_ratio", "gear_torque", "torque", "curve_front", "curve_rear"]
+
+## Loads a car (PBS JSON as pbs.py exports it). An invalid dictionary (pbs_problems) is rejected with push_error and
+## the model keeps its previous data unchanged: returns false; true when loaded.
+func load_pbs(car: Dictionary) -> bool:
+	var bad := pbs_problems(car)
+	if not bad.is_empty():
+		push_error("CarModel: car %s rejected: %s" % [str(car.get("_name", "?")), "; ".join(bad)])
+		return false
 	pbs = car
 	car_name = car.get("_name", "car")
 	model_box = CarMesh.box_size(car_name)
 	p = {}
-	for k in ["mass", "mass_front", "mass_rear", "front_drive", "brake_front", "weight_transfer",
-			"brake_max_low", "brake_max_high", "drag", "top_speed", "efficiency", "wheelbase",
-			"rpm_per_mps", "final_drive", "wheel_radius", "slip_cap", "redline", "idle",
-			"grip_front", "grip_rear", "lat_max", "drive_scale", "shift_ticks", "rev_drop_free",
-			"rev_rise_free", "rev_drop", "rev_rise", "engine_brake"]:
+	for k in PBS_KEYS:
 		p[k] = float(car[k])
 	# automatic gearbox: upshift rpm per forward gear, PBS 0x294 (older JSON exports: from the raw bytes)
 	var sr: Array = car.get("shift_rpm", [])
@@ -290,6 +299,35 @@ func load_pbs(car: Dictionary) -> void:
 	tc_pbs = _raw_i32(car, 0x338, int(float(car.get("unk_338", 0.0)) * 65536.0)) > 0
 	_crash_setup(car)
 	reset()
+	return true
+
+## What makes a car dictionary unusable for load_pbs ("" each: key = value, why); empty = fine. Every PBS_KEYS value a
+## finite number, the tables present as arrays, and the values the model divides by safe: mass (1/mass, 0x014), the
+## axle masses' sum (front_share), wheel_radius (the torque table's conversion), wheelbase (weight transfer, yaw
+## inertia), drive_scale (65536 / drive_scale at 0x40ff6; at least 128 so that the rally mode's half, >> 6 in _engine,
+## still gives an engine force), and the crash entry's mass and inertia when given (1 / both in CrashBody).
+static func pbs_problems(car: Dictionary) -> PackedStringArray:
+	var bad := PackedStringArray()
+	for k: String in PBS_KEYS:
+		if not car.has(k): bad.append("%s missing" % k); continue
+		var v: Variant = car[k]
+		if not (v is float or v is int) or not is_finite(float(v)): bad.append("%s = %s: not a finite number" % [k, str(v)])
+	for k: String in PBS_TABLES:
+		if not car.get(k) is Array or (car[k] as Array).is_empty(): bad.append("%s = %s: not a table" % [k, str(car.get(k))])
+	if not bad.is_empty(): return bad
+	for k: String in ["mass", "wheel_radius", "wheelbase"]:
+		if float(car[k]) <= 0.0: bad.append("%s = %s: must be > 0" % [k, str(car[k])])
+	if float(car.mass_front) + float(car.mass_rear) <= 0.0:
+		bad.append("mass_front + mass_rear = %s: must be > 0" % str(float(car.mass_front) + float(car.mass_rear)))
+	if int(float(car.drive_scale) * 0.5) >> 6 < 1: bad.append("drive_scale = %s: must be >= 128" % str(car.drive_scale))
+	var c: Variant = car.get("crash", {})
+	if c is Dictionary:
+		for k: String in ["mass", "inertia"]:
+			if (c as Dictionary).has(k):
+				var v: Variant = c[k]
+				if not (v is float or v is int) or not is_finite(float(v)) or float(v) <= 0.0:
+					bad.append("crash.%s = %s: must be a finite number > 0" % [k, str(v)])
+	return bad
 
 ## A signed dword of the PBS from the JSON's raw hex dump (fallback without the dump).
 func _raw_i32(car: Dictionary, off: int, fallback: int) -> int:
@@ -958,6 +996,7 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	race_tick += 1
 	if crashed and track != null:
 		_crash_tick()
+		_finite_guard()
 		ticked.emit()
 		return
 	var dt := 1.0 / TICK
@@ -1139,7 +1178,21 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	dbg["ax"] = ax; dbg["ay"] = ay; dbg["lim_f"] = lim_front; dbg["lim_r"] = lim_rear
 	dbg["drive"] = drive
 	sound_pedal = pedal; accel_lat = ay
+	_finite_guard()
 	ticked.emit()
+
+## After a tick (normal or crash): a non-finite place, velocity, heading or height (a bad value got in somewhere) is
+## reported and the car reset() to its start, instead of NaN spreading into the drawing, the collisions and the AI.
+## Only reads while everything is finite.
+func _finite_guard() -> void:
+	if pos.is_finite() and vel.is_finite() and is_finite(heading) and is_finite(height): return
+	var bad := PackedStringArray()
+	if not pos.is_finite(): bad.append("pos %s" % str(pos))
+	if not vel.is_finite(): bad.append("vel %s" % str(vel))
+	if not is_finite(heading): bad.append("heading %s" % str(heading))
+	if not is_finite(height): bad.append("height %s" % str(height))
+	push_error("CarModel: car %s non-finite after tick %d (%s): reset" % [car_name, race_tick, ", ".join(bad)])
+	reset()
 
 ## Body lean (0x41285, after the integration): with v_long + v_lat > 0.1 m/s (signed sum) each lean moves
 ## half way (truncated) to -(acceleration x gain), roll from +0x411 x PBS 0x2d4, pitch from +0x415 x PBS
