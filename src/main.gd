@@ -197,7 +197,7 @@ var drivelog_on := false               # logging: into drivelog_buf, to drivelog
 var drivelog_path := ""                # absolute path of the file being written
 var drivelog_buf := PackedStringArray()
 var drivelog_tick := 0                 # ticks since the log was started
-var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input and shift key of the frame (_simulate)
+var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input of the frame, shift key of the tick (_simulate, _tick_shift)
 var drivelog_check: CheckBox
 # with opponents also their state, racecraft's plan and the player against it per tick, '#ev' event lines, '#path' snapshots
 # of the planned path, and markers (key Q: '#mark'); verify/replay_log.gd rebuilds the race from it (docs/AI_DRIVER.md
@@ -2656,6 +2656,7 @@ var look_back_hold := false  # --lookback: look back as if B were held (screensh
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
 var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
+var shift_latch := 0         # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control
 var tc_check: CheckBox
@@ -2685,6 +2686,11 @@ func _simulate(dt: float) -> void:
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
+	# Reloaded: a press is latched until a tick sees it (the level alone loses a tap between two 30 Hz ticks); the newest
+	# press wins, up over down in the same frame as for the level
+	if Input.is_action_just_pressed("shift_up"): shift_latch = 2
+	elif Input.is_action_just_pressed("shift_down"): shift_latch = 1
+	var latch_due := true        # only the frame's first tick takes the latch (_tick_shift)
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
@@ -2705,7 +2711,8 @@ func _simulate(dt: float) -> void:
 		var nt := 0
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
-			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			race_end.tick_one(car, i[0], i[1], i[2], _tick_shift(shift, latch_due))
+			latch_due = false
 			_rumble_tick()
 			for o: Opponent in ops: o.ai.tick()
 			if traffic.active: traffic.tick(car, _race_cars())   # the road traffic after the racers (traffic.gd)
@@ -2721,7 +2728,8 @@ func _simulate(dt: float) -> void:
 		car._acc += dt
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
-			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			race_end.tick_one(car, i[0], i[1], i[2], _tick_shift(shift, latch_due))
+			latch_due = false
 			_rumble_tick()
 			_race_tick()
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
@@ -2740,6 +2748,37 @@ func _simulate(dt: float) -> void:
 	if rumble_shift >= 0.0: rumble.shift(rumble_shift)
 	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0; rumble_gate = false
 	rumble.update(car, dt)
+
+## The shift key of the next player tick: the frame's level, on the frame's first tick (`latch_due`) with the latched
+## press (shift_for_tick); also the drive log's shift_key column (the value the tick gets, before the countdown's gate).
+func _tick_shift(level: int, latch_due: bool) -> int:
+	var d := shift_for_tick(level, shift_latch, car.shift_key_prev, race_start.counting(), latch_due)
+	shift_latch = d.y
+	drivelog_in[3] = d.x
+	return d.x
+
+## Reloaded's shift latch (the input layer in front of the port; CarModel._shift_keys, 0x48714, acts on a change of the
+## key value between two ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last
+## tick that took it, `prev` = the key value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown
+## (RaceStart.gate_shift: no press reaches the car), `first` = the frame's first tick (only it takes the latch; a later
+## one gets the level, and when the level is the latched key's change itself, the latch is spent with it). Returns (the
+## tick's key value, the latch afterwards):
+## - no latch, or the countdown: the level; the latch is dropped (a press in the countdown never shifts, not at green).
+## - the pressed key still held: the level; it is the press's change unless the last tick saw that key too (pressed
+##   again between two ticks): then 0 for this tick and the latch kept, so the next frame's first tick has the change.
+## - no key held: the latch (a tap between two ticks); if the last tick saw that key, 0 and the latch kept as above.
+## - the other key held: the latch first when both are new to the car (the held key's change follows on the next tick);
+##   when the last tick saw the held key already, the latch is dropped: the tick after it would hand the held key over
+##   as a new press (a second, unwanted shift), which only a change of CarModel could avoid; likewise dropped when the
+##   last tick saw the latched key (it cannot change twice in one tick).
+static func shift_for_tick(level: int, latch: int, prev: int, gated: bool, first := true) -> Vector2i:
+	if latch == 0 or gated: return Vector2i(level, 0)
+	if not first: return Vector2i(level, 0 if level == latch and prev != level else latch)
+	if level == 0 or level == latch:
+		if prev == latch: return Vector2i(0, latch)
+		return Vector2i(latch, 0)
+	if prev != level and prev != latch: return Vector2i(latch, 0)
+	return Vector2i(level, 0)
 
 ## Rumble events of the player's car that hold for one physics tick only, kept until the next drawn frame takes them
 ## (several ticks per frame: the hardest landing, a gear change's start and its shift sound).
@@ -2836,6 +2875,7 @@ func _reset(player_only := false) -> void:
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
+	shift_latch = 0                # a press before the reset does not shift the car at its new start
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	post.camera_cut()                 # the camera jumps with the car (post_fx.gd camera_cut)
@@ -2867,6 +2907,7 @@ func set_paused(on: bool) -> void:
 	if on and (loading.active or results.visible): return     # no pause during a load or over the results table
 	if on == paused: return
 	paused = on
+	shift_latch = 0                          # no press from before the pause (or during it) shifts after it
 	snd.set_paused(on)                       # every voice held where it is (CarSound.set_paused), the SFX bus muted
 	for o: Opponent in opponents:
 		if o.sound != null: o.sound.set_paused(on)
