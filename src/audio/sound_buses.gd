@@ -70,6 +70,7 @@ const PAN_LAW_DB := 3.0103
 const MIX_TRIM_DB := -6.0
 ## While the simulated engine plays (car_sound.gd LIVE_MIX_DB): the whole mix this much lower, room for the louder engine.
 const LIVE_REST_DB := -2.0
+static var live_rest_db := LIVE_REST_DB         # the sound lab
 ## --- tuning: closed cabin (the real cockpit view only; docs/SOUND.md "Closed cabin") ---
 ## A car body's sound insulation rises with frequency (mass law, about 6 dB per octave from a few hundred Hz): the cabin
 ## sounds muffled because the highs are gone, not because of extra bass. Both low-passes are therefore first order
@@ -234,13 +235,17 @@ static func set_live_share(s: float) -> void:
 	live_share = s
 	if AudioServer.get_bus_index(SFX) >= 0: set_master(master_fx)
 
+static func set_live_rest(db: float) -> void:
+	live_rest_db = db
+	if AudioServer.get_bus_index(SFX) >= 0: set_master(master_fx)
+
 ## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes) plus MIX_TRIM_DB: the SFX bus.
 ## 0 = silent.
 static func set_master(fx: int) -> void:
 	master_fx = clampi(fx, 0, 127)
 	var i := bus(SFX)
 	AudioServer.set_bus_mute(i, master_fx <= 0 or paused)
-	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB + LIVE_REST_DB * live_share if master_fx > 0 else -80.0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB + live_rest_db * live_share if master_fx > 0 else -80.0)
 
 ## The game's pause: the SFX bus (every voice's way to Master) muted while `on`; the voices themselves are held by
 ## CarSound.set_paused. The volume slider keeps working meanwhile (set_master keeps the mute).

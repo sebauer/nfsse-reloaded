@@ -5,7 +5,15 @@
 ## closed throttle is quieter than full throttle, the thread ends with the stream; every variant builds and is audible;
 ## idling at 500 rpm it is heard above 100 Hz; CarSound never lets the sample engine be heard while the simulation is
 ## wanted (start, load, silence, a change of the variant), brings it back when it is switched off, and leaves no threads.
+## The sound lab (EngineLab, EngineParams): every variant untouched is to the bit the build of 818109a (HASHES: recorded with
+## ziglang 0.17.1; another compiler may round differently: compare the two builds then), no parameter at its end makes the
+## simulation run away, the sources add up to the whole, a rebuild and a runaway leave one thread, text / preset / undo give
+## the same state back, no control takes the keyboard. The rpm limit with the clutch open (CarModel.rev_fall_max): off =
+## the game, on = in neutral and in the air, never at a gear change.
 extends SceneTree
+
+## check(0): 32-bit hash of a fixed run per variant (native/engine_sim/selftest.h).
+const HASHES: Array[int] = [363669324, 932797048, 1509957816, 935379871, 2718973785]
 
 var bad := 0
 
@@ -15,10 +23,13 @@ func _ok(what: String, ok: bool, info := "") -> void:
 
 func _init() -> void:
 	_ok("a missing extension is refused quietly", not EngineSim.load_from("res://native/none/none.gdextension"))
-	_fallback()
+	_fallback(); _rev_fall()
 	if EngineSim.available():
-		_sim(); _variants(); _tune(); _states()
+		_sim(); _variants(); _tune(); _states(); _lab(); process_frame.connect(_window, CONNECT_ONE_SHOT); return          # the window needs the tree
 	else: print("  SKIP the simulation: not built (native/engine_sim/build.py)")
+	_end()
+
+func _end() -> void:
 	print("engine simulation: %s" % ("PASS" if bad == 0 else "FAIL"))
 	quit(0 if bad == 0 else 1)
 
@@ -85,26 +96,21 @@ func _tune() -> void:
 	var p := s.instantiate_playback(); p.start(0.0); _pull(p, 200)
 	var idle := _pull(p, 100); var hiss := linear_to_db(_rms(_above(_above(idle, 2000.0), 2000.0)) / _rms(idle))
 	_ok("idle: next to no hiss", hiss < -30.0, "above 2 kHz %.0f dB" % hiss)
-	s.call("tune", 2.0, 0.0); _pull(p, 60)
-	_ok("Idle volume 0 %: silent", _rms(_pull(p, 40)) < 0.001 * _rms(idle))
-	s.call("tune", 2.0, 1.0); s.call("drive", 4500.0, 1.0, 0.0, 0.05, 0.0); s.call("tune", 0.0, 2.0); _pull(p, 150)
-	var more := _above(_pull(p, 100), 1.0)
-	s.call("tune", 0.0, 0.0); s.call("tune", 1.0, 0.0); s.call("tune", 4.0, 0.0); _pull(p, 150)
-	var none := _above(_pull(p, 100), 1.0)
-	_ok("Intake, Air noise, Bass act at full throttle", absf(linear_to_db(_rms(more) / _rms(none))) > 0.3 and is_finite(_rms(none)) and _rms(none) > 0.05,
-		"%.1f / %.1f dB" % [linear_to_db(_rms(more)), linear_to_db(_rms(none))])
-	for k in EngineSim.TUNE.size(): s.call("tune", float(k), 1.0)
-	s.call("drive", 4000.0, 1.0, 0.0, 0.05, 0.0); _pull(p, 120)
+	EngineLab.ready()
+	var put := func(n: String, v: float) -> void: s.call("param", float(EngineLab.index[n]), v)
+	put.call("idleVolume", 0.0); _pull(p, 60)
+	_ok("Idle volume 0: silent", _rms(_pull(p, 40)) < 0.001 * _rms(idle))
+	put.call("idleVolume", NAN); s.call("drive", 4000.0, 1.0, 0.0, 0.05, 0.0); _pull(p, 120)
 	var high := func() -> float: var b := _pull(p, 60); return linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b))
 	var lit: float = high.call()
-	s.call("tune", 7.0, 0.0); _pull(p, 120)                    # stays off below: the rasp alone
+	put.call("bright", 0.0); _pull(p, 120)                    # stays off below: the rasp alone
 	var dull: float = high.call()
-	_ok("Outside brightness: 100 % brighter than 0", lit > dull + 3.0, "above 1 kHz %.0f / %.0f dB" % [lit, dull])
+	_ok("Outside brightness: brighter than without", lit > dull + 3.0, "above 1 kHz %.0f / %.0f dB" % [lit, dull])
 	var bright := PackedFloat64Array()
-	for r: float in [0.0, 1.0, 2.0]:
-		s.call("tune", 5.0, r); _pull(p, 120)
-		var b := _pull(p, 60); bright.append(linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b)))
-	_ok("Rasp: 0 / 100 / 200 % brighter each time", bright[1] > bright[0] + 3.0 and bright[2] > bright[1] + 3.0, "above 1 kHz %.0f / %.0f / %.0f dB" % [bright[0], bright[1], bright[2]])
+	for hz: float in [150.0, 450.0, 20000.0]:
+		put.call("raspHz", hz); _pull(p, 120); bright.append(high.call())
+	_ok("Rasp: silencer from 150 / 450 / 20000 Hz, brighter each time", bright[1] > bright[0] + 3.0 and bright[2] > bright[1] + 3.0, "above 1 kHz %.0f / %.0f / %.0f dB" % [bright[0], bright[1], bright[2]])
+	put.call("raspHz", NAN)
 	s.call("view", 1.0, 0.0, 1.0); bright.clear(); var level := PackedFloat64Array()
 	for d: float in [1.0, 0.75, 0.0]:
 		s.call("view", 1.0, 0.0, d); _pull(p, 120)
@@ -145,6 +151,109 @@ func _states() -> void:
 	_ok("another car: the samples, no simulation", snd.live == null and snd.classic_mix == 1.0 and snd.engine_on.fade_db == 0.0)
 	_ok("only the engine still held here is left", int(s.call("stat", 8.0)) == 1); s = null
 	snd.free(); CarSound.live_headless = false
+
+## The sound lab behind its window, and what the extension checks by itself.
+func _lab() -> void:
+	var s := EngineSim.bare(); var same := true; var got := PackedStringArray()
+	for v in HASHES.size():
+		var h := int(s.call("check", 0.0, v + 1.0)); got.append(str(h)); same = same and h == HASHES[v]
+	_ok("untouched, every variant is the build of 818109a to the bit", same, "" if same else ", ".join(got))
+	var n := int(s.call("check", 1.0, 5.0)); var first := int(s.call("check", 2.0, 5.0))
+	_ok("every parameter at both ends: finite", n == 0, "%d parameters" % EngineLab.names.size() if n == 0 else "%d ran away, first %s" % [n, EngineLab.names[first / 2]])
+	var sum := float(s.call("check", 3.0, 5.0))
+	_ok("each source muted + the same alone = the whole; all muted = silence", sum < -100.0, "off by %.0f dB" % sum)
+	var rows := {}; var stray := PackedStringArray()
+	for g: Array in EngineParams.GROUPS:
+		for d: Array in g[2]: rows[d[0]] = true
+	for q in EngineLab.names:
+		if not rows.has(q) and not (q.substr(0, q.length() - 3) in EngineParams.SOURCES): stray.append(q)
+	for q: String in rows:
+		if not EngineLab.index.has(q) and not EngineLab.MIX.has(q): stray.append(q)
+	for q: String in EngineLab.MIX:
+		if not is_equal_approx(EngineLab.value(q), EngineLab.default_of(q)): stray.append(q + " default")
+	_ok("every parameter has its row", stray.is_empty(), ", ".join(stray))
+	# the state there and back
+	var plain := EngineLab.state()
+	EngineLab.remember(); EngineLab.set_value("p1len", 0.123456789); EngineLab.set_value("deep", 2.345); EngineLab.set_value("liveDb", 3.3); EngineLab.set_value("popsCab", 0.0)
+	EngineLab.set_flag("exAir", "mute", true); EngineLab.set_flag("knock", "solo", true); EngineLab.set_value("revFall", 3500.0)
+	var full := EngineLab.state(); var text := EngineLab.to_text()
+	EngineLab.reset_all(); var cleared := EngineLab.state() == plain and not EngineLab.any_changed()
+	EngineLab.set_state(EngineLab.from_text("bla\n> " + text + "\nbla")); var pasted := EngineLab.state() == full
+	EngineLab.reset_all(); EngineLab.set_state(JSON.parse_string(JSON.stringify(full, "", true, true))); var loaded := EngineLab.state() == full
+	EngineLab.remember(); EngineLab.set_value("deep", 1.0); EngineLab.undo(); var undone := EngineLab.state() == full; EngineLab.undo()
+	_ok("copy / paste, preset, reset, undo: the same state back", cleared and pasted and loaded and undone and EngineLab.state() == plain, "%s %s %s %s; %s" % [cleared, pasted, loaded, undone, text])
+	_ok("solo: only that source goes in; mute wins", _solo())
+	# rebuilds and a runaway in the running engine
+	CarSound.live_headless = true
+	var car := CarModel.new(); car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+	var snd := CarSound.new(); snd.car = car; snd.load_car("DVIPER")
+	_until(snd, func() -> bool: return snd.live.mix >= 1.0)
+	var loudest := -80.0; var t := Time.get_ticks_msec()
+	for k in 6:
+		var old := snd.live
+		EngineLab.set_value("hdrLen", 0.3 + 0.1 * k); EngineLab._build_at = Time.get_ticks_msec()
+		loudest = maxf(loudest, _until(snd, func() -> bool: return snd.live != old and snd.live_next == null and snd.live.mix >= 1.0))
+	t = Time.get_ticks_msec() - t
+	var st := snd.live.player.stream; var p := st.instantiate_playback(); p.start(0.0)
+	_ok("six rebuilds: no samples in between, one thread left", loudest <= -80.0 and int(st.call("stat", 8.0)) == 1, "%d ms each with the crossfade" % (t / 6))
+	EngineLab.undo_stack.clear(); EngineLab.remember(); EngineLab.set_value("deep", 4.0); snd.tick(); _pull(p, 40)
+	st.call("stat", -2.0); var after := _pull(p, 150); snd.tick()
+	_ok("a runaway: made anew, the last change taken back, sound again", int(st.call("stat", 9.0)) == 1 and is_finite(_rms(after)) and not EngineLab.moved.has("deep")
+		and _rms(_pull(p, 40)) > 0.01)
+	p.stop(); p = null; st = null; snd.free(); CarSound.live_headless = false
+	EngineLab.set_state(plain); EngineLab.undo_stack.clear(); EngineLab.message = ""
+
+func _solo() -> bool:
+	EngineLab.set_flag("knock", "solo", true); EngineLab.set_flag("valves", "solo", true); EngineLab.set_flag("valves", "mute", true)
+	var ok := true
+	for q in EngineParams.SOURCES:
+		for m in ["Out", "Cab"]:
+			var v := EngineLab.value_for(EngineLab.index[q + m]); ok = ok and (is_nan(v) if q == "knock" else v == 0.0)
+	for f in ["mute", "solo"]:
+		for q in ["knock", "valves"]: EngineLab.set_flag(q, f, false)
+	return ok and is_nan(EngineLab.value_for(EngineLab.index["exPulseOut"]))
+
+## The window itself: built, a slider clicked with the mouse moves its value, nothing holds the keyboard.
+func _window() -> void:
+	var w := EngineLabWindow.new(); root.add_child(w); w.toggle(); w.only_changed.button_pressed = false; w._process(0.0)
+	var takes := PackedStringArray()
+	for c in w.find_children("*", "Control", true, false):
+		if (c as Control).focus_mode != Control.FOCUS_NONE and c != w.preset_name and c.get_viewport() == root: takes.append(c.get_class())
+	for r in w.rows:                                       # every slider shows its value
+		if absf(w._from_slider(r, r.slider.value) - EngineLab.value(r.name)) > 0.004 * (EngineLab.hi(r.name) - EngineLab.lo(r.name)): takes.append(r.name)
+	var row: EngineLabWindow.Row = w.rows[1]; row.slider.drag_started.emit(); row.slider.value = 0.9; w._process(0.0)
+	var moved := EngineLab.is_changed("exAir") and "changed" in w.folds[0].title and root.gui_get_focus_owner() == null
+	w._reset_row(row); w._process(0.0)
+	_ok("the window: %d rows, sliders act, no control takes the keyboard" % w.rows.size(), takes.is_empty() and moved and not EngineLab.any_changed(), ", ".join(takes))
+	w.free(); EngineLab.undo_stack.clear(); _end()
+
+## CarModel.rev_fall_max: full gas let go in neutral, in the air in gear, and a gear change.
+func _rev_fall() -> void:
+	var run := func(limit: float, what: String) -> PackedInt32Array:
+		var c := CarModel.new(); c.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER")))); c.rev_fall_max = limit
+		var out := PackedInt32Array()
+		if what == "neutral":
+			for k in 90: c.step(1.0 / 30.0, 1.0, 0.0, 0.0)
+			for k in 90: c.step(1.0 / 30.0, 0.0, 0.0, 0.0); out.append(c.rpm)
+			return out
+		c.set_automatic(false)
+		for k in 6: c.step(1.0 / 30.0, 1.0, 0.0, 0.0, 2 if k < 2 else 0)
+		for k in 60: c.step(1.0 / 30.0, 1.0, 0.0, 0.0)
+		if what == "air":
+			c.clutch = false; c.on_ground = false; c.gear = maxi(c.gear, 0); c.rpm = 5500; c.pedal_pos = 0
+			for k in 20: c._rpm_update(0); out.append(c.rpm)
+		else:
+			for k in 30: c.step(1.0 / 30.0, 1.0, 0.0, 0.0, 2 if k < 2 else 0); out.append(c.rpm)
+		return out
+	var steepest := func(a: PackedInt32Array) -> int:
+		var d := 0
+		for k in range(1, a.size()): d = maxi(d, a[k - 1] - a[k])
+		return d * 30
+	var n0: int = steepest.call(run.call(0.0, "neutral")); var n1: int = steepest.call(run.call(3500.0, "neutral"))
+	var a0: int = steepest.call(run.call(0.0, "air")); var a1: int = steepest.call(run.call(3500.0, "air"))
+	_ok("revs with the clutch open: off = the game, on = at most 3500 rpm/s, idle is reached", n0 > 9000 and a0 >= 9000 and n1 <= 3500 and a1 <= 3500 and n1 > 3000
+		and (run.call(3500.0, "neutral") as PackedInt32Array)[-1] == 500, "neutral %d -> %d, air %d -> %d rpm/s" % [n0, n1, a0, a1])
+	var g0: PackedInt32Array = run.call(0.0, "shift"); _ok("... and a gear change is as before", g0 == run.call(3500.0, "shift") and steepest.call(g0) > 3500, "%d rpm/s" % steepest.call(g0))
 
 ## Ticks and frames until `done` (at most 5 s); returns the loudest crossfade level of the sample engine on the way (dB).
 func _until(snd: CarSound, done: Callable) -> float:

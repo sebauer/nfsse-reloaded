@@ -5,3 +5,6 @@ Changed for NFSSE Reloaded (marked NFSSE in the file):
 - Engine::raspScale (public): multiplies the wave steepening at run time (less of it on the overrun);
 - Studio::render is a template over its signal source, so two microphones can listen to one simulated engine.
 - Studio::muffle(): how much the cabin microphone is muffled, set by the host at run time.
+- Engine::split / share: the exhaust's air noise and pops, the intake's air noise and the valves' clatter apart, for the sound lab;
+- EngineSpec::headerHz, headerGain, bankPan: constants made adjustable;
+- Studio::gainTap / gainUse: one recorder's level control can follow another's.

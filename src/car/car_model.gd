@@ -133,6 +133,9 @@ var clutch := false                 # +0x3f1, engaged
 var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
 var shifting := false               # +0x3f9, throttle cut during a gear change
 var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
+var rev_fall_max := 0.0             # Reloaded, off (0) by default: with the clutch open and no gear change the rpm falls at
+                                    # most this much per second (main.gd, the engine sound lab's tryout); the game: at once with
+                                    # the pedal, up to 12000 rpm/s. EXE comparisons run with it off
 var nitro := false                  # this tick: the nitro block 0x3ed8e forced full throttle and x 4 engine force
 var nitro_on := false               # [0xc31c]: a NITRO cheat boost was started and its lockout has not ended
 var nitro_end := 0                  # [0xc314] / [0xc318]: timer value up to which the boost runs / the lockout lasts
@@ -473,6 +476,7 @@ func _rpm_update(pedal: int) -> int:
 	if shifting: pedal = 0; pedal_pos = 0          # 0x3eab0 zeroes +0x3b1 itself; +0x3b5 keeps the old value
 	rpm_road = maxi(_road_rpm(v_engine, gear), 700)
 	var limit := (int(p.redline) * pedal) >> 8
+	var before := rpm
 	if not clutch:
 		var neutral := gear == -1
 		if pedal < 13:
@@ -484,6 +488,7 @@ func _rpm_update(pedal: int) -> int:
 			var r := pedal * int(p.rev_rise_free)
 			if neutral: r /= 2
 			rpm = mini(rpm + (r >> 8), limit)
+		if rev_fall_max > 0.0 and not shifting: rpm = maxi(rpm, before - int(rev_fall_max / TICK))      # Reloaded (rev_fall_max)
 	elif rpm > rpm_road:
 		# falls towards the road rpm, 8 times slower while the rear wheels spin under power
 		var d := int(p.rev_drop)

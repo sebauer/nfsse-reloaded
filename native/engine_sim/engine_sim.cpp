@@ -2,14 +2,15 @@
 // interface (no godot-cpp) around firing-order's engine simulation (firing-order/, MIT).
 //
 //   NfsseEngineStream    AudioStream. Owns one simulated engine and its thread. Methods (every argument and result is a
-//                        float): start, drive, view, gains, stat (see METHODS at the end).
+//                        float): start, drive, view, gains, param, stat ... (see METHODS at the end).
 //   NfsseEnginePlayback  its AudioStreamPlaybackResampled (48 kHz -> Godot's mix rate): only copies from the ring buffer.
 //
 // Threads: the main thread sets targets under a mutex; the simulation thread fills the ring ahead of the audio thread by
 // LEAD frames; the audio thread reads the ring without locks. Nobody reading (paused, stopped) = ring full = the
 // simulation sleeps.
-#include "live_engine.h"
 #include <condition_variable>
+#include "live_engine.h"
+#include "selftest.h"
 #include "gdextension_interface.h"            // dumped from the Godot binary by build.py
 
 namespace {
@@ -23,8 +24,10 @@ struct Core {
     std::mutex mx; std::condition_variable cv;
     double rpm = 700, gas = 0, glide = 0; bool cut = false, free = false; uint32_t seq = 0;
     std::atomic<double> cabin{0}, viewFade{0.15}, damping{1}, gainOut{1}, gainCab{1};
-    std::array<std::atomic<double>, KNOBS> knob{};      // TEMPORARY tuning aid; 1 = the variant's own value
-    std::atomic<bool> quit{false}, ready{false};
+    std::array<std::atomic<double>, PARAMS> param;      // params.h; NaN = the variant's own value
+    std::atomic<bool> quit{false}, ready{false}, failed{false};
+    std::atomic<bool> poison{false};          // checks only: spoil one block
+    std::atomic<uint32_t> broken{0};          // how often the simulation ran away and was made anew
     std::atomic<uint32_t> lead{LEAD};
     // ring buffer, simulation thread -> audio thread
     std::array<float, RING * 2> ring{}; std::atomic<uint32_t> head{0}, tail{0};
@@ -35,7 +38,7 @@ struct Core {
     static inline std::atomic<int> threads{0};
     int variant = 0; std::thread thread;
 
-    Core() { for (auto& k : knob) k = 1; }
+    Core() { for (auto& p : param) p = std::nan(""); }
     ~Core() { quit = true; cv.notify_all(); if (thread.joinable()) thread.join(); }
     void start(int v) {                       // once; the targets may be set before
         if (thread.joinable()) return;
@@ -45,20 +48,32 @@ struct Core {
 
     void run() {
         flushDenormals();
-        const LiveCar car = viper(variant); auto e = std::make_unique<LiveEngine>(car.spec, car.tuning);      // calibrates its levels: about 0.1 s
-        uint32_t seen = 0; std::array<float, BLOCK * 2> x;
+        const LiveCar own = viper(variant); const Values def = valuesOf(own);
+        auto wanted = [&] { Values v; for (int i = 0; i < PARAMS; ++i) { const double p = param[i]; v[i] = std::isnan(p) ? def[i] : clampParam(i, p); } return v; };
+        // Parameters can drive the simulation over the edge. Then the block is dropped and the engine made anew with the last
+        // values that ran well; the ones that broke it stay refused until they change.
+        const Values first = wanted(); const LiveCar car = carWith(own, first);
+        Values good = first, refused{}, tried = first; bool refuse = false; int well = 0;
+        std::unique_ptr<LiveEngine> e; uint32_t seen = 0; std::array<float, BLOCK * 2> x;
+        auto make = [&](const Values& v) {        // calibrates its levels: about 0.1 s
+            e = std::make_unique<LiveEngine>(car, v);
+            { std::lock_guard<std::mutex> l(mx); seen = seq; e->target(rpm, gas, false, 0, free); }
+            e->cabin = cabin; e->gainOut = gainOut; e->gainCab = gainCab; e->snap();
+        };
         auto block = [&] {
             { std::lock_guard<std::mutex> l(mx); if (seq != seen) { seen = seq; e->target(rpm, gas, cut, glide, free); } }
             e->cabin = cabin; e->viewFade = viewFade; e->gainOut = gainOut; e->gainCab = gainCab;
-            for (int i = 0; i < KNOBS; ++i) e->knob[i] = knob[i];
-            e->damping = damping;
+            Values v = wanted();
+            if (refuse) { if (v == refused) v = good; else refuse = false; }
+            e->want = v; e->damping = damping;
             e->block(x.data()); rpmNow = e->rpmNow();
-            const uint32_t h = head.load(std::memory_order_relaxed);
-            for (int i = 0; i < BLOCK; ++i) for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] = x[2 * i + k];
+            if (poison.exchange(false)) return false;
+            for (float q : x) if (!std::isfinite(q)) return false;
+            if (v != tried) { tried = v; well = 0; } else if (++well == 200) good = v;       // about a second
+            return true;
         };
-        { std::lock_guard<std::mutex> l(mx); seen = seq; e->target(rpm, gas, false, 0, free); }
-        e->cabin = cabin; e->gainOut = gainOut; e->gainCab = gainCab; e->snap();
-        for (int i = 0; i < 280 && !quit; ++i) block();         // 1.5 s so the filters and the level control settle; not played
+        make(first);
+        for (int i = 0; i < 280 && !quit; ++i) if (!block()) { ++broken; failed = true; return; }     // 1.5 s so the filters and the level control settle; not played
         ready = true;
         while (!quit) {
             if (fill() + BLOCK > lead) {
@@ -66,7 +81,13 @@ struct Core {
                 cv.wait_for(l, std::chrono::milliseconds(3)); continue;
             }
             const double step = static_cast<double>(BLOCK) / RATE; const auto t0 = std::chrono::steady_clock::now();
-            block();
+            if (!block()) {
+                refused = wanted(); if (good == tried) good = first; tried = good; well = 0; refuse = true; ++broken;
+                make(good); for (int i = 0; i < 60 && !quit; ++i) if (!block()) { good = def; make(good); }
+                continue;
+            }
+            const uint32_t h = head.load(std::memory_order_relaxed);
+            for (int i = 0; i < BLOCK; ++i) for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] = x[2 * i + k];
             head.fetch_add(BLOCK, std::memory_order_release);
             cpu = cpu + std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); made = made + step;
         }
@@ -161,15 +182,29 @@ const Method METHODS[] = {
     {"view", 3, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; c.damping = clampd(a[2], 0, 2); return 0.0; }},
     // gains(outside, cabin): linear
     {"gains", 2, [](Core& c, const double* a) { c.gainOut = a[0]; c.gainCab = a[1]; return 0.0; }},
-    // tune(k, factor 0 ... 2): TEMPORARY tuning aid, slider k (enum Knob); 1 = the variant's own value
-    {"tune", 2, [](Core& c, const double* a) { const int k = static_cast<int>(a[0]); if (k >= 0 && k < KNOBS) c.knob[k] = clampd(a[1], 0, 2); return 0.0; }},
+    // param(i, value): parameter i of params.h; NaN = the variant's own value. Those that need a rebuild count before start only
+    {"param", 2, [](Core& c, const double* a) { const int i = static_cast<int>(a[0]); if (i >= 0 && i < PARAMS) c.param[i] = a[1]; return 0.0; }},
+    // info(variant, i, what): 0 lowest, 1 highest, 2 the variant's own value, 3 needs a rebuild; i = -1: how many there are
+    {"info", 3, [](Core&, const double* a) -> double { const int i = static_cast<int>(a[1]), k = static_cast<int>(a[2]); if (i < 0) return PARAMS; if (i >= PARAMS) return 0;
+        return k == 0 ? PARAM[i].lo : k == 1 ? PARAM[i].hi : k == 2 ? valuesOf(viper(static_cast<int>(clampd(a[0], 1, VIPER_VARIANTS))))[i] : PARAM[i].rebuild; }},
+    // letter(i, k): letter k of its name (0 = past the end)
+    {"letter", 2, [](Core&, const double* a) -> double { const int i = static_cast<int>(a[0]), k = static_cast<int>(a[1]); if (i < 0 || i >= PARAMS) return 0;
+        return k >= 0 && k < static_cast<int>(std::strlen(PARAM[i].name)) ? PARAM[i].name[k] : 0; }},
+    // check(what, variant): selftest.h, without a thread: 0 the fixed run's hash, 1 runs that are not finite with a parameter at
+    // its end, 2 which was the first (2 i, + 1 = highest; after 1), 3 deviation of the sources' sum (dB)
+    {"check", 2, [](Core&, const double* a) -> double { static int worst = -1; const int v = static_cast<int>(clampd(a[1], 1, VIPER_VARIANTS));
+        switch (static_cast<int>(a[0])) {
+            case 0: return std::async(std::launch::async, [v] { flushDenormals(); auto e = std::make_unique<LiveEngine>(viper(v)); return selftest::run(*e).hash; }).get();
+            case 1: return selftest::extremes(v, &worst); case 2: return worst; case 3: return selftest::sources(v); default: return 0; } }},
     // stat(k): 0 ready, 1 rpm now, 2 underruns, 3 frames lost, 4 lowest fill (frames), 5 CPU s, 6 audio s made, 7 lead (s),
-    // 8 simulation threads alive (all engines); -1 resets 2..6
+    // 8 simulation threads alive (all engines), 9 how often it ran away and was made anew, 10 it broke before it could play;
+    // -1 resets 2..6; -2 (checks) spoils one block
     {"stat", 1, [](Core& c, const double* a) -> double { switch (static_cast<int>(a[0])) {
+        case -2: c.poison = true; return 0;
         case -1: c.underruns = 0; c.lost = 0; c.minFill = RING; c.cpu = 0; c.made = 0; return 0;
         case 0: return c.ready; case 1: return c.rpmNow; case 2: return c.underruns; case 3: return c.lost; case 4: return c.minFill;
         case 5: return c.cpu; case 6: return c.made; case 7: return static_cast<double>(c.lead) / RATE;
-        case 8: return Core::threads; default: return 0; } }},
+        case 8: return Core::threads; case 9: return c.broken; case 10: return c.failed; default: return 0; } }},
 };
 void method_ptrcall(void* u, Ptr p, Args a, Ret r) {
     const auto* m = static_cast<const Method*>(u); double v[5]{};

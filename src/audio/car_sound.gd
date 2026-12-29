@@ -97,15 +97,18 @@ const ONE_SHOT_VOICES := 6
 ## Since 2026-12-28 another 5 dB against everything else (the owner): LIVE_MIX_DB here, of which SoundBuses.LIVE_REST_DB takes
 ## 2 dB off the whole mix while the simulation plays (headroom): the engine +3 dB, the rest -2 dB.
 const LIVE_MIX_DB := 5.0
-const LIVE_OUTSIDE_DB := 4.7 + LIVE_MIX_DB
-const LIVE_CABIN_DB := 1.8 + LIVE_MIX_DB
+const LIVE_OUTSIDE_DB := 4.7
+const LIVE_CABIN_DB := 1.8
+## The sound lab's (EngineLab.MIX), for the simulated engine alone: its level and its distance law.
+static var live_mix_db := LIVE_MIX_DB
+static var live_ref_distance := REF_DISTANCE
+static var live_filter_db := FILTER_DB
 const LIVE_FADE_S := 0.15            # crossfade simulation <-> samples (checkbox, start)
 const LIVE_GLIDE_TICKS := 1.25       # rpm and gas reach a tick's values over this many ticks (a bit more than one hides late ticks)
 const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm limit with at least this much gas (0..255)
 const LIVE_START_S := 5.0             # an engine not ready by then has failed: the samples take over
 static var live_on := true           # panel "Live engine simulation", --classicengine = off
 static var live_variant := 5         # TEMPORARY tuning aid: EngineSim.VARIANTS, 1 ... (panel "Engine variant", --enginevariant=)
-static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
 static var live_headless := false    # checks only: go through the live engine's states without a mixer
 ## Engine position along the car (m, + = forward) by car: front-engined cars 1.3 m ahead of the centre, the mid-engined
 ## Diablo, 512 TR and NSX behind the cabin, the 911 at the tail.
@@ -174,7 +177,11 @@ class Voice:
 	var started := 0             # one-shots: start order, the oldest is cut first
 	var fade_db := 0.0           # engine voices: the crossfades (simulation <-> samples, one variant to the next)
 	var mix := 0.0               # simulated engine: 0 = silent ... 1 = playing
-	var variant := 0             # simulated engine: its variant
+	var sim := false             # simulated engine
+	var variant := 0             # ... its variant
+	var build := 0               # ... EngineLab.build it was made for
+	var rev := 0                 # ... EngineLab.rev it has the values of
+	var broken := 0              # ... how often it ran away and was made anew
 	var since := 0               # simulated engine: made at (ms)
 
 var logic := SoundLogic.new()
@@ -465,9 +472,9 @@ func _out(v: Voice) -> void:
 			if t != null and rear_shading and (not is_player or v.world) else 0.0
 	var g: float; var shelf: float
 	if is_player:
-		var near := minf(1.0, REF_DISTANCE / v.dist) if v.dist > 0.0 else 1.0
+		var near := minf(1.0, (live_ref_distance if v.sim else REF_DISTANCE) / v.dist) if v.dist > 0.0 else 1.0
 		p.volume_db = maxf(v.logic_db + v.fade_db + linear_to_db(near) + REAR_LEVEL_DB * v.rear, -80.0) if v.logic_db > -80.0 else -80.0
-		g = filter_gain(v.dist); shelf = FILTER_DB
+		g = filter_gain(v.dist); shelf = live_filter_db if v.sim else FILTER_DB
 	else:
 		p.volume_db = maxf(opponent_db(v.logic_db, v.dist) + view_db + field_db + REAR_LEVEL_DB * v.rear, -80.0) \
 				if v.logic_db > -80.0 else -80.0
@@ -589,15 +596,24 @@ func _live_wanted() -> bool:
 func _live_make() -> Voice:
 	var v := _voice("live", engine_on.player.position, SoundBuses.LIVE_ENGINE)
 	v.variant = live_variant; v.since = Time.get_ticks_msec(); v.logic_db = 0.0; v.fade_db = -80.0
-	v.player.stream = EngineSim.create(live_variant)
-	if v.player.stream != null: v.player.stream.call("gains", db_to_linear(LIVE_OUTSIDE_DB), db_to_linear(LIVE_CABIN_DB))
+	v.sim = true; v.build = EngineLab.build; v.rev = EngineLab.rev
+	v.player.stream = EngineSim.create(live_variant, true)
+	_live_gains(v)
 	return v
+
+func _live_gains(v: Voice) -> void:
+	if v.player.stream != null: v.player.stream.call("gains", db_to_linear(LIVE_OUTSIDE_DB + live_mix_db), db_to_linear(LIVE_CABIN_DB + live_mix_db))
 
 ## One physics tick of the simulated engine: made if there is none, started when it is ready, the car's state handed over.
 func _live_tick() -> void:
 	if not _live_wanted(): return
 	if live == null: live = _live_make()
-	if live_next == null and live.variant != live_variant and live.slot >= 0: live_next = _live_make()
+	EngineLab.poll()
+	if live_next == null and (live.variant != live_variant or live.build != EngineLab.build) and live.slot >= 0: live_next = _live_make()
+	if live_next != null and live_next.slot < 0 and live_next.player.stream != null and float(live_next.player.stream.call("stat", 10.0)) > 0.0:
+		_live_drop(live_next); live_next = null; EngineLab.broke()                # the lab's values blew it up before it could play
+	if live.slot < 0 and live.player.stream != null and float(live.player.stream.call("stat", 10.0)) > 0.0:
+		EngineLab.broke(); _live_drop(live); live = _live_make()
 	var pedal := car.sound_pedal
 	var limit := (int(car.p.redline) * pedal) >> 8
 	var cut := pedal > LIVE_CUT_PEDAL and car.rpm >= limit and not car.nitro
@@ -609,7 +625,10 @@ func _live_tick() -> void:
 			return
 		s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK, 0.0 if car.clutch else 1.0)
 		s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S, SoundBuses.cabin_damping / 100.0)
-		for k in live_tune.size(): s.call("tune", float(k), live_tune[k] / 100.0)
+		if v.rev != EngineLab.rev:                    # the sound lab moved something
+			v.rev = EngineLab.rev; EngineSim.send(s); _live_gains(v)
+		var broken := int(s.call("stat", 9.0))
+		if broken > v.broken: v.broken = broken; EngineLab.broke()
 		if v.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
 			v.slot = 0
 			_out(v)
@@ -649,12 +668,6 @@ func _classic_fade() -> void:
 func _classic_reset() -> void:
 	classic_mix = 0.0 if _live_wanted() else 1.0
 	_classic_fade()
-
-## The tuning aid's line for the log, to paste into the chat.
-static func live_tune_text() -> String:
-	var a := PackedStringArray()
-	for k in live_tune.size(): a.append("%s %d %%" % [EngineSim.TUNE[k][0], int(live_tune[k])])
-	return "ENGINE TUNING: variant %d, %s" % [live_variant, ", ".join(a)]
 
 ## Underruns, the lowest lead in the buffer and the simulation's CPU load since the start (--enginestats: at exit).
 func live_stats() -> String:

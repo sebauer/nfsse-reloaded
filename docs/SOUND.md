@@ -521,14 +521,28 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   Equally loud at full load (LUFS) and, above 100 Hz, at idle; at the limiter 1, 2, 3, 5 are 1 ... 2.6 dB below 4. The next
   variant builds in the background (about 0.3 s) and is crossfaded over `LIVE_FADE_S`. Once chosen: remove the others, the
   option and the argument.
-- **Tuning sliders (temporary, as the variants)**: Intake, Air noise, Idle volume, Idle sharpness, Bass, Rasp, Overrun
-  rasp, Outside brightness in percent of the variant's own value (`EngineSim.TUNE`, `live_engine.h` `Knob`), live; 0 = off. Idle sharpness and Overrun
-  rasp act with an exponent (200 % = 5.7 times, twice would hardly be heard). "Print values" writes one line to the console.
+- **Engine Sound Lab (temporary, as the variants)**: a window in the game with every number of the simulated engine, F6 or
+  the button under "Engine variant" (`src/ui/engine_lab.gd`; state `src/audio/engine_lab.gd`; what each number means to
+  the ear: `src/audio/engine_params.gd`). The parameters are one table, `native/engine_sim/params.h` (name, range, live or
+  rebuild), used by the window, the presets, the offline renderer and the checks.
+  - **Sources**: exhaust pulses, exhaust air noise, intake tone, intake air noise, engine block, valves, pops, each with a
+    level, mute, solo and per microphone. Exact, not filtered: noise and pops run through pipes of their own with the
+    delays of the real ones (`Engine::share`), so all of them add up to the whole (-129 dB). The level control takes its
+    gain from the whole engine, so a source alone is as loud as in the mix. The late burns of `crackle` belong to the pulses.
+  - Marked * = fixed when an engine is built: 0.25 s after the slider rests a new engine is built in the background (about
+    0.3 s) and crossfaded. Its levels are calibrated with the live values at the variant's own, so the order of the changes
+    does not matter; a change of the pipes is therefore about as loud as before.
+  - If the simulation runs away (not seen in 600 random settings), the engine is made anew with the last good values and the
+    change is taken back.
+  - Undo, A / B, presets, "Copy settings" (one line `ENGINE LAB variant=5; deep=2.3; ...` with what differs). Kept in
+    `user://engine_lab.json`; not used headless or with `--shot`; `--nolab` = without, `--labfile=<path>` = another file.
+  - **Tryout, driving**: `CarModel.rev_fall_max` (0 = off = the game): with the clutch open the rpm falls at most this
+    fast, in neutral and in the air, not at a gear change, the player's car only.
 - **Intake and block noise** (2026-12-28, the owner: the intake too loud, a loud air flow in the cockpit that follows the
   engine's load). Not the simulated hiss (30 dB below the engine in the cabin) and not the game's wind (15 dB below, follows
   the speed only), but the intake's tone, with a resonance near 4500 rpm at full throttle only 4 dB below the whole, and the
   noise the combustion makes through the engine block at 400 ... 1000 Hz. Variant 5: intake -16 dB, block -8 dB outside, -14 dB
-  in the cabin; the other variants only in the cabin (`cabIntake`, `cabBlock`). The slider Air noise takes the block's noise too.
+  in the cabin; the other variants only in the cabin (`cabIntake`, `cabBlock`). 
 - **Idle** (2026-12-28): the game idles at 500 rpm in neutral, 700 in gear: firings at 21 / 42 Hz, inaudible on speakers. So
   the simulation does not go below about 850 rpm (`idleRpm`, a soft bound; tachometer and physics untouched), and up to
   2000 rpm (`idleFrom` ... `idleTo`) the engine's tone at 80 ... 400 Hz has a floor (`floorOut`, `floorCab`), a little gas makes the
@@ -552,10 +566,10 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
 - **Rasp** (2026-12-28, the owner: "like a strange sports exhaust"): not the wave steepening (off, it changes less than 1 dB
   above 400 Hz) but the open, hardly damped pipes: outside 400 ... 1000 Hz was louder than the body at 80 ... 400 Hz. Variant 5
   has a silencer: a low-pass of 12 dB/octave at 450 Hz on the exhaust (`raspHz`) and 30 % of the steepening (`raspSteep`).
-  Slider Rasp: 0 = 150 Hz, 100 % = that, 200 % = open, the sound before. Outside that was too dull (the owner; 2 ... 5 kHz
+  20000 Hz = open, the sound before. Outside that was too dull (the owner; 2 ... 5 kHz
   23 dB below the open exhaust): the outside microphone gets back what the silencer's second 6 dB/octave takes out above
   1 kHz (`bright`, `brightHz`): 1 ... 2 kHz +7 dB, 2 ... 5 kHz +15 dB, 400 ... 1000 Hz (the sports exhaust) not louder. The
-  cabin is unchanged. Slider Outside brightness: 0 = without, 200 % = twice.
+  cabin is unchanged.
 - **Level** (2026-12-28): the simulation's level control (`level`) lifts idle and part load, a soft saturation (`drive`) makes it
   denser. At full throttle about 6 dB (LUFS) above the sample engine, and since the owner's "5 dB louder against everything
   else" another 5 dB against the rest of the mix (`LIVE_MIX_DB`), split for the headroom: the engine +3 dB, the rest -2 dB
@@ -658,7 +672,7 @@ their result is what the reference above froze.
 | `car_sound.gd` | `WIND_POS`, `FRONT_POS`, `REAR_POS`, `FRONT_SIDE_M`, `HORN_POS`, `SHIFT_POS`, `WALL_SIDE_M`, `PROP_POS`, `CRASH_POS` | see the file | where the voices sit on the car |
 | `car_sound.gd` | `ROADSIDE_SIDE_M`, `ROADSIDE_Y`, `TUNNEL_SHOT_SIDE_M`, `TUNNEL_SHOT_Y`, `BRIDGE_POS` | 2.8 m, 1.0 m, 2.8 m, 1.35 m (6 m, 1.0, 4 m, 1.5 until 2026-12-13) | the player's track sounds beside / under the car, within `REF_DISTANCE` of the ear |
 | panel / `--classicengine` | Live engine simulation | on (if built) | `CarSound.live_on`: the simulated engine or the sample loops |
-| `car_sound.gd` | `LIVE_OUTSIDE_DB`, `LIVE_CABIN_DB` | +4.7, +1.8 dB | live engine: level of its two microphones |
+| `car_sound.gd` | `LIVE_OUTSIDE_DB`, `LIVE_CABIN_DB` | +4.7, +1.8 dB (+ `LIVE_MIX_DB`) | live engine: level of its two microphones |
 | `car_sound.gd` | `LIVE_FADE_S`, `LIVE_GLIDE_TICKS`, `LIVE_CUT_PEDAL` | 0.15 s, 1.25 ticks, 240 / 255 | live engine: crossfade with the samples, smoothing between ticks, the gas from which the rev limiter acts |
 | `engine_sim.cpp` (rebuild) | `LEAD`, `BLOCK` | 1280, 256 frames | live engine: how far it runs ahead (latency against underruns) |
 | `live_engine.h` (rebuild) | `level`, `drive` | 1.1, 6 dB | live engine: level control (0 = natural dynamics, higher = idle and part load closer to full load), soft saturation |

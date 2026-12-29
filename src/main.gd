@@ -418,6 +418,13 @@ func _ready() -> void:
 	_setup_input()
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
+	# the engine sound lab's last state; not for checks and screenshots (--labfile=<path> forces one, --nolab = none)
+	var lab_file := "" if DisplayServer.get_name() == "headless" else EngineLab.FILE
+	for a in OS.get_cmdline_user_args():
+		if a == "--nolab" or a.begins_with("--shot"): lab_file = ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--labfile="): lab_file = a.get_slice("=", 1)
+	if lab_file != "": EngineLab.load_file(lab_file)
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
 	CarSound.live_on = not "--classicengine" in OS.get_cmdline_user_args()   # the simulated engine off (docs/SOUND.md "Live engine")
 	for a in OS.get_cmdline_user_args():                    # TEMPORARY tuning aid: the engine's character (EngineSim.VARIANTS)
@@ -777,6 +784,7 @@ func _setup_input() -> void:
 		"left": [KEY_LEFT], "right": [KEY_RIGHT], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
 		"look_back": [KEY_B],          # Reloaded: look back while held (LOOK_BACK_TIME)
 		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd
+		"engine_lab": [KEY_F6],        # the engine sound lab (tuning aid of the branch engine-sound)
 		"pause": [KEY_P],              # the game's pause key (set_paused); gamepad: Start
 		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
 		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
@@ -1563,6 +1571,7 @@ func _build_ui() -> void:
 	results = RaceResults.new(); layer.add_child(results)     # after the player's finish (results.gd)
 
 	# two panels at the right edge: game settings (F1, open) and, beside it on its left, the physics panel (F2, closed)
+	var lab_layer := CanvasLayer.new(); lab_layer.layer = layer.layer; add_child(lab_layer)        # the engine sound lab over the panels
 	var box := _ui_panel_box(layer); ui_panel = box.get_parent().get_parent() as PanelContainer
 	var pbox := _ui_panel_box(layer); phys_panel = pbox.get_parent().get_parent() as PanelContainer; phys_panel.visible = false
 	ui_panel.visibility_changed.connect(_place_panels); _place_panels()
@@ -1823,26 +1832,17 @@ func _build_ui() -> void:
 	for t in EngineSim.VARIANTS: simv.add_item(t)
 	simv.select(CarSound.live_variant - 1); simv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	simv.tooltip_text = "Tuning aid: the simulated engine's character, equally loud, switchable while driving. --enginevariant=1 ... %d" % EngineSim.VARIANTS.size()
-	simv.item_selected.connect(func(i: int) -> void: CarSound.live_variant = i + 1)
+	simv.item_selected.connect(func(i: int) -> void: EngineLab.set_variant(i + 1))
 	var simv_label := Label.new(); simv_label.text = "Engine variant"; simv_label.add_theme_font_size_override("font_size", 13)
 	simv_label.tooltip_text = simv.tooltip_text; simv_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	var simv_row := HBoxContainer.new(); g_vol.add_child(simv_row); simv_row.add_child(simv_label); simv_row.add_child(simv)
-	var tune_sliders: Array[HSlider] = []
-	for k in EngineSim.TUNE.size():
-		var tl := Label.new(); tl.add_theme_font_size_override("font_size", 13); tl.custom_minimum_size.x = 150
-		tl.tooltip_text = EngineSim.TUNE[k][1] + " (tuning aid)"; tl.mouse_filter = Control.MOUSE_FILTER_PASS
-		var ts := HSlider.new(); ts.min_value = 0; ts.max_value = 200; ts.step = 5; ts.focus_mode = Control.FOCUS_NONE
-		ts.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ts.tooltip_text = tl.tooltip_text
-		var set_tune := func(v: float) -> void:
-			CarSound.live_tune[k] = v; tl.text = "%s %d %%" % [EngineSim.TUNE[k][0], int(v)]
-		ts.value = CarSound.live_tune[k]; set_tune.call(ts.value); ts.value_changed.connect(set_tune); tune_sliders.append(ts)
-		var tr := HBoxContainer.new(); g_vol.add_child(tr); tr.add_child(tl); tr.add_child(ts)
-	var tune_row := HBoxContainer.new(); g_vol.add_child(tune_row)
-	var tune_reset := Button.new(); tune_reset.text = "Reset"; tune_reset.focus_mode = Control.FOCUS_NONE; tune_row.add_child(tune_reset)
-	tune_reset.pressed.connect(func() -> void: for s in tune_sliders: s.value = 100.0)
-	var tune_print := Button.new(); tune_print.text = "Print values"; tune_print.focus_mode = Control.FOCUS_NONE; tune_row.add_child(tune_print)
-	tune_print.tooltip_text = "Writes the variant and the sliders as one line into the console"
-	tune_print.pressed.connect(func() -> void: print(CarSound.live_tune_text()))
+	# TEMPORARY too: everything the simulated engine can be tuned with, in a window of its own (engine_lab.gd; F6)
+	var lab_btn := Button.new(); lab_btn.text = "Engine Sound Lab… (F6)"; lab_btn.focus_mode = Control.FOCUS_NONE; lab_btn.disabled = sim.disabled
+	lab_btn.tooltip_text = "Tuning aid: a window with every number of the simulated engine"
+	g_vol.add_child(lab_btn)
+	if EngineSim.available():
+		engine_lab = EngineLabWindow.new(); engine_lab.variant_select = simv; lab_layer.add_child(engine_lab)
+		lab_btn.pressed.connect(engine_lab.toggle)
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))
@@ -1978,6 +1978,7 @@ func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxC
 		cab_label.text = "Cabin damping %d %%%s" % [int(v), "  (off)" if v <= 0.0 else ""])
 	cab.value = SoundBuses.cabin_damping
 	cab.value_changed.emit(cab.value)
+	EngineLab.sliders["cabinDamping"] = cab
 	var cab_row := HBoxContainer.new(); cabin.add_child(cab_row)
 	cab_row.add_child(cab_label); cab_row.add_child(cab)
 	box = adv
@@ -2005,6 +2006,7 @@ func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxC
 			r_label.text = "%s %s %.2f%s" % [r_name, unit, v, "  (off)" if v <= 0.0 and unit == "wet" else ""])
 		r.value = d[5]
 		r.value_changed.emit(r.value)
+		EngineLab.sliders["cabinRoom" if unit == "wet" else "cabinRoomWidth"] = r
 		var r_row := HBoxContainer.new(); box.add_child(r_row)
 		r_row.add_child(r_label); r_row.add_child(r)
 	# stereo width and rear shading (car_sound.gd STEREO_WIDTH / REAR_*): by-ear A / B, not part of "Reset mixer"
@@ -2049,6 +2051,7 @@ func _add_mixer_controls(tunnel: VBoxContainer, cabin: VBoxContainer, adv: VBoxC
 			label.text = "%s %d %%%s" % [bus, int(v), "  (off)" if v <= 0.0 else "  (%+.1f dB)" % linear_to_db(v / 100.0)])
 		sl.value = SoundBuses.group(bus)
 		sl.value_changed.emit(sl.value)          # the label, also at 100 % (no change signal then)
+		if bus == SoundBuses.PLAYER_ENGINE: EngineLab.sliders["playerEngine"] = sl
 		var row := HBoxContainer.new(); box.add_child(row)
 		row.add_child(label); row.add_child(sl)
 		sliders.append(sl)
@@ -2511,6 +2514,7 @@ var inspect: InspectCam     # Reloaded: the inspection camera (I; --inspect / --
 var cam_pan := 0.0           # Reloaded: chase views orbit the car by this angle (radians; positive = counter-clockwise
 							 # seen from above, the camera swings out to the car's right)
 var pan_slider: HSlider
+var engine_lab: EngineLabWindow   # the engine sound lab (F6), null without the simulated engine
 var rumble := Rumble.new()    # gamepad rumble (rumble.gd)
 var rumble_prop_hits := 0     # CarModel.prop_hits at the last frame (a rise = a new roadside object hit)
 var rumble_landed := false    # _rumble_tick: a landing in a tick since the last frame ...
@@ -2546,6 +2550,7 @@ func _simulate(dt: float) -> void:
 	# its B + R + W combination with the automatic are not wired in Reloaded: B is the look-back key)
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
+	car.rev_fall_max = EngineLab.rev_fall                    # the engine sound lab's tryout; 0 = as the game
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
 	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
@@ -2926,6 +2931,7 @@ func _trail_camera(dt: float) -> void:
 func _update_camera(dt: float, rh: float) -> void:
 	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
 	if Input.is_action_just_pressed("physics_panel"): phys_panel.visible = not phys_panel.visible
+	if Input.is_action_just_pressed("engine_lab") and engine_lab != null: engine_lab.toggle()
 	if inspect.active or inspect.fixed: _inspect_view(); return
 	if Input.is_action_just_pressed("view"):
 		# the game's view key (mode table +0x24): 0, 1, 2, 3, 10 (the move back into the seat), 0; refused while

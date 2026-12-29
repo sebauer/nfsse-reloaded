@@ -266,6 +266,8 @@ struct EngineSpec {
     bool   flap = false;                         // the sound comes from a loose flap, see flapSound()
 
     double headerDia = 0.042;
+    double headerHz = 14000, headerGain = 0.985; // NFSSE: wall losses of the headers (were constants)
+    double bankPan = 0.55;                       // NFSSE: how far apart the outer banks' tailpipes are heard, 0..1 (was a constant)
     std::vector<PipeSpec> exhaust;               // per bank, collector to tip
     int    crossAfter = -1;                      // X-pipe after this exhaust section
     double crossMix = 0;
@@ -422,6 +424,11 @@ public:
 
     double hissDelta[3]{};      // microphone correction: exhaust L/R and intake
     double hissBlend = 0;
+    // NFSSE: shares of what step() returned, at the same levels: the exhaust's air noise and pops (left, right), the
+    // intake's air noise, the valves' clatter. Exact: noise and pops run through pipes of their own with the pipes' own
+    // delays (linear), so signal - share is the engine without that source. Worked out only once `split` is on.
+    bool split = false;
+    struct Shares { double air[2]{}, pop[2]{}, inAir = 0, valves = 0; } share;
     double raspScale = 1;       // NFSSE: wave steepening at run time, set by the host (less on the overrun)
     double road = 0;             // tyres and wind, a fifth microphone signal written by step()
     double wind = 0;             // wind in road, used for the recorder's level detector
@@ -441,6 +448,10 @@ public:
         for (auto& h : headers) { h.pipe.arrive(gasSpeed, rasp); h.U = 0; }
         for (auto& b : banks) for (auto& p : b.pipes) p.arrive(gasSpeed, rasp);
         if (shapeHiss()) advanceHiss(gasSpeed);
+        if (split) for (int n = 0; n < 2; ++n) {                             // NFSSE
+            for (size_t i = 0; i < headers.size(); ++i) { shareHeaders[n][i].pipe.receive(gasSpeed, headers[i].pipe.shF); shareHeaders[n][i].U = 0; }
+            for (size_t i = 0; i < banks.size(); ++i) for (size_t j = 0; j < banks[i].pipes.size(); ++j) shareBanks[n][i].pipes[j].receive(gasSpeed, banks[i].pipes[j].shF);
+        }
 
         double torque = 0, knock = 0, runnerFlow = 0;
         for (auto& c : cyls) {
@@ -492,6 +503,11 @@ public:
         still = clampd(still + DT * (ignition || omega > 1 ? 10 : -1), 0, 1);
         exL *= still; exR *= still; in *= still; mech *= still; road *= still; wind *= still;
         for (int i = 0; i < 2; ++i) hissDelta[i] *= -hush * gEx * spec.exLevel * still;
+        if (split) {                                                        // NFSSE
+            const double k = (1 + 1.5 * breath) * hush * gEx * spec.exLevel * still;
+            for (int i = 0; i < 2; ++i) { share.air[i] *= k; share.pop[i] *= k; }
+            share.inAir *= gIn * spec.inLevel * still; share.valves *= still;
+        }
         hissDelta[2] *= still;
     }
 
@@ -530,6 +546,7 @@ private:
         double flight = 0;
         OnePole swirl;
         double distance = 0, tipDelta = 0;
+        double tipNow = 0, popNow = 0;                     // NFSSE: this step's noise at the tip, pop at the collector
     };
 
     std::vector<Cylinder> cyls;
@@ -541,6 +558,8 @@ private:
     // These pipes carry sound only. The original pressures still drive the cylinders.
     std::vector<Header> hissHeaders;
     std::vector<Bank> hissBanks;
+    std::vector<Header> shareHeaders[2]; std::vector<Bank> shareBanks[2];     // NFSSE: air noise, pops (see share)
+    Biquad valveRes[3]; OnePole valveLp; double inAirNow = 0;
     Pipe quietDuct;
     OnePole quietTip, hissLoss, hissTip;
     Delay inletDelay;
@@ -650,7 +669,7 @@ private:
             if (h >= static_cast<int>(headers.size())) {
                 headers.resize(h + 1);
                 headers[h].bank = c.s.bank;
-                headers[h].pipe.init(c.s.headerLen * (1 + 0.004 * rng.bi()), Sh, cEx * 1.06, rhoEx, 14000, 0.985, spec.steep);
+                headers[h].pipe.init(c.s.headerLen * (1 + 0.004 * rng.bi()), Sh, cEx * 1.06, rhoEx, spec.headerHz, spec.headerGain, spec.steep);
                 banks[c.s.bank].heads.push_back(h);
             }
             c.header = h;
@@ -670,7 +689,7 @@ private:
                 bk.flight = 1 + b * spec.stackSpacing * SR / 343;
                 bk.path.init(bk.flight);
             }
-            const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * 0.55;
+            const double pan = nb == 1 ? 0 : (2.0 * b / (nb - 1) - 1) * spec.bankPan;
             bk.panL = std::cos((pan + 1) * PI / 4); bk.panR = std::sin((pan + 1) * PI / 4);
         }
 
@@ -681,6 +700,7 @@ private:
             inletDelay.init(duct.D * 2);
             hissLoss = duct.lossF; hissTip = ductTip;
             hissHeaders = headers; hissBanks = banks;
+            for (int n = 0; n < 2; ++n) { shareHeaders[n] = headers; shareBanks[n] = banks; }      // NFSSE
             for (auto& b : banks) {
                 for (const auto& p : b.pipes) b.distance += p.D;
                 b.travel.init(b.distance * 1.5);
@@ -689,7 +709,7 @@ private:
         }
         exDull = inDull = lpCoef(1200); exBright = lpCoef(3200); inBright = lpCoef(3500);
 
-        for (int i = 0; i < 3; ++i) res[i].bandpass(spec.block[i], i == 0 ? 2.2 : 3.0, SR);
+        for (int i = 0; i < 3; ++i) { res[i].bandpass(spec.block[i], i == 0 ? 2.2 : 3.0, SR); valveRes[i] = res[i]; }
         if (spec.pumpInjector) { head.bandpass(690, 1.1, SR); needle.bandpass(2150, 1.4, SR); }
         grit.s ^= static_cast<uint32_t>(spec.redline * 977 + spec.litres * 1e5);       // no two starters share their noise
         motor = pickStarter();
@@ -697,7 +717,7 @@ private:
         const double mp = motor.pitch;
         cog[0].bandpass(620 * mp, 0.9, SR); cog[1].bandpass(1350 * mp, 0.8, SR); cog[2].bandpass(2800 * mp, 0.8, SR); cogLp.set(2200 * mp);
         links[0].bandpass(1.4 * spec.block[0], 1.2, SR); links[1].bandpass(1.2 * spec.block[1], 1.2, SR);
-        tickLp.set(5500); knockHp.set(700); mechLp.set(9000); ringLp1.set(1000); ringLp2.set(1000);
+        tickLp.set(5500); knockHp.set(700); mechLp.set(9000); valveLp.set(9000); ringLp1.set(1000); ringLp2.set(1000);
         kOpen = lpCoef(25); kClose = lpCoef(spec.shiftTime < 0.1 ? 18 : 11);
         bovLp.set(5200); bovHp.set(900); propLp.set(700); propHp.set(60); whLp.set(9000);
         for (auto& f : drift) f.set(0.48, RATE);
@@ -1076,6 +1096,7 @@ private:
             const double burst = smooth01((c.P - Pp) / PATM);      // keep more of the first rush
             hissHeaders[c.header].U += 0.32 * hissDepth * (1 - 0.36 * burst) * (Up - dry);
         }
+        if (split) shareHeaders[0][c.header].U += Up - dry;       // NFSSE
         c.Ux = Up; h.U += Up;
         exFlow += std::max(0.0, md) * DT * 6;
     }
@@ -1210,6 +1231,7 @@ private:
         const double inside = muteExtras || plain ? 0 : ease * (1 - loose);          // levels are set with the plain hiss
         in = duct.outF + back + hiss * (1 - inside);
         duct.send(duct.outB + duct.Z * Ud + hiss * inside, back);
+        inAirNow = 0;
         if (!shapeHiss()) return;
 
         // Estimate the returning hiss with a second duct at the same plenum pressure.
@@ -1220,6 +1242,7 @@ private:
         const double clean = quietDuct.outF + reflected;
         quietDuct.send(quietDuct.outB + duct.Z * quietFlow, reflected);
 
+        inAirNow = in - clean;                      // NFSSE
         // Give the same noise draw a gentle pulse from cylinder suction.
         const double pulse = inletPulse.relative(suction, 1e-12, 2);
         const double draw = std::max(0.0, -quietFlow) + 0.32 * std::max(0.0, quietFlow);
@@ -1253,10 +1276,16 @@ private:
         const double bright = exDull + (exBright - exDull) * rush;
         // An open pipe end sends the lowest notes back in. The faster the gas, the more of them escape.
         const double held = (0.12 - 0.064 * ease) * (1 - load), burble = 1 + ease * (1 - load) * (1 - load);      // burble: the pulses stand out more at low load
-        propagate(headers, banks, exL, exR, held, burble, bright, load, false);
+        propagate(headers, banks, exL, exR, held, burble, bright, load, 0);
         if (shapeHiss()) {
             hissDelta[0] = hissDelta[1] = 0;
-            propagate(hissHeaders, hissBanks, hissDelta[0], hissDelta[1], held, burble, bright, load, true);
+            propagate(hissHeaders, hissBanks, hissDelta[0], hissDelta[1], held, burble, bright, load, 1);
+        }
+        if (split) {                                              // NFSSE
+            share = Shares{};
+            propagate(shareHeaders[0], shareBanks[0], share.air[0], share.air[1], held, burble, bright, load, 2);
+            propagate(shareHeaders[1], shareBanks[1], share.pop[0], share.pop[1], held, burble, bright, load, 3);
+            share.inAir = inAirNow;
         }
     }
 
@@ -1286,12 +1315,12 @@ private:
 
     // Run the same junctions and reflections for the exhaust and the noise to subtract.
     void propagate(std::vector<Header>& heads, std::vector<Bank>& outlets, double& exL, double& exR,
-                   double held, double burble, double bright, double load, bool noiseOnly) {
+                   double held, double burble, double bright, double load, int noiseOnly) {     // NFSSE: 0 all, 1 the noise to take out, 2 all air noise, 3 pops
         for (auto& b : outlets) {                                            // headers meet at the collector
             Pipe& p0 = b.pipes[0];
             double num = p0.Y * p0.outB, den = p0.Y;
             for (int h : b.heads) { num += heads[h].pipe.Y * heads[h].pipe.outF; den += heads[h].pipe.Y; }
-            b.pj = (2 * num + (noiseOnly ? 0 : afterfire(b))) / den;
+            b.pj = (2 * num + (noiseOnly == 0 ? (b.popNow = afterfire(b)) : noiseOnly == 3 ? banks[&b - outlets.data()].popNow : 0)) / den;
         }
         const size_t np = outlets[0].pipes.size();
         for (auto& b : outlets) for (int h : b.heads) {
@@ -1329,7 +1358,7 @@ private:
                         rad += spec.idleEdge * idle * (0.22 * rad + b.edge.hp(rad));
                     }
                     const double inside = muteExtras || plain ? 0 : ease * (1 - loose);
-                    const double nz = noiseOnly ? banks[i].tipDelta : tipNoise(b, p, back, bright, load, inside);
+                    const double nz = noiseOnly == 0 ? (b.tipNow = tipNoise(b, p, back, bright, load, inside)) : noiseOnly == 1 ? banks[i].tipDelta : noiseOnly == 2 ? banks[i].tipNow : 0;
                     rad += nz * (1 - inside); b.fIn += nz * inside / burble;      // hiss from inside the tailpipe takes on its sound
                     p.send(b.fIn, back);
                     rad = b.air.lp(rad);
@@ -1483,10 +1512,15 @@ private:
             ringing = std::max(ringing * (1 - DT / 0.014), std::fabs(k));
             ring = ringLp2.lp(ringLp1.lp(rng.bi())) * ringing * 3 * f * (1 + 3 * f) * low;
         }
-        const double ex = (knocks + tickLp.lp(tick * (0.6 + rng.bi())) * 2.0) * low + clunk * (0.7 + 0.6 * rng.bi());
+        const double ticks = tickLp.lp(tick * (0.6 + rng.bi())) * 2.0;      // NFSSE: a name of its own
+        const double ex = (knocks + ticks) * low + clunk * (0.7 + 0.6 * rng.bi());
         tick -= tick * DT * 2600;
         double y = ring + res[0].run(ex) * 1.2 + res[1].run(ex) + res[2].run(ex) * 0.8;
         mech = mechLp.lp(y) * gMech * spec.mechLevel;
+        if (split) {                                              // NFSSE
+            const double t = ticks * low;
+            share.valves = valveLp.lp(valveRes[0].run(t) * 1.2 + valveRes[1].run(t) + valveRes[2].run(t) * 0.8) * gMech * spec.mechLevel;
+        }
         if (muteExtras) return;
         if (spec.pumpInjector) {
             cam -= cam * DT / 0.007;
@@ -2370,6 +2404,7 @@ public:
     std::atomic<int> mic{0};
     std::atomic<double> volume{0.8};
     std::atomic<double> levelControl{1.0};       // 0 = off: idle is as quiet next to full throttle as it really is
+    double* gainTap = nullptr; const double* gainUse = nullptr;     // NFSSE: per frame, the level control's gain handed out / taken over from another recorder
 
     Studio() {
         for (int c = 0; c < 2; ++c) {
@@ -2435,6 +2470,8 @@ public:
             const double lvl = std::sqrt(env) + 1e-4;
             const double g = std::pow(lvl / 0.9, power) * 0.24;
             gain += 0.002 * (std::min(g, 1.6) - gain);
+            if (gainUse) gain = gainUse[n];                        // NFSSE
+            if (gainTap) gainTap[n] = gain;
             const bool start = e.startSounds();                              // 3 dB louder until the engine has settled
             lift += ((start ? 1.41 : 1) - lift) * (start ? 0.004 : 0.00003);
             const double fade = (fade0 + (fade1 - fade0) * n / frames) * lift;

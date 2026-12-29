@@ -17,7 +17,7 @@ static EngineSpec viperBase() {
 }
 static void viperHeaders(EngineSpec& s, const std::vector<double>& len, double dia) {
     std::vector<double> deg; double a = 0;
-    for (int i = 0; i < 10; ++i) { deg.push_back(a); a += i % 2 ? 54 : 90; }
+    for (int i = 0; i < 10; ++i) { deg.push_back(a); a += i % 2 ? 54 : 90; }      // LiveExtra::oddFire
     s.cyl = layout(deg, {0, 1}, len); s.headerDia = dia;
 }
 
@@ -25,10 +25,9 @@ static void viperHeaders(EngineSpec& s, const std::vector<double>& len, double d
 // keep that one and remove the others, the "variant" argument and the panel's option button.
 //   1 first listening demo   2 second (unequal headers, more body)   3 second with little intake and hiss
 //   4 the build of 2026-12-28 (equal headers, other pipe lengths)    5 pipes of 1, intake and hiss of 3, bass of 2
-struct LiveCar { EngineSpec spec; LiveTuning tuning; };
 constexpr int VIPER_VARIANTS = 5;
 static LiveCar viper(int variant) {
-    LiveCar c{viperBase(), {}}; EngineSpec& s = c.spec; LiveTuning& t = c.tuning;
+    LiveCar c{viperBase(), {}, {}}; EngineSpec& s = c.spec; LiveTuning& t = c.tuning;
     if (variant == 1 || variant == 5) {
         viperHeaders(s, {0.53, 0.55, 0.54, 0.52, 0.56, 0.54, 0.52, 0.55, 0.56, 0.53}, 0.046);
         s.exhaust = {{0.70, 0.070, 8500, 0.97}, {0.55, 0.125, 3200, 0.94}, {0.45, 0.066, 8000, 0.97}};
@@ -48,5 +47,7 @@ static LiveCar viper(int variant) {
     // 5 is the base the owner chose: intake and block noise far down, a real silencer (raspHz): deep and smooth, no sports exhaust
     static constexpr double TRIM[VIPER_VARIANTS][2] = {{0, 3.65}, {1.45, 0.6}, {1.5, 0.55}, {0, 0.1}, {3.45, 0.35}};      // outside, cabin
     t.trimOut = TRIM[variant - 1][0]; t.trimCab = TRIM[variant - 1][1];        // equally loud at full load (LUFS, 3000 ... 6000 rpm)
+    double sum = 0; for (const CylSpec& y : s.cyl) sum += y.headerLen;
+    c.extra.hdrLen = sum / s.cyl.size();
     return c;
 }
