@@ -40,11 +40,9 @@ func close() -> void:
 func _process(_dt: float) -> void:
 	if visible: queue_redraw()                 # cars still racing finish meanwhile
 
-func _input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if not visible: return
-	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo: return
-	if k.physical_keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]:
+	if event.is_action_pressed(&"results_close"):   # Enter / keypad Enter / Escape (project.godot [input])
 		close(); get_viewport().set_input_as_handled()
 
 ## The rows: [place, car, time, gap, best lap, colour] per racer in race order.

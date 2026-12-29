@@ -1,5 +1,5 @@
 extends SceneTree
-# The shift latch of main.gd (shift_for_tick, _tick_shift): a shift key press between two 30 Hz ticks reaches the car.
+# The shift latch of PlayerInput (shift_for_tick, tick_shift): a shift key press between two 30 Hz ticks reaches the car.
 # (a) shift_for_tick's table: no press, a latched tap with no key held, the key still held, pressed again between two
 #     ticks, the other key held, later ticks of a frame, the countdown.
 # (b) a real CarModel (Viper, manual gearbox, flat ground) through the same per-frame logic as main.gd _simulate (the
@@ -11,7 +11,6 @@ extends SceneTree
 #     countdown, the last one before its last tick, never select D, also not at the green light or after it.
 #   Godot --headless --path . -s res://verify/shift_latch.gd
 # Prints "shift_latch: PASS" or "shift_latch: FAIL" (exit code 1) with the numbers.
-const Main := preload("res://src/main.gd")
 var ok := true
 
 func _initialize() -> void:
@@ -46,7 +45,7 @@ func _table() -> void:
 	]
 	for r in rows:
 		var a: Array = r[1]
-		_expect("table " + r[0], Main.shift_for_tick(a[0], a[1], a[2], a[3], a[4]), r[2])
+		_expect("table " + r[0], PlayerInput.shift_for_tick(a[0], a[1], a[2], a[3], a[4]), r[2])
 
 func _viper(auto: bool, track: TrackRoad) -> CarModel:
 	var car := CarModel.new()
@@ -56,12 +55,12 @@ func _viper(auto: bool, track: TrackRoad) -> CarModel:
 	car.set_track(track)
 	return car
 
-## main.gd _simulate's shift handling for one drawn frame: `press` = the just-pressed key of the frame (0, 1, 2),
-## `level` = the key held at the frame, `ticks` its ticks. Returns the latch afterwards.
+## main.gd _simulate's shift handling (PlayerInput.poll, tick_shift) for one drawn frame: `press` = the just-pressed
+## key of the frame (0, 1, 2), `level` = the key held at the frame, `ticks` its ticks. Returns the latch afterwards.
 func _frame(car: CarModel, latch: int, press: int, level: int, ticks: int, gate: Callable) -> int:
 	if press != 0: latch = press
 	for t in ticks:
-		var d: Vector2i = Main.shift_for_tick(level, latch, car.shift_key_prev, gate.call(), t == 0)
+		var d: Vector2i = PlayerInput.shift_for_tick(level, latch, car.shift_key_prev, gate.call(), t == 0)
 		latch = d.y
 		tick_fn.call(car, d.x)
 	return latch

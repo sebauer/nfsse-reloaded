@@ -1,0 +1,150 @@
+class_name PlayerInput
+extends Node
+## The human player's driving input: keyboard and gamepad through the actions of project.godot's [input] section.
+## main.gd adds it as a child, asks it once per simulated frame (poll: the frame's fields below) and once per player
+## tick (tick_shift), and hands the values to the car as they are; main.gd's screenshot / script overrides (--shot ...,
+## --launch, --handbrake) act on top of them. poll's fields, tick_shift and drop_shift are the interface another input
+## source (a scripted driver) would provide as well.
+## Per input (steering, pedals) the device used last acts: the keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad
+## (Reloaded: direct analog input, CarModel.steer_analog / pedal_analog, no ramp). The stick and the triggers are their
+## own actions (steer_left_pad / steer_right_pad / throttle_pad / brake_pad), read raw (Input.get_action_raw_strength:
+## the axis value itself, not rescaled by the action's deadzone; those deadzones only decide which pad counts as used,
+## pad()). Pad events are bound to every device: with several pads the larger value per direction acts.
+## One-off presses of the driver (flash) arrive in _unhandled_input and hold for the frame (end_frame); held inputs and
+## the shift keys are polled.
+
+const PEDAL_DEAD := 0.05        # a trigger beyond this takes the pedals from the keys (raw axis value)
+const PAD_AXES := [&"steer_left_pad", &"steer_right_pad", &"throttle_pad", &"brake_pad", &"look_back"]
+
+# the frame's input (poll)
+var throttle := 0.0             # 0 ... 1
+var brake := 0.0                # 0 ... 1
+var steer := 0.0                # steering input, + = left (keys: -1 / 0 / 1, stick: its x negated)
+var steer_pad := false          # steering with the gamepad's left stick (CarModel.steer_analog); kept from frame to frame
+var pedal_pad := false          # pedals with the gamepad's triggers (CarModel.pedal_analog); kept from frame to frame
+var handbrake := false          # the game's handbrake (control word bit 0x8000)
+var horn := false
+var nitro := false              # N + Shift held (CarModel.nitro_keys; acts only with the NITRO cheat)
+var shift := 0                  # the shift key held: 0 none, 1 down (Z), 2 up (A); the car acts on a new press (0x48714)
+var flash := false              # the headlight flash pressed this frame (traffic.gd player_flash)
+
+var shift_latch := 0            # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
+var last_pad := -1              # the device id of the last joypad event (a button, or an axis beyond its action's deadzone)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton:
+		if event.is_pressed(): last_pad = event.device
+	elif event is InputEventJoypadMotion:
+		for a: StringName in PAD_AXES:
+			if event.is_action_pressed(a): last_pad = event.device; return
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"flash"): flash = true
+
+## The frame's input, once per simulated frame. The shift keys: the level, and a new press latched until a tick takes
+## it (the level alone loses a tap between two 30 Hz ticks); the newest press wins, up over down in the same frame as
+## for the level.
+func poll() -> void:
+	throttle = Input.get_action_strength(&"throttle")
+	brake = Input.get_action_strength(&"brake")
+	var key := Input.get_action_strength(&"left") - Input.get_action_strength(&"right")
+	var connected := not connected_pads().is_empty()
+	var stick := Input.get_action_raw_strength(&"steer_left_pad") - Input.get_action_raw_strength(&"steer_right_pad")
+	var sd := steer_device(key, stick if connected else 0.0, steer_pad, connected)
+	steer_pad = sd[0]; steer = sd[1]
+	if throttle != 0.0 or brake != 0.0: pedal_pad = false
+	if connected:
+		var tr := Input.get_action_raw_strength(&"throttle_pad"); var tl := Input.get_action_raw_strength(&"brake_pad")
+		if throttle == 0.0 and brake == 0.0 and (tr > PEDAL_DEAD or tl > PEDAL_DEAD): pedal_pad = true
+		if pedal_pad: throttle = tr; brake = tl
+	else:
+		pedal_pad = false
+	handbrake = Input.is_action_pressed(&"handbrake")
+	horn = Input.is_action_pressed(&"horn")
+	nitro = Input.is_action_pressed(&"nitro") and Input.is_action_pressed(&"nitro_shift")
+	shift = 2 if Input.is_action_pressed(&"shift_up") else (1 if Input.is_action_pressed(&"shift_down") else 0)
+	if Input.is_action_just_pressed(&"shift_up"): shift_latch = 2
+	elif Input.is_action_just_pressed(&"shift_down"): shift_latch = 1
+
+## The shift key value of the next player tick for the key `level` held (poll's shift, or an override): `prev` = the
+## value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown, `first` = the frame's first tick
+## (shift_for_tick); takes or keeps the latch.
+func tick_shift(level: int, prev: int, gated: bool, first: bool) -> int:
+	var d := shift_for_tick(level, shift_latch, prev, gated, first)
+	shift_latch = d.y
+	return d.x
+
+## A press not yet seen by a tick is dropped (a reset, the pause: it must not shift the car afterwards).
+func drop_shift() -> void:
+	shift_latch = 0
+
+## Look back held (read every drawn frame, also while paused).
+func looking_back() -> bool:
+	return Input.is_action_pressed(&"look_back")
+
+## The frame's one-off presses end (main.gd, at the end of its frame: a press is seen in the frame it arrives in, as
+## Input.is_action_just_pressed was).
+func end_frame() -> void:
+	flash = false
+
+## The pad for rumble and direct pad reads: the last one used if it is still connected, else the first connected one
+## (-1: none).
+func pad() -> int:
+	var pads := connected_pads()
+	if pads.is_empty(): return -1
+	return last_pad if last_pad in pads else pads[0]
+
+## The connected gamepads (a method of its own so a check can stand in for real pads).
+func connected_pads() -> Array[int]:
+	return Input.get_connected_joypads()
+
+## Which device steers (poll): `key` = the keys' axis (left - right), `pad` = the stick's x (+ = left), `was` = the stick
+## steered before (steer_pad), `connected` = a gamepad is there. The last device used wins: a key turns the stick off, a
+## stick outside the steering curve's dead zone (CarModel.STEER_DEAD_ZONE, below it the angle is 0 anyway) turns it on
+## and wins over a key held at the same time; inside the dead zone the stick keeps what it had. Returns [steer_pad, the
+## steering input]; no gamepad: the keys.
+static func steer_device(key: float, pad: float, was: bool, connected: bool) -> Array:
+	if not connected: return [false, key]
+	var on := was and key == 0.0
+	if absf(pad) > CarModel.STEER_DEAD_ZONE: on = true
+	return [on, pad if on else key]
+
+## Reloaded's shift latch (the input layer in front of the port; CarModel._shift_keys, 0x48714, acts on a change of the
+## key value between two ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last
+## tick that took it, `prev` = the key value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown
+## (RaceStart.gate_shift: no press reaches the car), `first` = the frame's first tick (only it takes the latch; a later
+## one gets the level, and when the level is the latched key's change itself, the latch is spent with it). Returns (the
+## tick's key value, the latch afterwards):
+## - no latch, or the countdown: the level; the latch is dropped (a press in the countdown never shifts, not at green).
+## - the pressed key still held: the level; it is the press's change unless the last tick saw that key too (pressed
+##   again between two ticks): then 0 for this tick and the latch kept, so the next frame's first tick has the change.
+## - no key held: the latch (a tap between two ticks); if the last tick saw that key, 0 and the latch kept as above.
+## - the other key held: the latch first when both are new to the car (the held key's change follows on the next tick);
+##   when the last tick saw the held key already, the latch is dropped: the tick after it would hand the held key over
+##   as a new press (a second, unwanted shift), which only a change of CarModel could avoid; likewise dropped when the
+##   last tick saw the latched key (it cannot change twice in one tick).
+static func shift_for_tick(level: int, latch: int, prev: int, gated: bool, first := true) -> Vector2i:
+	if latch == 0 or gated: return Vector2i(level, 0)
+	if not first: return Vector2i(level, 0 if level == latch and prev != level else latch)
+	if level == 0 or level == latch:
+		if prev == latch: return Vector2i(0, latch)
+		return Vector2i(latch, 0)
+	if prev != level and prev != latch: return Vector2i(latch, 0)
+	return Vector2i(level, 0)
+
+## The keys bound to `action` as text ("Up", "F1", "Shift" ...; " / " between several), from the InputMap.
+static func keys_text(action: StringName) -> String:
+	var out: PackedStringArray = []
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey: out.append((e as InputEventKey).as_text_physical_keycode())
+	return " / ".join(out)
+
+## A key list from the InputMap: `items` = [[action or actions, label], ...] -> "R = reset · H = horn · ...".
+static func key_help(items: Array) -> String:
+	var out: PackedStringArray = []
+	for it: Array in items:
+		var acts: Array = it[0] if it[0] is Array else [it[0]]
+		var k: PackedStringArray = []
+		for a: StringName in acts: k.append(keys_text(a))
+		out.append(" / ".join(k) + " = " + String(it[1]))
+	return " · ".join(out)

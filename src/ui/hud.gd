@@ -376,12 +376,11 @@ func step(dt: float, c: CarModel, r: TrackRoad, outside: bool) -> void:
 	if visible:
 		queue_redraw(); _map.queue_redraw()
 
-func _input(event: InputEvent) -> void:
-	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo: return
-	if k.physical_keycode == KEY_F3 and debug_label != null: debug_label.cycle()
-	if k.physical_keycode == KEY_F8: visible = not visible
-	if k.physical_keycode == KEY_M: map_on = not map_on        # the game's map key (0x2f76c)
+## Its keys (project.godot [input]): F3 the debug overlay, F8 the HUD, M the map.
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"debug_overlay") and debug_label != null: debug_label.cycle()
+	if event.is_action_pressed(&"hud"): visible = not visible
+	if event.is_action_pressed(&"map"): map_on = not map_on     # the game's map key (0x2f76c)
 
 ## Screen y of the bar's bottom edge (start lights included), 0 when the HUD is hidden or has no art.
 func bar_bottom() -> float:

@@ -31,10 +31,12 @@ func _process(_d: float) -> bool:
 	var car: CarModel = main.get("car")
 	var road: TrackRoad = main.get("road")
 	Input.action_press("throttle")
-	# W / R as keys: pressed on that frame, released on the next (main.gd reads is_action_just_pressed)
+	# W / R as keys: an action event pressed on that frame, released on the next (main.gd takes one-off presses in
+	# _unhandled_input; the event reaches it on the next frame)
 	for k in [["drivelog", arm_at], ["reset", reset_at]]:
-		if f == k[1]: Input.action_press(k[0])
-		elif f == k[1] + 1: Input.action_release(k[0])
+		if f == k[1] or f == k[1] + 1:
+			var e := InputEventAction.new(); e.action = k[0]; e.pressed = f == k[1]
+			Input.parse_input_event(e)
 	# lane controller on the keys: aim 2 m right of the centre line
 	Input.action_release("left"); Input.action_release("right")
 	if road != null:

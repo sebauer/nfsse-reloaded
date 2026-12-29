@@ -2046,8 +2046,8 @@ Not as in the game (modernisation, see toolkit/docs/EXE.md "Car model" for what 
   and draws no car beyond 180 m. The high-poly models have at most 86 polygons (plus our 3D wheels), so the switch
   would only cost looks. The asset build leaves the low-poly models out (`cfm.py --no-low`).
 - Steered front wheels: NFSSE Reloaded deliberately turns both front wheels in every view by the angle the physics
-  gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term and "Fix steering
-  overflow"; keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
+  gives the front axle (`car.steer_eff`, `0x40e05`: incl. × 1.5 slowly, the speed term (with the game's
+  overflow); keys held: 40.5 units = 57° standing, 26.8 = 38° at 140 km/h), drawn at most 35° (a real car's lock), about the kingpin. The game
   turns only the wheel on the camera's side, none while the camera is within 14° of the car's axis, by steering
   `+0x18` / 32 × the morph's own turn (`0x6634c`, Viper 26.6° / 29.1°: 22° at the keyboard's 27 units), blending
   the morph's vertices. Here they turn about a kingpin halfway into the 3D tyre's width (below).

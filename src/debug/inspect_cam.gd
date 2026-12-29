@@ -50,6 +50,7 @@ var fov := FOV_DEFAULT
 var place := Vector3(5.0, 30.0, 15.0)   # --inspect: distance, yaw, pitch (deg)
 var target := "centre"                   # --inspectat: a TARGETS name or "x,y,z" metres
 var pose := []                           # --inspectpose: [Vector3 pos, yaw deg, pitch deg]
+var pad := -1                      # the gamepad for the fly controls (main.gd: PlayerInput.pad(), -1 = none)
 var _toggle := false
 var _look := false                 # right mouse button held
 var _box := AABB()                 # the car's box in its body frame (car_box), cached per mesh
@@ -76,17 +77,15 @@ func take_toggle() -> bool:
 	return t
 
 func _input(event: InputEvent) -> void:
-	var k := event as InputEventKey
-	if k != null and k.pressed and not k.echo and k.physical_keycode == KEY_I: _toggle = true
-	var jb := event as InputEventJoypadButton
-	if jb != null and jb.pressed and jb.button_index == JOY_BUTTON_BACK: _toggle = true
 	if not active: return
 	var mm := event as InputEventMouseMotion
 	if mm != null and _look:
 		yaw -= deg_to_rad(mm.relative.x * MOUSE_DEG_PER_PX)
 		pitch = clampf(pitch - deg_to_rad(mm.relative.y * MOUSE_DEG_PER_PX), deg_to_rad(-PITCH_MAX), deg_to_rad(PITCH_MAX))
 
+## The toggle (the action "inspect": I, pad Back / View; taken by main.gd at the start of its frame), then the mouse.
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"inspect"): _toggle = true
 	if not active: return
 	var mb := event as InputEventMouseButton
 	if mb == null: return
@@ -173,8 +172,8 @@ func _fly(dt: float) -> void:
 	if Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT): mv.x -= 1.0
 	if Input.is_physical_key_pressed(KEY_E) or Input.is_physical_key_pressed(KEY_PAGEUP): mv.y += 1.0
 	if Input.is_physical_key_pressed(KEY_Q) or Input.is_physical_key_pressed(KEY_PAGEDOWN): mv.y -= 1.0
-	if Input.get_connected_joypads().size() > 0:
-		var j := Input.get_connected_joypads()[0]
+	if pad >= 0:
+		var j := pad
 		var lx := Input.get_joy_axis(j, JOY_AXIS_LEFT_X); var ly := Input.get_joy_axis(j, JOY_AXIS_LEFT_Y)
 		var rx := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X); var ry := Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y)
 		if absf(lx) > 0.12: mv.x += lx

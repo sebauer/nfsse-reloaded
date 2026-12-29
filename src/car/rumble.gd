@@ -219,15 +219,15 @@ func compute(car: CarModel, dt: float) -> Vector2:
 	weak = out.x; strong = out.y
 	return out
 
-## Called once per frame: computes and sends to the first pad (nothing without a pad or at strength 0).
-func update(car: CarModel, dt: float) -> void:
+## Called once per frame: computes and sends to `pad` (main.gd: PlayerInput.pad(), the pad used last; nothing without
+## a pad (-1) or at strength 0).
+func update(car: CarModel, dt: float, pad: int) -> void:
 	var v := compute(car, dt)
-	var pads := Input.get_connected_joypads()
-	if strength <= 0.0 or pads.is_empty():
+	if strength <= 0.0 or pad < 0:
 		stop(); return
 	if v.x <= 0.0 and v.y <= 0.0:
 		stop(); return
-	Input.start_joy_vibration(pads[0], v.x, v.y, 0.15)
+	Input.start_joy_vibration(pad, v.x, v.y, 0.15)
 	_active = true
 
 func stop() -> void:

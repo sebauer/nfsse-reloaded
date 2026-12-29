@@ -388,17 +388,17 @@ the game's largest joystick angle 28.5 units at full stick; unlike the game 0 at
 is 0.2 units right); pedals = trigger × 255 (1.0 = 255; a falling throttle keeps the game's analog fall rate, 51 per tick, 12 with the clutch open, so the free-revving rpm does not snap down when a trigger is let go), throttle and brake are independent (the game's axis zeroes the throttle while the brake is pressed; `verify/pedals.gd`). Keys: both pressed at once also run both ramps (the game lets the throttle win).
 Everything after the input (the `0x40e05` speed term, the halving above brake pedal 200, the physics) is unchanged.
 Per input (steering, pedals) whichever device was used last acts. The HUD shows the steering device, the steering
-angle and the angle the front axle uses. The game's joystick rate limit is not ported any more (only the EXE
-comparison `verify/emu/steer_input.py` keeps a Python model of it); `CarModel.exe_analog_pedals` (test only, for
+angle and the angle the front axle uses. The game's joystick rate limit is not ported (and not compared any more:
+`verify/emu/steer_input.py` checks the keyboard path only; toolkit/docs/EXE.md describes `0x4853c`); `CarModel.exe_analog_pedals` (test only, for
 `verify/aids.gd`'s analog brake case) keeps the game's analog pedal axis.
 
 Options:
 
-- "Fix steering overflow": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
-  overflows from |steer × v| = 128 on, so in the game the reduction never exceeds 1/256 circle. Checked, the
-  product is computed without overflow: at speed the front wheels turn less (held key at 200 km/h: 15 instead
-  of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all the same. Off =
-  the game.
+- `CarModel.fix_steer_overflow` (no panel option since 2026-12-29; off = the game): the game reduces the angle by
+  steer × v/128 (`0x40e05`), but the 32-bit product overflows from |steer × v| = 128 on, so in the game the reduction
+  never exceeds 1/256 circle. On, the product is computed without overflow: at speed the front wheels turn less (held
+  key at 200 km/h: 15 instead of 27.5 units), the car scrubs less speed, the lateral limit (`lat_max`) is reached all
+  the same.
 - "Enhanced: keyboard steering × 2" = the patch option `steer=2` (PBS `0x300` × 2).
 
 Skid marks follow the game's condition (`0x671dc`): per axle, slide amount (`+0x405/+0x409`) ≥ 60 with axle

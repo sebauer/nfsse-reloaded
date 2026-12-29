@@ -67,12 +67,12 @@ line -> debug text + FPS line + frame-time graph, text + FPS line at startup), `
 the tachometer, open roads as a tall strip, circuits as a compact square, start / finish marked; every car a small dot in
 the game's map colour of its race slot (player red, opponent yellow; hud.gd MAP_SLOT_COLOURS), the player with a
 white ring, road traffic as smaller plain grey dots below them; the nearest opponent ahead and behind gets its gap along the road in m and its speed in km/h), `F8` = the game's HUD (the game's HUD
-key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), `I` = inspection camera (below), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn, LB = headlight flash, Start = pause). `P` = the game's pause (gamepad: Start): everything stands (every car and the road traffic, the race clock and countdown, particles, skid marks, animated props and lights) and every sound goes silent; the game's box "PAUSED" over the frozen picture; the panels, `C`, `F3`, `F4`, `F8` and `M` keep working, the driving keys do nothing; not during a load or over the results table, a load or a new race ends it.
+key), `M` = the game's map on / off (every view, as the game's map key), `W` = drive log armed on / off (README "Drive log"), `Q` = a marker in the drive log (only while recording; docs/AI_DRIVER.md "Drive log"), `I` = inspection camera (below), gamepad (left stick = steering, RT / LT = throttle / brake, A = handbrake, B / X = shift up / down, Y = view, right stick down = look back, R3 = horn, LB = headlight flash, Start = pause; with several pads each one works, rumble goes to the pad used last). Every key and pad binding is an action in `project.godot`'s `[input]` section (Godot's Input Map; CONTRIBUTING.md "Keys and gamepad"), and the key list at the bottom of the `F3` overlay is built from it. `P` = the game's pause (gamepad: Start): everything stands (every car and the road traffic, the race clock and countdown, particles, skid marks, animated props and lights) and every sound goes silent; the game's box "PAUSED" over the frozen picture; the panels, `C`, `F3`, `F4`, `F8` and `M` keep working, the driving keys do nothing; not during a load or over the results table, a load or a new race ends it.
 Game panel (`F1`, main.gd `_panel_tabs` / `_group`; Reloaded labels in yellow; tooltips explain each row and name its
 command line option). Tabs and their groups ("Advanced: ..." = developer / tuning rows, dimmer title, folded at
 startup; `--paneltab=<tab>` opens a tab with all its groups, for screenshots; `verify/panel_rows.gd` lists every row):
 - **Driving**: "Gearbox & aids" (automatic gearbox, ABS, traction control), "Steering & gamepad" (keyboard steering × 2,
-  fix steering overflow, gamepad rumble), "Opponents" (opponent strength, status),
+  gamepad rumble), "Opponents" (opponent strength, status),
   "Road traffic" (density in your direction and oncoming; docs/TRAFFIC.md), "Cheats" (rally mode, NITRO),
   "Advanced: rubber band" (the rubber band's knobs, "Reset to defaults", "Clear AI cache"; docs/AI_DRIVER.md "Rubber band").
 - **Camera**: "Camera & views" (camera, look back with B, classic crash camera, camera pan).
@@ -111,8 +111,8 @@ the limit can be felt coming; skid marks a step above it, locked wheels and whee
 the strong motor too); all growing gently with the speed and silent at a standstill. Gravel / shoulder rattles irregularly like stones (seeded noise, the pulse rate rising with the speed, a
 small share on the strong motor), and the last 300 rpm below the redline vibrate the weak motor, rising with the rpm. When
 several effects coincide the higher one ducks the lower ones (hits > landing > crash > shift > tyres > gravel > rev
-limiter), so the strongest event stays clear. The strengths are the constants at the top of rumble.gd. Only the first
-connected pad is driven, and whether it rumbles depends on the OS: macOS only drives rumble for pads its Game Controller
+limiter), so the strongest event stays clear. The strengths are the constants at the top of rumble.gd. Only the pad
+used last is driven (before any pad is used: the first connected one), and whether it rumbles depends on the OS: macOS only drives rumble for pads its Game Controller
 framework knows (Xbox, DualSense, Switch Pro).
 
 Inspection camera (Reloaded only, inspect_cam.gd): `I` (gamepad: Back / View) toggles a free-fly camera for looking

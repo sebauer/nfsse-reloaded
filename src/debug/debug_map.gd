@@ -58,9 +58,8 @@ func _ready() -> void:
 	visibility_changed.connect(func() -> void: set_process(visible))
 	set_process(visible)
 
-func _input(event: InputEvent) -> void:
-	var k := event as InputEventKey
-	if k != null and k.pressed and not k.echo and k.physical_keycode == KEY_F4: visible = not visible
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"track_map"): visible = not visible   # F4 (project.godot [input])
 
 func _process(_dt: float) -> void:
 	var r := _area()

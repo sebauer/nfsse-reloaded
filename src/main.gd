@@ -417,7 +417,7 @@ const PARAMS := [
 	["curve_scale_rear", 0.3, 1.8, 0.01, "Rear grip curve × (0x574)", true],
 	["lat_max", 5.0, 40.0, 0.1, "Max. lateral accel. (0x31C)", true],
 	["efficiency", 0.2, 1.5, 0.01, "Drivetrain efficiency (0x03C)", true],
-	["drive_scale", 100.0, 1500.0, 1.0, "Drive force scale (0x328)", true],
+	["drive_scale", 128.0, 1500.0, 1.0, "Drive force scale (0x328)", true],
 	["final_drive", 2.0, 5.5, 0.01, "Final drive (0x05C)", true],
 	["front_drive", 0.0, 1.0, 0.01, "Front drive share (0x018)", true],
 	["brake_front", 0.3, 0.9, 0.01, "Front brake bias (0x01C)", true],
@@ -436,7 +436,7 @@ func _ready() -> void:
 		push_error("main.gd: max_physics_steps_per_frame %d / physics_ticks_per_second %d = %.3f s > 0.15 s: a stalled frame catches up that many car ticks at once" % [
 			Engine.max_physics_steps_per_frame, Engine.physics_ticks_per_second,
 			float(Engine.max_physics_steps_per_frame) / Engine.physics_ticks_per_second])
-	_setup_input()
+	player_input.name = "player_input"; add_child(player_input)   # keys / gamepad (actions: project.godot [input])
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
 	SoundBuses.apply_cmdline(OS.get_cmdline_user_args())   # --vol-<group>=<percent>
@@ -810,36 +810,6 @@ func _traffic_shot_due() -> bool:
 		if c.state == TrafficCar.State.DRIVE and c.v < 1.0: stand += 1
 		if shot_when == "signal" and c.node != null and c.lamp_ind.length() > 0.95 and absf(c.x - traffic.me.x) < 40.0: return true
 	return shot_when == "queue" and stand >= 2
-
-func _setup_input() -> void:
-	var map := {
-		"throttle": [KEY_UP], "brake": [KEY_DOWN],    # W / S / D are no driving keys (owner 2026-12-09)
-		"left": [KEY_LEFT], "right": [KEY_RIGHT], "reset": [KEY_R], "horn": [KEY_H], "view": [KEY_C], "panel": [KEY_F1],
-		"look_back": [KEY_B],          # Reloaded: look back while held (LOOK_BACK_TIME)
-		"physics_panel": [KEY_F2],     # F3 (debug overlay) and F8 (game HUD) are handled in hud.gd
-		"pause": [KEY_P],              # the game's pause key (set_paused); gamepad: Start
-		# the game's shift keys A / Z (0x48714); T switches automatic / manual (Reloaded)
-		"shift_up": [KEY_A], "shift_down": [KEY_Z], "gearbox": [KEY_T],
-		"handbrake": [KEY_SPACE],      # the game's handbrake (control word bit 0x8000); gamepad: A / south button
-		"mark": [KEY_Q],               # Reloaded: a marker in the drive log ('#mark', with a snapshot of the AI)
-		"drivelog": [KEY_W],           # Reloaded: the drive log armed on / off (set_drivelog_armed)
-		"flash": [KEY_L],              # Reloaded: headlight flash (traffic ahead in your lane makes room, traffic.gd)
-	}
-	for action in map:
-		if not InputMap.has_action(action): InputMap.add_action(action)
-		for k in map[action]:
-			var e := InputEventKey.new(); e.physical_keycode = k
-			InputMap.action_add_event(action, e)
-	# gamepad (Xbox layout; stick and triggers are read directly in _input_axis): A handbrake, B shift up, X shift down,
-	# Y view, right stick down = look back (held), R3 = horn, LB = headlight flash, Start = pause
-	var pad_buttons := {"handbrake": JOY_BUTTON_A, "shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X,
-		"view": JOY_BUTTON_Y, "horn": JOY_BUTTON_RIGHT_STICK, "flash": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START}
-	for action in pad_buttons:
-		var pe := InputEventJoypadButton.new(); pe.button_index = pad_buttons[action]
-		InputMap.action_add_event(action, pe)
-	var lb := InputEventJoypadMotion.new(); lb.axis = JOY_AXIS_RIGHT_Y; lb.axis_value = 1.0   # stick down = positive
-	InputMap.action_add_event("look_back", lb)
-	InputMap.action_set_deadzone("look_back", 0.5)
 
 func _build_world() -> void:
 	var we := WorldEnvironment.new()
@@ -1836,14 +1806,11 @@ func _build_ui() -> void:
 	tc_check.tooltip_text = "The game's player option (PBS 0x338); greyed out on a car without traction control"
 	g_aids.add_child(tc_check)
 	_update_aid_checks()
-	# keyboard steering x 2 and "Fix steering overflow" are off by default; the gamepad is always direct (CarModel.steer_analog)
+	# keyboard steering x 2 is off by default; the gamepad is always direct (CarModel.steer_analog)
 	car.steer_kbd_mult = 1
-	for opt in [["Keyboard steering × 2", func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1, false,
-				"The keyboard's steering input × 2, as NFS SE Enhanced's steer=2 (the gamepad is always direct)"],
-			["Fix steering overflow", func(on: bool) -> void: car.fix_steer_overflow = on, car.fix_steer_overflow,
-				"Fixes the game's steering overflow (EXE 0x40e3c); off = as the game"]]:
-		var cb := CheckBox.new(); cb.text = opt[0]; cb.focus_mode = Control.FOCUS_NONE; cb.button_pressed = opt[2]
-		cb.tooltip_text = opt[3]; cb.toggled.connect(opt[1]); g_steer.add_child(cb)
+	var kbd2 := CheckBox.new(); kbd2.text = "Keyboard steering × 2"; kbd2.focus_mode = Control.FOCUS_NONE; kbd2.button_pressed = false
+	kbd2.tooltip_text = "The keyboard's steering input × 2, as NFS SE Enhanced's steer=2 (the gamepad is always direct)"
+	kbd2.toggled.connect(func(on: bool) -> void: car.steer_kbd_mult = 2 if on else 1); g_steer.add_child(kbd2)
 	g_steer.add_child(rum_row)
 	# the game's cheats change the car's driving too: their own group
 	g_cheat.add_child(mode); g_cheat.add_child(nitro)
@@ -2595,27 +2562,13 @@ func _export() -> void:
 	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build gamedata/cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
 
+## The frame's throttle, brake and steering input: the player's (PlayerInput.poll, called before), with the screenshot
+## runs' scripted driving on top; also the car's analog flags (which device steers / works the pedals).
 func _input_axis() -> Array:
-	var thr := Input.get_action_strength("throttle")
-	var brk := Input.get_action_strength("brake")
-	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
-	# steering and pedal devices: keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad (Reloaded: direct analog input,
-	# CarModel.steer_analog / pedal_analog, no ramp); per input the last device used wins
-	var pads := Input.get_connected_joypads()
-	var sd := steer_device(st, -Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X) if pads.size() > 0 else 0.0, steer_pad,
-		pads.size() > 0)
-	steer_pad = sd[0]; st = sd[1]
-	if thr != 0.0 or brk != 0.0: pedal_pad = false
-	if pads.size() > 0:
-		var j := pads[0]
-		var tr := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT); var tl := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
-		if thr == 0.0 and brk == 0.0 and (tr > 0.05 or tl > 0.05): pedal_pad = true
-		if pedal_pad: thr = tr; brk = tl
-	else:
-		pedal_pad = false
+	var thr := player_input.throttle; var brk := player_input.brake; var st := player_input.steer
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
 		var go := shot_frames - shot_go
-		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
+		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; player_input.steer_pad = false; player_input.pedal_pad = false
 		if go < 0: brk = 1.0
 		if shot_brake and shot_released < 0: brk = 1.0
 		if shot_launch >= 0: thr = 1.0; brk = 0.0
@@ -2627,20 +2580,9 @@ func _input_axis() -> Array:
 				if car.race_tick >= t0 and car.race_tick < t0 + e.y: st = e.x; break
 				t0 += e.y
 	elif shot_frames >= 0:   # scripted run for the screenshot: accelerate, then turn
-		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
-	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
+		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; player_input.steer_pad = false; player_input.pedal_pad = false
+	car.steer_analog = player_input.steer_pad; car.pedal_analog = player_input.pedal_pad
 	return [thr, brk, st]
-
-## Which device steers (`_input_axis`): `key` = the keys' axis (left - right), `pad` = the stick's x (+ = left), `was` =
-## the stick steered before (steer_pad), `connected` = a gamepad is there. The last device used wins: a key turns the
-## stick off, a stick outside the steering curve's dead zone (CarModel.STEER_DEAD_ZONE, below it the angle is 0 anyway)
-## turns it on and wins over a key held at the same time; inside the dead zone the stick keeps what it had. Returns
-## [steer_pad, the steering input]; no gamepad: the keys.
-static func steer_device(key: float, pad: float, was: bool, connected: bool) -> Array:
-	if not connected: return [false, key]
-	var on := was and key == 0.0
-	if absf(pad) > CarModel.STEER_DEAD_ZONE: on = true
-	return [on, pad if on else key]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
 var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old Reloaded camera
@@ -2662,17 +2604,16 @@ var look_back_t := 0.0       # chase views' turn, 0 = forward ... 1 = backwards 
 var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of the last frame: a change is a cut (post_fx.gd camera_cut)
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
-var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
-var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
-var shift_latch := 0         # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
+var player_input := PlayerInput.new()   # the player's keys / gamepad (src/input/player_input.gd)
+var _pressed := {}           # one-off actions pressed this frame (_unhandled_input), taken where the frame used to poll them
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control
 var tc_check: CheckBox
 
 ## Simulation runs in the car's own fixed 30 Hz ticks; stepped here per rendered frame.
 func _simulate(dt: float) -> void:
-	if Input.is_action_just_pressed("reset"): _reset()
-	if Input.is_action_just_pressed("drivelog"): set_drivelog_armed(not drivelog_armed)
+	if _pressed.has(&"reset"): _reset()
+	if _pressed.has(&"drivelog"): set_drivelog_armed(not drivelog_armed)
 	_race_sync()
 	# every race start (the race start, R, a new track, Configure Race) begins the log in memory: the pre-roll keeps
 	# the countdown (dropped at the green light unless armed); armed, the file opens at once with what is buffered, so
@@ -2685,26 +2626,23 @@ func _simulate(dt: float) -> void:
 		_drivelog_open(_drivelog_next_path())
 	# nitro (0x3ed8e): with the NITRO cheat checkbox on, N + Shift starts a boost (the game's N + B alternative and
 	# its B + R + W combination with the automatic are not wired in Reloaded: B is the look-back key)
-	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
-	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
-	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
+	player_input.poll()          # the frame's keys / gamepad (also latches a shift key press for the ticks)
+	car.nitro_keys = player_input.nitro
+	if _pressed.has(&"gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
+	car.handbrake = player_input.handbrake     # the race take-over (race_end.gd) overrides it per tick
 	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
-	snd.horn = Input.is_action_pressed("horn")
+	snd.horn = player_input.horn
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
-	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
+	var shift := player_input.shift
 	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
-	# Reloaded: a press is latched until a tick sees it (the level alone loses a tap between two 30 Hz ticks); the newest
-	# press wins, up over down in the same frame as for the level
-	if Input.is_action_just_pressed("shift_up"): shift_latch = 2
-	elif Input.is_action_just_pressed("shift_down"): shift_latch = 1
 	var latch_due := true        # only the frame's first tick takes the latch (_tick_shift)
 	var resets := race_end.void_resets
-	if Input.is_action_just_pressed("mark"): drivelog_mark()
+	if _pressed.has(&"mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
 	var ops := _opponents()
 	traffic.player_horn = snd.horn
-	if Input.is_action_just_pressed("flash"): traffic.player_flash = true
+	if player_input.flash: traffic.player_flash = true
 	lockstep = road != null and (not ops.is_empty() or traffic.active)
 	if lockstep:
 		# with other cars: every car's tick (the player, then the opponents in race order), then the car-to-car
@@ -2755,38 +2693,14 @@ func _simulate(dt: float) -> void:
 	if rumble_gate: rumble.shift_gate()
 	if rumble_shift >= 0.0: rumble.shift(rumble_shift)
 	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0; rumble_gate = false
-	rumble.update(car, dt)
+	rumble.update(car, dt, player_input.pad())
 
 ## The shift key of the next player tick: the frame's level, on the frame's first tick (`latch_due`) with the latched
-## press (shift_for_tick); also the drive log's shift_key column (the value the tick gets, before the countdown's gate).
+## press (PlayerInput.tick_shift); also the drive log's shift_key column (the value the tick gets, before the countdown's gate).
 func _tick_shift(level: int, latch_due: bool) -> int:
-	var d := shift_for_tick(level, shift_latch, car.shift_key_prev, race_start.counting(), latch_due)
-	shift_latch = d.y
-	drivelog_in[3] = d.x
-	return d.x
-
-## Reloaded's shift latch (the input layer in front of the port; CarModel._shift_keys, 0x48714, acts on a change of the
-## key value between two ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last
-## tick that took it, `prev` = the key value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown
-## (RaceStart.gate_shift: no press reaches the car), `first` = the frame's first tick (only it takes the latch; a later
-## one gets the level, and when the level is the latched key's change itself, the latch is spent with it). Returns (the
-## tick's key value, the latch afterwards):
-## - no latch, or the countdown: the level; the latch is dropped (a press in the countdown never shifts, not at green).
-## - the pressed key still held: the level; it is the press's change unless the last tick saw that key too (pressed
-##   again between two ticks): then 0 for this tick and the latch kept, so the next frame's first tick has the change.
-## - no key held: the latch (a tap between two ticks); if the last tick saw that key, 0 and the latch kept as above.
-## - the other key held: the latch first when both are new to the car (the held key's change follows on the next tick);
-##   when the last tick saw the held key already, the latch is dropped: the tick after it would hand the held key over
-##   as a new press (a second, unwanted shift), which only a change of CarModel could avoid; likewise dropped when the
-##   last tick saw the latched key (it cannot change twice in one tick).
-static func shift_for_tick(level: int, latch: int, prev: int, gated: bool, first := true) -> Vector2i:
-	if latch == 0 or gated: return Vector2i(level, 0)
-	if not first: return Vector2i(level, 0 if level == latch and prev != level else latch)
-	if level == 0 or level == latch:
-		if prev == latch: return Vector2i(0, latch)
-		return Vector2i(latch, 0)
-	if prev != level and prev != latch: return Vector2i(latch, 0)
-	return Vector2i(level, 0)
+	var k := player_input.tick_shift(level, car.shift_key_prev, race_start.counting(), latch_due)
+	drivelog_in[3] = k
+	return k
 
 ## Rumble events of the player's car that hold for one physics tick only, kept until the next drawn frame takes them
 ## (several ticks per frame: the hardest landing, a gear change's start and its shift sound).
@@ -2883,7 +2797,7 @@ func _reset(player_only := false) -> void:
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
-	shift_latch = 0                # a press before the reset does not shift the car at its new start
+	player_input.drop_shift()      # a press before the reset does not shift the car at its new start
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	post.camera_cut()                 # the camera jumps with the car (post_fx.gd camera_cut)
@@ -2915,7 +2829,7 @@ func set_paused(on: bool) -> void:
 	if on and (loading.active or results.visible): return     # no pause during a load or over the results table
 	if on == paused: return
 	paused = on
-	shift_latch = 0                          # no press from before the pause (or during it) shifts after it
+	player_input.drop_shift()                # no press from before the pause (or during it) shifts after it
 	snd.set_paused(on)                       # every voice held where it is (CarSound.set_paused), the SFX bus muted
 	for o: Opponent in opponents:
 		if o.sound != null: o.sound.set_paused(on)
@@ -2948,12 +2862,13 @@ func _inspect_view() -> void:
 	_mirrors_on(false)
 	snd.in_car = sound_view == 1; snd.closed_cabin = sound_view == 1; snd.seat_x = 0.0
 	if road != null: cam_seg = car.segment
+	inspect.pad = player_input.pad()
 	inspect.place_camera(cam, body, car_mesh, get_process_delta_time())
 	_set_horizon_scale(inspect.hfov_43())
 
 func _process(dt: float) -> void:
 	if inspect.take_toggle(): _set_inspect(not inspect.active)
-	if Input.is_action_just_pressed("pause") and not inspect.active: set_paused(not paused)
+	if _pressed.has(&"pause") and not inspect.active: set_paused(not paused)
 	if shot_pause >= 0 and shot_frames == shot_pause: set_paused(true)   # --pauseat
 	var fdt := 0.0 if paused else dt          # the frame time of what freezes with the pause
 	if not paused:
@@ -3059,19 +2974,43 @@ func _process(dt: float) -> void:
 				if a.begins_with("--shot=") and DisplayServer.get_name() != "headless":
 					get_viewport().get_texture().get_image().save_png(a.substr(7))
 			get_tree().quit()
+	_pressed.clear(); player_input.end_frame()   # the frame's one-off presses are taken (or dropped, as a poll would)
+
+## The one-off keys / buttons main.gd acts on (project.godot [input]): a press (no echo) holds for the frame it arrives
+## in and is taken where the frame read Input.is_action_just_pressed before (reset and drive log before the ticks, the
+## marker with the frame's tick number, the pause after the inspection camera's toggle, the view key after the panels
+## and not while the inspection camera is on ...); a press while _simulate does not run (paused) is dropped as before.
+## A key typed into a focused text field of a panel, or pressed while the Configure Race popup (a window of its own)
+## has the focus, does not reach it (the old poll saw those).
+const ONE_OFF := [&"reset", &"drivelog", &"gearbox", &"mark", &"pause", &"panel", &"physics_panel", &"view"]
+
+func _unhandled_input(event: InputEvent) -> void:
+	for a: StringName in ONE_OFF:
+		if event.is_action_pressed(a): _pressed[a] = true
+
+## The key list of the debug overlay (F3), built from the InputMap (PlayerInput.key_help): [action(s), label].
+const KEY_HELP := [[[&"throttle", &"brake", &"left", &"right"], "drive"], [&"reset", "reset"], [&"horn", "horn"],
+	[&"view", "view"], [&"look_back", "look back"], [&"flash", "flash"], [&"panel", "settings"], [&"physics_panel", "physics"],
+	[&"debug_overlay", "this text / FPS graph"], [&"track_map", "track map"], [&"hud", "HUD"], [&"map", "map"],
+	[&"pause", "pause"], [&"drivelog", "drive log"], [&"mark", "log marker"], [&"inspect", "inspect camera"]]
+var _key_help := ""          # KEY_HELP as text (the InputMap does not change while the game runs)
 
 ## The debug overlay's text (F3).
 func _hud_text() -> String:
 	var d := car.dbg
-	var gname := "%s (%s; A/Z shift, T)" % [car.gear_name(), "auto" if car.auto_shift else "manual"]
-	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\nArrows · R = reset · H = horn · C = view · B = look back · L = flash · F1 = settings · F2 = physics · F3 = this text / FPS graph · F4 = track map · F8 = HUD · M = map · P = pause · W = drive log · Q = log marker · I = inspect camera · gamepad" % [
+	if _key_help == "":
+		_key_help = PlayerInput.key_help(KEY_HELP) + " · gamepad"
+	var gname := "%s (%s; %s / %s shift, %s)" % [car.gear_name(), "auto" if car.auto_shift else "manual",
+		PlayerInput.keys_text(&"shift_up"), PlayerInput.keys_text(&"shift_down"), PlayerInput.keys_text(&"gearbox")]
+	var t := "%s   %3d km/h   Gear %s   %5d rpm%s\nSlip angle F %5.1f°  R %5.1f°   Grip usage F %3d%%  R %3d%%\nGrip limit F %4.1f  R %4.1f m/s²   Long. %5.1f  Lat. %5.1f m/s²   Yaw %5.1f°/s\nSteering %s %5.1f  effective %5.1f (1/256 circle)%s%s\n%s\n%s" % [
 		car.car_name, int(car.v_long * 3.6), gname, int(car.rpm), "  [Rally]" if car.mode_m else "",
 		d.get("slip_f", 0.0), d.get("slip_r", 0.0), int(d.get("sat_f", 0.0) * 100), int(d.get("sat_r", 0.0) * 100),
 		d.get("lim_f", 0.0), d.get("lim_r", 0.0), d.get("ax", 0.0), d.get("ay", 0.0), rad_to_deg(car.yaw_rate),
 		"pad" if car.steer_analog else "keys", car.steer, car.steer_eff,
-		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud()]
+		"   Squeal" if car.squeal else "", "   Skid marks" if car.skid_f or car.skid_r else "", _track_hud(), _key_help]
 	if inspect.active:
-		t += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, I = back)" % inspect.pose_text(cam, body, car_mesh)
+		t += "\nInspect camera %s   (WASD / arrows, E / Q = up / down, right mouse = look, wheel = zoom, Shift / Ctrl = faster / slower, %s = back)" % [
+			inspect.pose_text(cam, body, car_mesh), PlayerInput.keys_text(&"inspect")]
 	if opponent != null and road != null: t += "\n" + opponent.ai.rubber_text() + "\n" + opponent.ai.rc.text()
 	if opponents.size() > 1 and road != null:
 		t += "\n%d opponents: physics + AI + collisions %.2f ms per tick (first opponent above)" % [opponents.size(), tick_usec / 1000.0]
@@ -3120,10 +3059,10 @@ func _trail_camera(dt: float) -> void:
 ## top and toolkit/docs/EXE.md "Camera" / "Cockpit view"), or the old Reloaded camera. Also what goes with the view:
 ## the car body (hidden in the views from the driver's seat), the dashboard, the mirror and the sound.
 func _update_camera(dt: float, rh: float) -> void:
-	if Input.is_action_just_pressed("panel"): ui_panel.visible = not ui_panel.visible
-	if Input.is_action_just_pressed("physics_panel"): phys_panel.visible = not phys_panel.visible
+	if _pressed.has(&"panel"): ui_panel.visible = not ui_panel.visible
+	if _pressed.has(&"physics_panel"): phys_panel.visible = not phys_panel.visible
 	if inspect.active or inspect.fixed: _inspect_view(); return
-	if Input.is_action_just_pressed("view"):
+	if _pressed.has(&"view"):
 		# the game's view key (mode table +0x24): 0, 1, 2, 3, 10 (the move back into the seat), 0; refused while
 		# the crash timer runs (0x14aa9, crash_camera.gd)
 		if race_start.intro: cam_mode = 0 if cam_mode >= CAM_COCKPIT_FALLBACK else cam_mode + 1
@@ -3146,7 +3085,7 @@ func _update_camera(dt: float, rh: float) -> void:
 	# Reloaded: look back (LOOK_BACK_TIME): the bumper camera for the views from the seat, else the chase turn;
 	# never in the crash's mode 13; in the move back into the seat (10, 11) only without the classic camera
 	if seat and not crash_cam.classic: chase = true
-	var back := look_back_on and (Input.is_action_pressed("look_back") and not paused or look_back_hold)
+	var back := look_back_on and (player_input.looking_back() and not paused or look_back_hold)
 	var bumper := back and inside
 	# Reloaded: a view change (also into / out of the bumper camera, the end of the start camera) is a cut for the
 	# post effects (post_fx.gd camera_cut: the sun glare snaps to the new view)

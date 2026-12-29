@@ -26,12 +26,26 @@ Rules:
 
 | folder | contents |
 |---|---|
-| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `traffic/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`) |
+| `src/` | the game: `main.tscn`, `main.gd`, `paths.gd` (where the data lies) and the scripts by topic (`car/`, `ai/`, `traffic/`, `race/`, `track/`, `remastered/`, `reimagined/`, `audio/`, `fx/`, `ui/`, `debug/`, `input/`) |
 | `data/` | our own tables: `lights/`, `materials/`, `remastered/`, `reimagined/` |
 | `assets/` | fonts, effect shaders and textures, the cockpit side art (`cockpit_sides/`, own drawings: never add game pixels), the models and textures of Remastered and Reimagined |
 | `gamedata/` | everything exported from your game disc: `cars/`, `tracks/`, `analysis/`, `build_manifest.json` (ignored by git); `cars/reloaded/`: the optional new car models (not from the disc) |
 | `tools/`, `verify/`, `docs/` | editors and bake scripts, checks, documentation |
 | `toolkit/` | submodule nfsse-toolkit: exporters and file format docs |
+
+### Keys and gamepad
+
+Every key, pad button and pad axis the game reacts to is an action in `project.godot`'s `[input]` section (edit it in
+Godot's Project Settings > Input Map, or by hand in the format Godot writes); no script registers actions or compares
+key codes itself (the inspection camera's fly keys in `src/debug/inspect_cam.gd` are the one exception). Driving
+input (held keys, the stick, the triggers, the shift keys) goes through `src/input/player_input.gd` (`PlayerInput`),
+which main.gd asks once per frame and once per car tick. The stick and the triggers have their own actions
+(`steer_left_pad`, `steer_right_pad`, `throttle_pad`, `brake_pad`), read raw (`Input.get_action_raw_strength`), so the
+deadzone of those actions does not change the values; pad events are bound to every device. One-off presses (reset,
+view, pause, panels, HUD keys ...) are handled in `_unhandled_input` of the node they belong to, by action. The key
+list of the debug overlay (`F3`) is built from the InputMap (`main.gd` `KEY_HELP`): a new action that the player
+should know about gets a row there. A check script that presses a one-off key sends an event
+(`Input.parse_input_event` with an `InputEventAction`); `Input.action_press` only works for held inputs.
 
 ### Existing clones
 
