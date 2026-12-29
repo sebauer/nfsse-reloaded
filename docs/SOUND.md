@@ -522,7 +522,7 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   variant builds in the background (about 0.3 s) and is crossfaded over `LIVE_FADE_S`. Once chosen: remove the others, the
   option and the argument.
 - **Tuning sliders (temporary, as the variants)**: Intake, Air noise, Idle volume, Idle sharpness, Bass, Rasp, Overrun
-  rasp in percent of the variant's own value (`EngineSim.TUNE`, `live_engine.h` `Knob`), live; 0 = off. Idle sharpness and Overrun
+  rasp, Outside brightness in percent of the variant's own value (`EngineSim.TUNE`, `live_engine.h` `Knob`), live; 0 = off. Idle sharpness and Overrun
   rasp act with an exponent (200 % = 5.7 times, twice would hardly be heard). "Print values" writes one line to the console.
 - **Intake and block noise** (2026-12-28, the owner: the intake too loud, a loud air flow in the cockpit that follows the
   engine's load). Not the simulated hiss (30 dB below the engine in the cabin) and not the game's wind (15 dB below, follows
@@ -552,7 +552,10 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
 - **Rasp** (2026-12-28, the owner: "like a strange sports exhaust"): not the wave steepening (off, it changes less than 1 dB
   above 400 Hz) but the open, hardly damped pipes: outside 400 ... 1000 Hz was louder than the body at 80 ... 400 Hz. Variant 5
   has a silencer: a low-pass of 12 dB/octave at 450 Hz on the exhaust (`raspHz`) and 30 % of the steepening (`raspSteep`).
-  Slider Rasp: 0 = 150 Hz, 100 % = that, 200 % = open, the sound before.
+  Slider Rasp: 0 = 150 Hz, 100 % = that, 200 % = open, the sound before. Outside that was too dull (the owner; 2 ... 5 kHz
+  23 dB below the open exhaust): the outside microphone gets back what the silencer's second 6 dB/octave takes out above
+  1 kHz (`bright`, `brightHz`): 1 ... 2 kHz +7 dB, 2 ... 5 kHz +15 dB, 400 ... 1000 Hz (the sports exhaust) not louder. The
+  cabin is unchanged. Slider Outside brightness: 0 = without, 200 % = twice.
 - **Level** (2026-12-28): the simulation's level control (`level`) lifts idle and part load, a soft saturation (`drive`) makes it
   denser. At full throttle about 6 dB (LUFS) above the sample engine, and since the owner's "5 dB louder against everything
   else" another 5 dB against the rest of the mix (`LIVE_MIX_DB`), split for the headroom: the engine +3 dB, the rest -2 dB

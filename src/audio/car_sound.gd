@@ -105,7 +105,7 @@ const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm
 const LIVE_START_S := 5.0             # an engine not ready by then has failed: the samples take over
 static var live_on := true           # panel "Live engine simulation", --classicengine = off
 static var live_variant := 5         # TEMPORARY tuning aid: EngineSim.VARIANTS, 1 ... (panel "Engine variant", --enginevariant=)
-static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
+static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
 static var live_headless := false    # checks only: go through the live engine's states without a mixer
 ## Engine position along the car (m, + = forward) by car: front-engined cars 1.3 m ahead of the centre, the mid-engined
 ## Diablo, 512 TR and NSX behind the cabin, the 911 at the tail.

@@ -94,7 +94,12 @@ func _tune() -> void:
 	_ok("Intake, Air noise, Bass act at full throttle", absf(linear_to_db(_rms(more) / _rms(none))) > 0.3 and is_finite(_rms(none)) and _rms(none) > 0.05,
 		"%.1f / %.1f dB" % [linear_to_db(_rms(more)), linear_to_db(_rms(none))])
 	for k in EngineSim.TUNE.size(): s.call("tune", float(k), 1.0)
-	s.call("drive", 4000.0, 1.0, 0.0, 0.05, 0.0)
+	s.call("drive", 4000.0, 1.0, 0.0, 0.05, 0.0); _pull(p, 120)
+	var high := func() -> float: var b := _pull(p, 60); return linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b))
+	var lit: float = high.call()
+	s.call("tune", 7.0, 0.0); _pull(p, 120)                    # stays off below: the rasp alone
+	var dull: float = high.call()
+	_ok("Outside brightness: 100 % brighter than 0", lit > dull + 3.0, "above 1 kHz %.0f / %.0f dB" % [lit, dull])
 	var bright := PackedFloat64Array()
 	for r: float in [0.0, 1.0, 2.0]:
 		s.call("tune", 5.0, r); _pull(p, 120)

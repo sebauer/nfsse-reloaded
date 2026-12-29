@@ -12,6 +12,7 @@ constexpr double OPEN_HZ = 20000;             // a low-pass here is off
 struct LiveTuning {
     double overrunRasp = 0.10;                // share of the wave steepening left when nothing burns (gas shut, spark cut): its shock fronts rattle there
     double raspHz = OPEN_HZ, raspSteep = 1;   // the silencer: a low-pass (12 dB/octave) on the exhaust; share of the wave steepening under load
+    double bright = 0, brightHz = 1000;       // outside microphone: share of what the silencer's second 6 dB/octave takes out above brightHz that is heard all the same
     double bodyHz = 180, bodyQ = 0.6, bodyDb = 5;    // cabin microphone: a wide boost for body
     double level = 1.1;                       // level control of both microphones: 0 = natural dynamics, higher = idle and part load closer to full load
     double drive = 6;                         // soft saturation (dB): denser and louder without higher peaks
@@ -33,33 +34,36 @@ struct LiveTuning {
 };
 
 // TEMPORARY tuning aid (branch engine-sound): the panel's sliders, 1 = the variant's own value, 0 = off, 2 = twice (body: twice the dB; the last two sliders with an exponent, 2 = 5.7 times, twice would hardly be heard).
-enum Knob { INTAKE, AIR, IDLE_VOLUME, IDLE_SHARP, BASS, RASP, OVERRUN_RASP, KNOBS };
+enum Knob { INTAKE, AIR, IDLE_VOLUME, IDLE_SHARP, BASS, RASP, OVERRUN_RASP, OUT_BRIGHT, KNOBS };
 
 #include "engines.h"
 
 // One block of the engine's signals, so that both microphones hear the same engine.
 struct Tap {
     const EngineSpec& spec;
-    double intake = 1, block = 1;             // shares of the two for the microphone that listens
+    double intake = 1, block = 1, bright = 0; // shares of the two, and of the exhaust's muffled highs, for the microphone that listens
     bool inCabin = false;                     // Studio sets it; the engine's own flag follows the view instead
     double road = 0, wind = 0, hissDelta[3]{}, hissBlend = 0;
-    struct Step { double a, b, c, d, road, wind, h[3], blend; };
+    struct Step { double a, b, c, d, road, wind, h[3], blend, top[2]; };
     std::array<Step, BLOCK * 2> rec; int at = 0;
-    bool muffled = false; OnePole lp[4][2];    // the silencer: exhaust left / right, their hiss
+    bool muffled = false; OnePole lp[4][2], hp[2];     // the silencer: exhaust left / right, their hiss; the highs its second half takes out
     void silencer(double hz) { muffled = hz < 0.999 * OPEN_HZ; for (auto& p : lp) for (OnePole& q : p) q.set(hz); }
     explicit Tap(const EngineSpec& s) : spec(s) {}
     void record(Engine& e) {
         for (Step& s : rec) {
             e.step(s.a, s.b, s.c, s.d); s.road = e.road; s.wind = e.wind; s.blend = e.hissBlend;
             for (int i = 0; i < 3; ++i) s.h[i] = e.hissDelta[i];
+            s.top[0] = s.top[1] = 0;
             if (muffled) {
-                s.a = lp[0][1].lp(lp[0][0].lp(s.a)); s.b = lp[1][1].lp(lp[1][0].lp(s.b));
+                const double one[2] = {lp[0][0].lp(s.a), lp[1][0].lp(s.b)};       // after the first 6 dB/octave
+                s.a = lp[0][1].lp(one[0]); s.b = lp[1][1].lp(one[1]);
+                for (int i = 0; i < 2; ++i) s.top[i] = hp[i].hp(one[i] - (i ? s.b : s.a));
                 for (int i = 0; i < 2; ++i) s.h[i] = lp[2 + i][1].lp(lp[2 + i][0].lp(s.h[i]));
             }
         }
     }
     void step(double& a, double& b, double& c, double& d) {
-        const Step& s = rec[at++]; a = s.a; b = s.b; c = s.c * intake; d = s.d * block; road = s.road; wind = s.wind; hissBlend = s.blend;
+        const Step& s = rec[at++]; a = s.a + bright * s.top[0]; b = s.b + bright * s.top[1]; c = s.c * intake; d = s.d * block; road = s.road; wind = s.wind; hissBlend = s.blend;
         for (int i = 0; i < 3; ++i) hissDelta[i] = s.h[i] * (i == 2 ? intake : 1);
     }
     bool startSounds() const { return false; }
@@ -77,6 +81,7 @@ public:
         out.mic = 0; cab.mic = 2; knob.fill(1); own = e.spec;
         for (Studio* s : {&out, &cab}) { s->volume = 0.6; s->levelControl = t.level; }
         for (int k = 0; k < 2; ++k) for (int q = 0; q < 2; ++q) { hi[k][q].set(80, RATE); top[k][q].set(400, RATE); top2[k][q].set(400, RATE); lo[k][q].set(60, RATE); }
+        for (OnePole& q : tap->hp) q.set(t.brightHz);
         catalyst = e.spec.catalyst; topRasp = e.spec.topRasp; kOut = std::pow(10, t.trimOut / 20); kCab = std::pow(10, t.trimCab / 20); kIdleOut = std::pow(10, t.idleTrimOut / 20); gLow = std::pow(10, t.idleLow / 20) - 1; now = knob; turn(); period = t.cutPeriod; e.warmStart();
     }
     // The next state, reached over `glide` seconds. free: the clutch is open, the rpm runs without the car.
@@ -119,8 +124,8 @@ public:
         const double dm = step / std::max(1e-3, viewFade), mix1 = clampd(cabin, mix - dm, mix + dm);
         e.inCabin = cabin > 0.5;
         tap->record(e);
-        tap->at = 0; tap->intake = tap->block = 1; out.render(*tap, x.data(), BLOCK);
-        tap->at = 0; tap->intake = t.cabIntake; tap->block = t.cabBlock; cab.render(*tap, y.data(), BLOCK);
+        tap->at = 0; tap->intake = tap->block = 1; tap->bright = t.bright * now[OUT_BRIGHT] * std::min(1.0, now[RASP]) * (1 - 0.7 * idle1); out.render(*tap, x.data(), BLOCK);
+        tap->at = 0; tap->bright = 0; tap->intake = t.cabIntake; tap->block = t.cabBlock; cab.render(*tap, y.data(), BLOCK);
         const double full = std::pow(10, t.drive / 20);
         for (int i = 0; i < BLOCK; ++i) {
             const double u = (i + 1.0) / BLOCK, m = (mix + (mix1 - mix) * u) * PI / 2;
