@@ -492,7 +492,7 @@ static func make_head_spot() -> SpotLight3D:
 	s.basis = Basis.looking_at(Vector3(0, 0, 1))            # -z of the light along the car's +z
 	s.light_color = HEAD_COLOR; s.light_specular = HEAD_SPECULAR   # also the track shader's headlight mark
 	s.light_volumetric_fog_energy = HEAD_VOL_FOG
-	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd)
+	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER & ~CarReflections.STAND_IN_LAYER   # not on the cockpit probe's "sun" quad (cockpit.gd) nor the mirrored cars
 	s.spot_angle = HEAD_ANGLE; s.spot_angle_attenuation = HEAD_ANGLE_ATT; s.spot_attenuation = HEAD_DECAY
 	s.shadow_enabled = true        # always: the pattern needs the map (OTHER_SHADOW_DIST)
 	s.shadow_caster_mask = CarMesh.CAR_LAYER | HEAD_SHADOW_LAYER
@@ -505,7 +505,7 @@ static func make_rear_spot() -> SpotLight3D:
 	var s := SpotLight3D.new()
 	s.basis = Basis.looking_at(Vector3(0, -sin(deg_to_rad(REAR_PITCH_DEG)), -cos(deg_to_rad(REAR_PITCH_DEG))))
 	s.light_color = REAR_COLOR; s.light_specular = 0.2; s.light_volumetric_fog_energy = REAR_VOL_FOG
-	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER
+	s.light_cull_mask = ~Cockpit.PROBE_SUN_LAYER & ~CarReflections.STAND_IN_LAYER
 	s.spot_range = REAR_RANGE; s.spot_angle = REAR_ANGLE; s.spot_angle_attenuation = 1.0
 	s.shadow_enabled = false; s.visible = false
 	return s

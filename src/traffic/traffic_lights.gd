@@ -236,7 +236,7 @@ func _new_beam() -> Slot:
 	s.cone_mat = CarLights.make_cone_mat()
 	for i in 2:
 		var l := CarLights.make_head_spot(); s.node.add_child(l); s.spots.append(l)
-		l.light_cull_mask &= ~CarMesh.CAR_LAYER        # not on cars (see the header); they still cast into it
+		l.light_cull_mask &= ~CarMesh.CAR_LAYERS       # not on cars (see the header); they still cast into it
 		var c := CarLights.make_cone(s.cone_mat); s.node.add_child(c); s.cones.append(c)
 	return s
 
