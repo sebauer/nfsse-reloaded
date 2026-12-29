@@ -272,7 +272,7 @@ and keep the original look, in the same traffic.
   about 1/2, 1/4 and 1/8 of the triangles. Godot picks them per car by the size on the screen, in the shadow maps too. `LOD_ERR` (0.03, 0.08, 0.2 m)
   = the error each stands for; it is taken once that is smaller than a pixel (1600 x 900: from about 22, 58, 145 m on). The lamps stay whole in every level.
 - **Wheels:** as above (`wheel_st`, one instance uniform per car), with the drawn wheels' places and radii (`TrafficWheels.dims`); fast tyres
-  blend to their turning picture. The rims have none yet (spokes can seem to turn backwards), as on the race cars.
+  blend to their turning picture. The rims have none yet (spokes can seem to turn backwards); the race cars' blur (`rim_blur.gd`).
 - **Lamps:** `cls_light__tail`, `__brake3`, `__head` as on the race cars. Indicators: every `marker_amber` lens within `LAMP_END` (0.6 m) of
   the front or rear end, and `marker_red` at the front (deep orange texels of the same lens), left or right by its side. That leaves out the amber
   repeaters on the fenders and mirrors. Other markers, reversing lights and roof lights stay dark. Beams and glare
