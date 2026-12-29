@@ -20,6 +20,7 @@ const MAX_CARS := 6                # the nearest ones
 const FADE_S := 0.25               # s a stand-in takes to come and go
 const CLEAR := 0.25                # m a stand-in keeps from the probe (cars that touch)
 const OTHERS_AT := Vector2(1.25, 1.5)     # × the probe box: the others' probe comes with a car within x, goes with none within y
+const OTHERS_HZ := 15.0             # the others' probe: half the player's rate (CarMesh.PROBE_HZ), its picture is seen from farther away
 const TRIS := 6000
 const TEX := 256                   # px: the largest picture the vertex colours are read from
 ## The most a stand-in's lamps glow (the real ones: up to 5, which bloom). A mirrored lamp must not outshine the paint.

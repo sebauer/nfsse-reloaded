@@ -2430,7 +2430,7 @@ func _update_probe(dt: float) -> void:
 	if ours:
 		probe_wait = maxf(probe_wait + 1.0 / PROBE_HZ, 0.0)
 		reflections.due()
-	elif theirs: reflections.others_wait = maxf(reflections.others_wait + 1.0 / PROBE_HZ, 0.0)
+	elif theirs: reflections.others_wait = maxf(reflections.others_wait + 1.0 / CarReflections.OTHERS_HZ, 0.0)
 	_render_probe(probe, ours, at)
 	if others != null: _render_probe(others, theirs, at)
 	if sky_dome != null and ours:
