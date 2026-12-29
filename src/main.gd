@@ -3547,6 +3547,21 @@ func _drivelog_race_fresh() -> bool:
 		if o.ai.ticks != 0: return false
 	return true
 
+static var _commit: Variant = null   # commit_id: null = git not asked yet in this run, "" = git gave nothing
+static var commit_runs := 0          # how often commit_id ran git (verify)
+
+## The checkout's short commit id for the drive log's setup line ("" without git or outside a checkout): git runs once
+## per program run (a blocking OS.execute), on the first call; every later call returns the remembered answer.
+static func commit_id() -> String:
+	if _commit == null:
+		commit_runs += 1
+		var out := []
+		_commit = ""
+		if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 \
+				and not out.is_empty():
+			_commit = str(out[0]).strip_edges()
+	return _commit
+
 ## The path of the next file: --drivelog=<path> first that path, then <name>_2.<ext>, _3 ... (no file of this session
 ## overwritten); without a path "" (start_drivelog's user://drivelog_<car>_<track>_<time>.csv, _2 ... if it exists).
 func _drivelog_next_path() -> String:
@@ -3593,11 +3608,7 @@ func _drivelog_car_line() -> void:
 
 ## '# setup' header line: what restarts the same race (the opponents' own values: the start / restart events).
 func _drivelog_setup() -> String:
-	var commit := ""
-	var out := []
-	if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 \
-			and not out.is_empty():
-		commit = str(out[0]).strip_edges()
+	var commit := commit_id()
 	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
 			and car_select.selected < car_files.size() else car.car_name
 	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
