@@ -2,7 +2,7 @@ extends SceneTree
 # Replay of a full-field drive log (several opponents, road traffic) against the real AI and the real traffic
 # (main.gd --drivelog; docs/AI_DRIVER.md "Drive log"). verify/replay_log.gd does the duel (o0); this one rebuilds the
 # whole race from the log's start: every opponent on its logged grid place with its logged random states, the traffic
-# with the logged densities and seed (`traffic_seed=` of the '# setup' line; logs from before it: the fixed default seed),
+# with the logged densities and seed (`traffic_seed=` of the '# setup' line),
 # the player's car as a kinematic puppet put every tick on its logged state. Then main.gd's lockstep: per frame of the
 # log the opponents' prepare() (Opponent.link_field, the race clock), per tick the AIs' ticks, the traffic's tick, the
 # collisions (traffic shells included), the AIs' contact(), the standings.
@@ -12,6 +12,7 @@ extends SceneTree
 # Limits as replay_log.gd: after a contact with the player's car, or once the player crashes, not guaranteed; the
 # traffic's "in view" uses no camera here (the game's cam_eye: the start camera ...), which only matters for spawns /
 # removals within VIEW_DIST of the player; the player's horn / flash (traffic yields) are not in the log.
+# A log of another format than main.gd DRIVELOG_FORMAT is refused (nothing replayed, exit 2).
 #   Godot --headless --path . -s res://verify/replay_field.gd -- <log.csv> [--to=<tick>] [--trace=<o>,<t0>,<t1>] [--near=<m>]
 
 const Main := preload("res://src/main.gd")
@@ -37,6 +38,8 @@ func _init() -> void:
 	quit(_run(file, to, trace, t0, t1, near))
 
 func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> int:
+	var bad := Main.drivelog_format_error(file)
+	if bad != "": print("replay_field: " + bad); return 2
 	_parse(file)
 	var starts := {}
 	for e: Dictionary in events:
@@ -47,13 +50,13 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 	var road := TrackRoad.load_json(GamePaths.road_json(trk))
 	var pcar := str(setup.get("player_car", ""))
 	var kv0: Dictionary = starts.values()[0].kv
-	AiDriver.lazy_default = kv0.get("lazy", "1") == "1"
-	AiDriver.rb_dead = float(kv0.get("rb_dead", AiDriver.RB_DEAD)); AiDriver.rb_full = float(kv0.get("rb_full", AiDriver.RB_FULL))
-	AiDriver.rb_tau = float(kv0.get("rb_tau", AiDriver.RB_TAU))
-	AiDriver.rb_strength_ahead = float(kv0.get("rb_strength_ahead", AiDriver.RB_STRENGTH_AHEAD))
-	AiDriver.rb_speed_ahead = float(kv0.get("rb_speed_ahead", AiDriver.RB_SPEED_AHEAD))
-	AiDriver.rb_grip_behind = float(kv0.get("rb_grip_behind", AiDriver.RB_GRIP_BEHIND))
-	AiDriver.rb_power_behind = float(kv0.get("rb_power_behind", AiDriver.RB_POWER_BEHIND))
+	AiDriver.lazy_default = kv0.lazy == "1"
+	AiDriver.rb_dead = float(kv0.rb_dead); AiDriver.rb_full = float(kv0.rb_full)
+	AiDriver.rb_tau = float(kv0.rb_tau)
+	AiDriver.rb_strength_ahead = float(kv0.rb_strength_ahead)
+	AiDriver.rb_speed_ahead = float(kv0.rb_speed_ahead)
+	AiDriver.rb_grip_behind = float(kv0.rb_grip_behind)
+	AiDriver.rb_power_behind = float(kv0.rb_power_behind)
 	var n_op := int(setup.get("opponents", "0"))
 	var player := CarModel.new()
 	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
@@ -66,7 +69,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 		var st: Dictionary = starts["o%d" % k]
 		var o := Opponent.new()
 		o.car_id = str(st.kv.car); o.strength = float(st.kv.strength); o.race_start = rs
-		o.player = player; o.rubber = st.kv.rubber == "1"   # a "defend=" of older logs is ignored
+		o.player = player; o.rubber = st.kv.rubber == "1"
 		o.slot = Opponent.FIELD_SLOTS[k + 1] if n_op >= 2 else TrackRoad.GRID_OPPONENT_SLOT
 		o.racers = 1 + n_op if n_op >= 2 else 2
 		o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(o.car_id))))
@@ -86,13 +89,13 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 		var dd := str(setup.traffic).split("/")
 		tr = Traffic.new(); tr.draw = false
 		tr.density_own = float(dd[0]); tr.density_onc = float(dd[1])
-		if setup.has("traffic_seed"): tr.seed_ = int(setup.traffic_seed)
+		tr.seed_ = int(setup.traffic_seed)
 		tr.set_road(road)
 		tr.reset_window(player)                       # main.gd: the track's load ...
 		tr.reset_window(player, true, cars)           # ... and the race start (_reset)
 		for o: Opponent in ops: o.traffic = tr
 	var race := RaceOrder.new()
-	race.laps = int(setup.get("laps", str(RaceOrder.LAPS_DEFAULT))) if rs.enabled else 0
+	race.laps = int(setup.laps) if rs.enabled else 0
 	var ais: Array = [null]
 	for o: Opponent in ops: ais.append(o.ai)
 	race.setup(road, cars, ais)

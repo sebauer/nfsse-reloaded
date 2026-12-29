@@ -39,9 +39,10 @@ Every key, pad button and pad axis the game reacts to is an action in `project.g
 Godot's Project Settings > Input Map, or by hand in the format Godot writes); no script registers actions or compares
 key codes itself (the inspection camera's fly keys in `src/debug/inspect_cam.gd` are the one exception). Driving
 input (held keys, the stick, the triggers, the shift keys) goes through `src/input/player_input.gd` (`PlayerInput`),
-which main.gd asks once per frame and once per car tick. The stick and the triggers have their own actions
-(`steer_left_pad`, `steer_right_pad`, `throttle_pad`, `brake_pad`), read raw (`Input.get_action_raw_strength`), so the
-deadzone of those actions does not change the values; pad events are bound to every device. One-off presses (reset,
+which main.gd asks once per frame and once per car tick (the shift keys reach the car as one event per tick: the game's
+rule from the key level is `src/input/shift_keys.gd`, `ShiftKeys`; a check that feeds key levels uses it too). The
+stick and the triggers have their own actions (`steer_left_pad`, `steer_right_pad`, `throttle_pad`, `brake_pad`), read
+raw (`Input.get_action_raw_strength`), so the deadzone of those actions does not change the values; pad events are bound to every device. One-off presses (reset,
 view, pause, panels, HUD keys ...) are handled in `_unhandled_input` of the node they belong to, by action. The key
 list of the debug overlay (`F3`) is built from the InputMap (`main.gd` `KEY_HELP`): a new action that the player
 should know about gets a row there. A check script that presses a one-off key sends an event

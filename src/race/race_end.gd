@@ -28,8 +28,8 @@
 ##
 ## Race simulation (Reloaded option, main.gd set_race: "Configure Race…" / `--race`, default off): `enabled`
 ## switches the race logic above on. Off, nothing of it runs: no race status, no start-area hold, no take-over.
-## The start countdown (race_start.gd, `start`) hangs on the same switch: step() gates the shift keys and
-## advances its race clock once per tick.
+## The start countdown (race_start.gd, `start`) hangs on the same switch: step() advances its race clock once per
+## tick (the countdown's shift key gate is in the input layer, src/input/shift_keys.gd).
 ##
 ## Leaving the road (Reloaded, always on, also with the race simulation off): the game itself has no road beyond
 ## the data (its block loader waits for a key past the end of the data, EXE.md "Draw distance above 28"), and
@@ -95,18 +95,24 @@ func reset(car: CarModel) -> void:
 	_release(car)
 	state = 0; ticks = 0; offset = 0.0; steer_g = 0.0
 
-## Replaces car.step(dt, throttle, brake, steer): the same fixed ticks, each one either the player's or the
-## autopilot's (decided per tick, as the game does in its input routine).
+## Replaces car.step(dt, throttle, brake, steer, shift): the same fixed ticks, each one either the player's or the
+## autopilot's (decided per tick, as the game does in its input routine). `shift` = a shift event (0 none, 1 down, 2 up;
+## ShiftKeys makes it from the key level, the countdown included) for the first of the ticks.
 func step(car: CarModel, dt: float, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	car._acc += dt
 	while car._acc >= 1.0 / CarModel.TICK:
 		car._acc -= 1.0 / CarModel.TICK
 		tick_one(car, throttle, brake, steer_in, shift)
+		shift = 0
 
 ## One fixed tick of step() (main.gd runs the ticks itself when other cars tick in lockstep with the player's).
 func tick_one(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
-	tick(car, throttle, brake, steer_in, start.gate_shift(car, shift) if start != null else shift)
+	tick(car, throttle, brake, steer_in, shift)
 	if start != null: start.advance(car)
+
+## The take-over drives the car's coming tick (race status != 0 with the race simulation on: tick()'s own condition).
+func takes_over(car: CarModel) -> bool:
+	return enabled and car_status(car) != 0
 
 func tick(car: CarModel, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	var road := car.track

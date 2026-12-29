@@ -6,6 +6,7 @@ extends SceneTree
 #   --free: the AI drives on its own from the race start against the logged player (who does not react to it).
 # Prints the window --ticks=<a>,<b> every --step ticks (the decision's candidates) and its summary.
 # Run: Godot --headless --path . -s res://verify/tactics_log.gd -- <log.csv> --ticks=1441,2200 [--step=30] [--free]
+# A log of another format than main.gd DRIVELOG_FORMAT is refused (nothing replayed, exit 2).
 
 const Main := preload("res://src/main.gd")
 
@@ -26,6 +27,8 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	var cols := {}; var rows: Array = []; var setup := {}; var st := {}
 	var f := FileAccess.open(file, FileAccess.READ)
 	if f == null: print("tactics_log: no file %s" % file); return 2
+	var bad := Main.drivelog_format_error(file)
+	if bad != "": print("tactics_log: " + bad); return 2
 	while not f.eof_reached():
 		var ln := f.get_line()
 		if ln == "": continue
@@ -48,14 +51,14 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	if not FileAccess.file_exists(road_path) or not FileAccess.file_exists(GamePaths.car_json(ocar)):
 		print("tactics_log: SKIP (missing data)"); return 0
 	var road := TrackRoad.load_json(road_path)
-	AiDriver.lazy_default = st.get("lazy", "1") == "1"
+	AiDriver.lazy_default = st.lazy == "1"
 	var player := CarModel.new()
 	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
 	player.set_track(road); player.driver = true; player.reset()
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
-	o.car_id = ocar; o.strength = float(st.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
-	o.player = player; o.rubber = st.get("rubber", "1") == "1"
+	o.car_id = ocar; o.strength = float(st.strength); o.race_start = rs
+	o.player = player; o.rubber = st.rubber == "1"
 	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.grid))

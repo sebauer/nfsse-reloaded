@@ -19,7 +19,8 @@ extends SceneTree
 # Run (headless):
 #   Godot --headless --path . -s res://verify/replay_log.gd -- <log.csv> [--mark=<n>] [--window=<s before>,<s after>]
 # --mark: which marker (1 = the first '#mark'; default the last; no marker: the end of the log); --window default 5,5.
-# A missing track or car export prints "replay_log: SKIP (missing ...)".
+# A missing track or car export prints "replay_log: SKIP (missing ...)". A log of another format than main.gd
+# DRIVELOG_FORMAT is refused (nothing replayed, exit 2).
 
 const Main := preload("res://src/main.gd")
 const POS_TOL := 0.01          # m: beyond this (or V_TOL, or another plan kind) the replay has diverged
@@ -54,9 +55,11 @@ func _init() -> void:
 func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	if not FileAccess.file_exists(file):
 		print("replay_log: no file %s" % file); return 2
+	var bad := Main.drivelog_format_error(file)
+	if bad != "": print("replay_log: " + bad); return 2
 	_parse(file)
 	if rows.is_empty() or not cols.has("o0_state"):
-		print("replay_log: %s has no opponent columns (a drive log from before 2026-12-09, or no data)" % file); return 2
+		print("replay_log: %s has no opponent columns (recorded without an opponent, or no data)" % file); return 2
 	var last := rows.size()
 	# the marker
 	var mark := last; var mark_txt := "end of the log (no marker)"
@@ -90,22 +93,22 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 		print("replay_log: SKIP (missing %s)" % ", ".join(miss)); return 0
 	# the race
 	var road := TrackRoad.load_json(road_path)
-	AiDriver.lazy_default = st.kv.get("lazy", "1") == "1"
+	AiDriver.lazy_default = st.kv.lazy == "1"
 	var kv: Dictionary = st.kv
-	AiDriver.rb_dead = float(kv.get("rb_dead", AiDriver.RB_DEAD)); AiDriver.rb_full = float(kv.get("rb_full", AiDriver.RB_FULL))
-	AiDriver.rb_tau = float(kv.get("rb_tau", AiDriver.RB_TAU))
-	AiDriver.rb_strength_ahead = float(kv.get("rb_strength_ahead", AiDriver.RB_STRENGTH_AHEAD))
-	AiDriver.rb_speed_ahead = float(kv.get("rb_speed_ahead", AiDriver.RB_SPEED_AHEAD))
-	AiDriver.rb_grip_behind = float(kv.get("rb_grip_behind", AiDriver.RB_GRIP_BEHIND))
-	AiDriver.rb_power_behind = float(kv.get("rb_power_behind", AiDriver.RB_POWER_BEHIND))
+	AiDriver.rb_dead = float(kv.rb_dead); AiDriver.rb_full = float(kv.rb_full)
+	AiDriver.rb_tau = float(kv.rb_tau)
+	AiDriver.rb_strength_ahead = float(kv.rb_strength_ahead)
+	AiDriver.rb_speed_ahead = float(kv.rb_speed_ahead)
+	AiDriver.rb_grip_behind = float(kv.rb_grip_behind)
+	AiDriver.rb_power_behind = float(kv.rb_power_behind)
 	var player := CarModel.new()
 	player.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(pcar))))
 	player.set_track(road); player.driver = true
 	player.reset()                                    # the player's grid place, standing: its state at the race start
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
-	o.car_id = ocar; o.strength = float(st.kv.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
-	o.player = player; o.rubber = st.kv.get("rubber", "1") == "1"   # a "defend=" of older logs is ignored
+	o.car_id = ocar; o.strength = float(st.kv.strength); o.race_start = rs
+	o.player = player; o.rubber = st.kv.rubber == "1"
 	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.kv.grid))
@@ -113,14 +116,13 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	o.restart(g[1] - gs.pos.y)                       # the logged grid place (Opponent.grid's random 0 ... 1 m)
 	o.ai.rc.rng.state = int(st.kv.rng)
 	var col := CarCollision.new(); col.rng.state = int(st.kv.col_rng)
-	# the race's standings as main.gd keeps them (race_order.gd; circuits: the AI finishes after the laps); logs from
-	# before 2026-12-11 have no laps: the default in a race
+	# the race's standings as main.gd keeps them (race_order.gd; circuits: the AI finishes after the laps)
 	var race := RaceOrder.new()
-	race.laps = int(setup.get("laps", str(RaceOrder.LAPS_DEFAULT))) if rs.enabled else 0
+	race.laps = int(setup.laps) if rs.enabled else 0
 	race.setup(road, [player, o.car], [null, o.ai])
 	var grid_ok: bool = o.car.pos.x == g[0] and o.car.pos.y == g[1] and o.car.heading == g[2]
 	print("replay_log: %s, %s (player %s, opponent %s, strength %s, rubber band %s, race simulation %s), %s" % [
-		file.get_file(), trk, pcar, ocar, st.kv.get("strength", "?"), st.kv.get("rubber", "?"),
+		file.get_file(), trk, pcar, ocar, st.kv.strength, st.kv.rubber,
 		setup.get("race_sim", "?"), mark_txt])
 	print("  from the race start at tick %d (%s) to tick %d; grid place %s" % [start, st.kind, end,
 		"exact" if grid_ok else "NOT exact (%.6f, %.6f vs %.6f, %.6f)" % [o.car.pos.x, o.car.pos.y, g[0], g[1]]])

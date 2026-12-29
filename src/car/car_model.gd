@@ -124,7 +124,6 @@ var steer := 0.0                    # +0x18, units of 1/256 circle; positive = l
 var steer_eff := 0.0                # steering angle the front axle uses (0x40e05), same units
 var gear := -1                      # +0x3ed: -2 = R, -1 = N, 0 = 1st
 var selector := 2                   # +0x3e9 of the automatic: 1 = R, 2 = N, 3 = D (the manual gearbox has 0 there)
-var shift_key_prev := 0             # +0x3d5: shift key state of the last input call (0 none, 1 down, 2 up)
 var pedal_saved := 0                # +0x3b5: throttle pedal saved at a gear change, put back at its end
 var rpm := 800                      # +0x3c1
 var rpm_road := 700                 # +0x3c5, rpm from the road speed +0x6c (min 700)
@@ -362,7 +361,7 @@ func reset() -> void:
 	# the race start (0x50901): N, clutch open, no gear change running; the automatic's selector in N (0x5115c)
 	gear = -1; selector = 2; clutch = false
 	if start_in_gear: gear = 0; selector = 3; clutch = true
-	shift_key_prev = 0; pedal_saved = 0
+	pedal_saved = 0
 	clutch_ticks = -1; shifting = false; wheelspin = false; rear_flags = 0; over_rear = 0.0
 	speed_est = 0.0; pedal_pos = 0; brake_pos = 0
 	race_tick = 0; handbrake_on = false; abs_on = false; tc_on = false    # 0x50b48 / 0x50b52, 0x5090b
@@ -566,33 +565,33 @@ func _shift() -> void:
 		pedal_saved = pedal_pos
 		shifting = true; clutch = false; clutch_ticks = int(p.shift_ticks)
 
-## Shift keys (0x48714, called by the input code before the pedals): key 0 = none, 1 = down, 2 = up; a
-## change only on a new press (+0x3d5 holds the last state). Automatic: the selector moves R - N - D (down
-## from D goes to N at any speed, up from N to D in first gear with the clutch open for shift_ticks + 1
-## ticks). Manual: one gear down (clutch open for shift_ticks / 2) or up (shift_ticks), from 1st down to N
-## and on to R. Then the manual's clutch countdown. SIMPLIFIED: the game ignores the keys while its race
-## clock [0x65c94] is under 300 (the start countdown), and the up shift of a car with +0x48a = 4 (not the
-## player's) sometimes takes 3 ticks more; both left out.
-func _shift_keys(key: int) -> void:
-	var press := key != shift_key_prev
+## Shift keys (0x48714, called by the input code before the pedals), the gearbox part: `event` = a new press
+## of this tick, 0 = none, 1 = down, 2 = up. The game's rule that makes a press out of the key level (a change
+## against +0x3d5, the key state of the last call) and its start countdown gate (race clock [0x65c94] under 300)
+## run in the input layer before the tick (ShiftKeys, src/input/shift_keys.gd); the car gets only the event.
+## Automatic: the selector moves R - N - D (down from D goes to N at any speed, up from N to D in first gear
+## with the clutch open for shift_ticks + 1 ticks). Manual: one gear down (clutch open for shift_ticks / 2) or
+## up (shift_ticks), from 1st down to N and on to R. Then the manual's clutch countdown (SIMPLIFIED: also
+## during the start countdown, where the game skips it; the car stands in N there, nothing counts). SIMPLIFIED:
+## the up shift of a car with +0x48a = 4 (not the player's) sometimes takes 3 ticks more; left out.
+func _shift_keys(event: int) -> void:
 	if auto_shift:
-		if press and key == 1 and selector >= 2: _selector_step(-1)
-		elif press and key == 2 and selector <= 2: _selector_step(1)
+		if event == 1 and selector >= 2: _selector_step(-1)
+		elif event == 2 and selector <= 2: _selector_step(1)
 	else:
-		if press and key == 1 and gear >= -1:
+		if event == 1 and gear >= -1:
 			gear -= 1; clutch = false; shifting = true
 			clutch_ticks = int(p.shift_ticks) / 2; pedal_saved = pedal_pos
-		elif press and key == 2 and gear + 3 < p.gear_ratio.size():
+		elif event == 2 and gear + 3 < p.gear_ratio.size():
 			gear += 1; clutch = false; shifting = true
 			clutch_ticks = int(p.shift_ticks); pedal_saved = pedal_pos
-	shift_key_prev = key
 	if not auto_shift and clutch_ticks > -1:                       # 0x48941
 		if clutch_ticks == 0:
 			shifting = false; pedal_pos = pedal_saved
 			if gear != -1: clutch = true
 		clutch_ticks -= 1
 
-## The automatic's selector one place down (-1) or up (+1), as a shift key press moves it (0x48714).
+## The automatic's selector one place down (-1) or up (+1), as a shift event moves it (0x48714).
 func _selector_step(d: int) -> void:
 	if d < 0:
 		selector -= 1
@@ -943,12 +942,13 @@ func analog_target(x: float) -> float:
 	return a if x > 0.0 else -a
 
 ## Advances real time dt in fixed 1/30 s ticks.
-## shift: the shift key held now (0 none, 1 down, 2 up); the car acts on a new press (0x48714).
+## shift: a shift event (0 none, 1 down, 2 up; see _tick) for the first of the ticks.
 func step(dt: float, throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	_acc += dt
 	while _acc >= 1.0 / TICK:
 		_acc -= 1.0 / TICK
 		_tick(throttle, brake, steer_in, shift)
+		shift = 0
 
 ## Sets the car-frame speed directly (tests): forward and left in m/s.
 func set_speed(forward: float, left := 0.0) -> void:
@@ -986,6 +986,8 @@ func render_lean() -> Vector2:
 	var k := render_k()
 	return Vector2(lerpf(prev_lean_pitch, lean_pitch, k), lerpf(prev_lean_roll, lean_roll, k))
 
+## One physics tick. shift: the shift event of this tick (0 none, 1 down, 2 up): a new press of that key, which the
+## gearbox acts on (_shift_keys); the input layer makes it from the key level (ShiftKeys, src/input/shift_keys.gd).
 func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	# [0xa5d0] / [0xa5d4]: the threshold of the crash impact sound falls back after 10 ticks (0x1c881)
 	if crash_snd_wait > 0: crash_snd_wait -= 1
@@ -1012,8 +1014,8 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	elif not steer_input: pass
 	elif steer_analog: steer = analog_target(steer_in)          # Reloaded: direct, no rate limit (0x4853c not used)
 	else: _steer_keys(signi(int(roundf(steer_in))) if abs(steer_in) >= 0.5 else 0)
-	# shift keys, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards.
-	# Both shift bits mean nitro: the control word reader clears them (0x49453)
+	# shift event, then the pedals (0x48990 calls 0x48714 first); in R the throttle drives backwards.
+	# Both shift bits mean nitro: the control word reader clears them (0x49453; ShiftKeys reads no key then)
 	timer_ticks += 1
 	if nitro_combo: shift = 0
 	_shift_keys(shift)

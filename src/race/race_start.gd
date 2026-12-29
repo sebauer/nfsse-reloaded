@@ -7,7 +7,8 @@
 ##   + 2 after every race tick (0x63551, after the control and physics loops 0x519d8): 60 per second at the
 ##   30 Hz physics. During tick n (from 0) the clock is 2 n.
 ## - Shift keys (0x48714): while the clock is < 300 the key state +0x3d5 is stored and nothing else happens
-##   (no gear change, no clutch countdown). A key held through the countdown is no new press at 300.
+##   (no gear change, no clutch countdown). A key held through the countdown is no new press at 300. Reloaded:
+##   ShiftKeys (src/input/shift_keys.gd) applies it before the car gets its shift event.
 ##   Nothing else holds the car: it starts in N (0x50901), throttle revs the engine, the brake works; it moves
 ##   only after a shift key (automatic N -> D, manual N -> 1st) from clock 300 on. A "false start" is
 ##   impossible, a launch from revs at the green light is the gearbox's normal N -> D with the saved pedal.
@@ -75,15 +76,10 @@ func reset(car: CarModel) -> void:
 	if car.track != null: intro_heading = car.track.heading[car.track.node(car.segment)]   # 0x13514
 	_prev_heading = intro_heading
 
-## The countdown is running: the shift keys are ignored.
+## The countdown is running: the shift keys are ignored (0x4872b; the gate itself: ShiftKeys, src/input/shift_keys.gd,
+## where only the key state +0x3d5 follows the key, so the car sees no new press).
 func counting() -> bool:
 	return enabled and clock < GO
-
-## Shift key for the car's input of this tick (0x48714): during the countdown only the key state +0x3d5
-## follows the key, so the car sees no new press.
-func gate_shift(car: CarModel, shift: int) -> int:
-	if counting(): car.shift_key_prev = shift
-	return shift
 
 ## After every race tick (0x63551), and the start camera's update.
 func advance(car: CarModel) -> void:

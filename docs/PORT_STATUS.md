@@ -66,6 +66,13 @@ checkbox, or `--manual` / `--auto`) switches between automatic and manual while 
 manual gearbox (keyboard steering × 2 is off); the game takes it once per race
 from the player option (the manual has no 248/256 efficiency loss). With the race simulation on, the shift keys
 are ignored during the start countdown as in the game (see "Race start" below).
+Where it runs (since 2026-12-29): the car model (`CarModel._tick`) gets one shift event per tick (none / down / up)
+and shifts on it. The game's rule that turns the key level into that event (a change against the key state `+0x3d5`,
+also the countdown's gate and a key held through it) is in the input layer, `src/input/shift_keys.gd` (`ShiftKeys`),
+compared with the EXE by `verify/emu/start_lights.py` and fed with the EXE's key levels by the gearbox / aids / nitro
+comparisons. Reloaded adds a latch in front for the player (`PlayerInput`): a tap between two 30 Hz ticks still
+shifts, also while the other shift key is held (`verify/shift_latch.gd`). As in the game, releasing one key while the
+other stays held is a new key level and shifts (down held, up held and released: up, then down again).
 
 Race simulation (panel "Configure Race…" → Start race, or `--race`; "Cancel Race" ends it; default off): switches on the game's race logic:
 the race start (countdown, start lights, start camera, see "Race start" below) and the end of the open roads

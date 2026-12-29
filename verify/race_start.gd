@@ -1,5 +1,6 @@
 extends SceneTree
-# The race start (race_start.gd) through RaceEnd.step, the path main.gd drives. Viper, automatic, full throttle.
+# The race start (race_start.gd) through RaceEnd.step, the path main.gd drives (the shift key levels through the game's
+# rule, ShiftKeys, as PlayerInput hands them on). Viper, automatic, full throttle.
 # Race simulation on (EXE values, see verify/emu/start_lights.py):
 # - shift up held from tick 0: no gear change during the countdown and none at the green light (no new press):
 #   the car stays in N and does not move;
@@ -8,6 +9,9 @@ extends SceneTree
 #   0 until the green light, 1.5 s at clock 390; the start camera ends (offset z >= -3.5 m).
 # Race simulation off: up on tick 0 selects D at once and the car drives (behaviour before the option).
 # --track=AL1 (default; "" = flat test ground) --check: PASS / FAIL.
+# --keys=<clock>:<key>,...: only the calls of 0x48714 that verify/emu/start_lights.py makes in the EXE, here through the
+# game's rule (ShiftKeys) and the car's gearbox part (CarModel._shift_keys), automatic in N, race clock set per call:
+# prints "keys <clock> <key> <selector> <key state +0x3d5> <gear>" per call (start_lights.py compares them).
 var TICK := 1.0 / CarModel.TICK
 
 func _init() -> void:
@@ -15,6 +19,7 @@ func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--track="): track = a.substr(8)
 		if a == "--check": check = true
+		if a.begins_with("--keys="): _keys(a.substr(7)); quit(); return
 	var road: TrackRoad = null
 	if track != "":
 		road = TrackRoad.load_json(GamePaths.road_json(track))
@@ -36,14 +41,28 @@ func _setup(road: TrackRoad, on: bool) -> Array:
 	var re := RaceEnd.new(); var rs := RaceStart.new()
 	re.enabled = on; rs.enabled = on; re.start = rs
 	re.reset(car); rs.reset(car)
-	return [car, re, rs]
+	return [car, re, rs, ShiftKeys.new()]
+
+## One tick as main.gd runs it: the key level `level` (0 none, 2 up) through the rule, the event to the car.
+func _step(s: Array, thr: float, level: int) -> void:
+	var car: CarModel = s[0]; var re: RaceEnd = s[1]
+	re.step(car, TICK, thr, 0.0, 0.0, (s[3] as ShiftKeys).tick(level, car, re))
+
+## --keys: 0x48714 called with the race clock set, without the rest of the tick (as start_lights.py calls it).
+func _keys(calls: String) -> void:
+	var s := _setup(null, true); var car: CarModel = s[0]; var rs: RaceStart = s[2]; var keys: ShiftKeys = s[3]
+	for c in calls.split(","):
+		var ck := c.split(":")
+		rs.clock = int(ck[0])
+		car._shift_keys(keys.event(int(ck[1]), rs.counting()))
+		print("keys %d %d %d %d %d" % [rs.clock, int(ck[1]), car.selector, keys.held, car.gear])
 
 ## Shift up held from the first tick through the green light.
 func _held(road: TrackRoad) -> bool:
 	var s := _setup(road, true); var car: CarModel = s[0]; var re: RaceEnd = s[1]
 	var p0 := car.pos; var gears := {}
 	for t in 300:
-		re.step(car, TICK, 1.0, 0.0, 0.0, 2)
+		_step(s, 1.0, 2)
 		gears[car.gear] = true
 	var moved := (car.pos - p0).length()
 	var ok := moved < 0.05 and gears.keys() == [-1] and car.selector == 2
@@ -56,7 +75,7 @@ func _go(road: TrackRoad) -> bool:
 	var s := _setup(road, true); var car: CarModel = s[0]; var re: RaceEnd = s[1]; 
 	var p0 := car.pos; var d_tick := -1; var moved_before := 0.0; var sel149 := 0
 	for t in 240:                                   # up pressed on tick 149 and held from there on
-		re.step(car, TICK, 1.0, 0.0, 0.0, 2 if t >= 149 else 0)
+		_step(s, 1.0, 2 if t >= 149 else 0)
 		if t == 149: sel149 = car.selector
 		if d_tick < 0 and car.selector == 3: d_tick = t
 		var m := (car.pos - p0).length()
@@ -66,7 +85,7 @@ func _go(road: TrackRoad) -> bool:
 	var d2 := -1; var p2 := car2.pos; var move2 := -1; var before2 := 0.0
 	for t in 240:
 		var key := 2 if t == 149 or t >= 151 else 0
-		re2.step(car2, TICK, 1.0, 0.0, 0.0, key)
+		_step(s2, 1.0, key)
 		if d2 < 0 and car2.selector == 3: d2 = t
 		var m := (car2.pos - p2).length()
 		if t < 151: before2 = maxf(before2, m)
@@ -74,7 +93,7 @@ func _go(road: TrackRoad) -> bool:
 	var s3 := _setup(road, true); var car3: CarModel = s3[0]; var re3: RaceEnd = s3[1]
 	var d3 := -1
 	for t in 200:
-		re3.step(car3, TICK, 1.0, 0.0, 0.0, 2 if t >= 150 else 0)
+		_step(s3, 1.0, 2 if t >= 150 else 0)
 		if d3 < 0 and car3.selector == 3: d3 = t
 	var ok := sel149 == 2 and d_tick == -1 and moved_before < 0.05 and d2 == 151 and before2 < 0.05 and move2 > 151 \
 			and d3 == 150
@@ -100,7 +119,7 @@ func _lights(road: TrackRoad) -> bool:
 		if pat != last: changes.append("%d:%s" % [rs.clock, pat.strip_edges()]); last = pat
 		if bar_tick < 0 and not rs.lights_shown(): bar_tick = t
 		if rs.race_time() != maxf(rs.clock - 300, 0) / 60.0: ok = false
-		re.step(car, TICK, 0.0, 0.0, 0.0, 0)
+		_step(s, 0.0, 0)
 		if intro_end < 0 and intro0 and not rs.intro: intro_end = t
 	var rt := rs.race_time()       # clock 400 after 200 ticks
 	ok = ok and bar_tick == 180 and is_equal_approx(rt, 100.0 / 60.0) and (road == null or (intro0 and intro_end > 0))
@@ -114,7 +133,7 @@ func _off(road: TrackRoad) -> bool:
 	var s := _setup(road, false); var car: CarModel = s[0]; var re: RaceEnd = s[1]; var rs: RaceStart = s[2]
 	var p0 := car.pos; var d_tick := -1; var move := -1
 	for t in 60:
-		re.step(car, TICK, 1.0, 0.0, 0.0, 2)
+		_step(s, 1.0, 2)
 		if d_tick < 0 and car.selector == 3: d_tick = t
 		if move < 0 and (car.pos - p0).length() > 0.01: move = t
 	var ok := d_tick == 0 and move >= 0 and move < 30 and not rs.lights_shown() and not rs.counting() and not rs.intro

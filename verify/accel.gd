@@ -27,8 +27,9 @@ func _init() -> void:
 	var MPH := 2.24
 	var t60 := -1.0; var t100 := -1.0; var qm := -1.0; var qmv := 0.0; var dist := 0.0; var qz := -1.0; var qzv := 0.0
 	var out := ""; var t0 := -1.0
+	var keys := ShiftKeys.new()                     # the shift-up key held from the first tick (0x48714: one press)
 	for i in ticks:
-		car._tick(thr, 0.0, 0.0, 0 if ingear else 2)
+		car._tick(thr, 0.0, 0.0, keys.tick(0 if ingear else 2, car))
 		var t := (i + 1) / 30.0
 		dist += car.v_long / 30.0
 		if t0 < 0 and car.v_long >= 0.2: t0 = t - 1.0 / 30.0

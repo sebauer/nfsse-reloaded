@@ -2,7 +2,9 @@
 - start lights 0x2dbbc (640x480 branch, [0x4c308] = 1) at every even clock value 0 ... 358: which shape it draws
   where (0x81214 hooked), and the cue calls 0x5257c (an empty `ret` in the EXE: no countdown sound);
 - the bar's caller 0x3114a: lights only while [0x65c94] < 360 (0x168);
-- shift keys 0x48714: ignored while [0x65c94] < 300, the key state +0x3d5 still follows the key;
+- shift keys 0x48714: ignored while [0x65c94] < 300, the key state +0x3d5 still follows the key; the same calls through
+  Reloaded's rule (src/input/shift_keys.gd) and the car's gearbox part (`verify/race_start.gd --keys=...`) must give the
+  same selector, key state and gear;
 - the clock format 0x2d3ac: shown time = clock - 300 (0 before), mm:ss.t at 60 per second.
 Prints the schedule and PASS / FAIL against the values race_start.gd uses."""
 import struct
@@ -35,12 +37,13 @@ def lights():
         res[clock]=list(log)
     return res
 
+KEY_CALLS=((296,2),(298,2),(300,2),(300,0),(300,2))   # up held through the countdown: no new press at 300;
+                                                       # released and pressed again: N -> D
 def shift_keys():
     s=Sim(auto=True); mu=s.mu
     s.p(0x3e9,2); s.p(0x3ed,-1); s.p(0x3f1,0); s.p(0x3d5,0); s.p(0x3bd,-1)
     r=[]
-    # up held through the countdown: no new press at 300; released and pressed again: N -> D
-    for clock,key in ((296,2),(298,2),(300,2),(300,0),(300,2)):
+    for clock,key in KEY_CALLS:
         w32(mu,D+0x65c94,clock)
         emu.call(mu,0x48714,{UC_X86_REG_EAX:CAR,UC_X86_REG_EDX:key})
         r.append((clock,key,s.g(0x3e9),s.g(0x3d5),s.g(0x3ed)))
@@ -70,6 +73,10 @@ if __name__=='__main__':
     sk=shift_keys()
     for r in sk: print('  ',r)
     if [x[2] for x in sk]!=[2,2,2,2,3] or [x[3] for x in sk]!=[2,2,2,0,2]: ok=False; print('  MISMATCH')
+    gd=[tuple(int(v) for v in l.split()[1:]) for l in godot('race_start.gd','--keys='+','.join('%d:%d'%c for c in KEY_CALLS),
+        quiet=True).splitlines() if l.startswith('keys ')]
+    print('  Reloaded (ShiftKeys + CarModel._shift_keys):',gd)
+    if gd!=[tuple(x) for x in sk]: ok=False; print('  MISMATCH against the EXE')
     print('clock format 0x2d3ac (clock, minutes, seconds, tenths):')
     cf=clock_fmt()
     for r in cf: print('  ',r)

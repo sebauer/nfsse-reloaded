@@ -2,7 +2,7 @@ class_name PlayerInput
 extends Node
 ## The human player's driving input: keyboard and gamepad through the actions of project.godot's [input] section.
 ## main.gd adds it as a child, asks it once per simulated frame (poll: the frame's fields below) and once per player
-## tick (tick_shift), and hands the values to the car as they are; main.gd's screenshot / script overrides (--shot ...,
+## tick (tick_shift: the tick's shift event), and hands the values to the car as they are; main.gd's screenshot / script overrides (--shot ...,
 ## --launch, --handbrake) act on top of them. poll's fields, tick_shift and drop_shift are the interface another input
 ## source (a scripted driver) would provide as well.
 ## Per input (steering, pedals) the device used last acts: the keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad
@@ -25,10 +25,11 @@ var pedal_pad := false          # pedals with the gamepad's triggers (CarModel.p
 var handbrake := false          # the game's handbrake (control word bit 0x8000)
 var horn := false
 var nitro := false              # N + Shift held (CarModel.nitro_keys; acts only with the NITRO cheat)
-var shift := 0                  # the shift key held: 0 none, 1 down (Z), 2 up (A); the car acts on a new press (0x48714)
+var shift := 0                  # the shift key level held: 0 none, 1 down (Z), 2 up (A) (tick_shift makes the events)
 var flash := false              # the headlight flash pressed this frame (traffic.gd player_flash)
 
 var shift_latch := 0            # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
+var shift_keys := ShiftKeys.new()   # the game's rule level -> event (0x48714, +0x3d5 and the countdown; shift_keys.gd)
 var last_pad := -1              # the device id of the last joypad event (a button, or an axis beyond its action's deadzone)
 
 func _input(event: InputEvent) -> void:
@@ -66,13 +67,16 @@ func poll() -> void:
 	if Input.is_action_just_pressed(&"shift_up"): shift_latch = 2
 	elif Input.is_action_just_pressed(&"shift_down"): shift_latch = 1
 
-## The shift key value of the next player tick for the key `level` held (poll's shift, or an override): `prev` = the
-## value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown, `first` = the frame's first tick
-## (shift_for_tick); takes or keeps the latch.
-func tick_shift(level: int, prev: int, gated: bool, first: bool) -> int:
-	var d := shift_for_tick(level, shift_latch, prev, gated, first)
+## The shift event of the next tick of the player's `car` (0 none, 1 down, 2 up) for the key `level` held (poll's shift,
+## or an override): the game's rule (ShiftKeys) on the level, plus a latched press the level cannot show
+## (shift_for_tick); `re` = the race (take-over, countdown), `first` = the frame's first tick. Takes or keeps the latch.
+func tick_shift(level: int, car: CarModel, re: RaceEnd, first: bool) -> int:
+	if car.race_tick == 0: shift_keys.held = 0
+	var counting := re != null and re.start != null and re.start.counting()
+	var d := shift_for_tick(level, shift_latch, shift_keys.held, counting, first)
 	shift_latch = d.y
-	return d.x
+	if d.z != 0: return shift_keys.press(d.z, level, car, re)
+	return shift_keys.tick(d.x, car, re)
 
 ## A press not yet seen by a tick is dropped (a reset, the pause: it must not shift the car afterwards).
 func drop_shift() -> void:
@@ -109,28 +113,29 @@ static func steer_device(key: float, pad: float, was: bool, connected: bool) -> 
 	if absf(pad) > CarModel.STEER_DEAD_ZONE: on = true
 	return [on, pad if on else key]
 
-## Reloaded's shift latch (the input layer in front of the port; CarModel._shift_keys, 0x48714, acts on a change of the
-## key value between two ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last
-## tick that took it, `prev` = the key value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown
-## (RaceStart.gate_shift: no press reaches the car), `first` = the frame's first tick (only it takes the latch; a later
-## one gets the level, and when the level is the latched key's change itself, the latch is spent with it). Returns (the
-## tick's key value, the latch afterwards):
+## Reloaded's shift latch in front of the game's rule (ShiftKeys: an event on a change of the key level between two
+## ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last tick that took it, `held`
+## = the level the last tick read (ShiftKeys.held, +0x3d5), `gated` = the countdown (no press reaches the car), `first` =
+## the frame's first tick (only it takes the latch; a later one gets the level, and when the level is the latched key's
+## change itself, the latch is spent with it). Returns (the level for the rule, the latch afterwards, a press for
+## ShiftKeys.press or 0):
 ## - no latch, or the countdown: the level; the latch is dropped (a press in the countdown never shifts, not at green).
-## - the pressed key still held: the level; it is the press's change unless the last tick saw that key too (pressed
-##   again between two ticks): then 0 for this tick and the latch kept, so the next frame's first tick has the change.
-## - no key held: the latch (a tap between two ticks); if the last tick saw that key, 0 and the latch kept as above.
-## - the other key held: the latch first when both are new to the car (the held key's change follows on the next tick);
-##   when the last tick saw the held key already, the latch is dropped: the tick after it would hand the held key over
-##   as a new press (a second, unwanted shift), which only a change of CarModel could avoid; likewise dropped when the
-##   last tick saw the latched key (it cannot change twice in one tick).
-static func shift_for_tick(level: int, latch: int, prev: int, gated: bool, first := true) -> Vector2i:
-	if latch == 0 or gated: return Vector2i(level, 0)
-	if not first: return Vector2i(level, 0 if level == latch and prev != level else latch)
+## - the pressed key still held, or no key held (a tap between two ticks): the press. As the level's own change (the
+##   rule sees the latched key) unless the last tick read that key already (released and pressed again, or tapped
+##   again right after): then directly, as the level cannot show it.
+## - the other key held: when the last tick read neither key, the tap first (the rule sees the latched key; the held
+##   key's change follows on the next tick); when it read the held key, the tap directly, the held key stays read (no
+##   second shift from it); when it read the latched key, the held key's change and the tap is dropped (one event per
+##   tick).
+static func shift_for_tick(level: int, latch: int, held: int, gated: bool, first := true) -> Vector3i:
+	if latch == 0 or gated: return Vector3i(level, 0, 0)
+	if not first: return Vector3i(level, 0 if level == latch and held != level else latch, 0)
 	if level == 0 or level == latch:
-		if prev == latch: return Vector2i(0, latch)
-		return Vector2i(latch, 0)
-	if prev != level and prev != latch: return Vector2i(latch, 0)
-	return Vector2i(level, 0)
+		if held == latch: return Vector3i(level, 0, latch)
+		return Vector3i(latch, 0, 0)
+	if held == level: return Vector3i(level, 0, latch)
+	if held != latch: return Vector3i(latch, 0, 0)
+	return Vector3i(level, 0, 0)
 
 ## The keys bound to `action` as text ("Up", "F1", "Shift" ...; " / " between several), from the InputMap.
 static func keys_text(action: StringName) -> String:

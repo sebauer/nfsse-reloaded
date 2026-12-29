@@ -6,7 +6,7 @@ the same physics as the player. Stage 2: a racing line over the full road width 
 through the corners.
 
 - `ai_driver.gd` (`AiDriver`): the driver. Independent of main.gd's UI, usable headless: input = a `CarModel` on a
-  `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift key), decided per tick.
+  `TrackRoad`, output = the arguments of the car's tick (throttle, brake, steering, shift event), decided per tick.
 - `opponent.gd` (`Opponent`): an opponent in main.gd (`main.opponents`: one for a duel, up to 7 for a single race;
   see "Full field"): its own `CarModel` + `AiDriver` + the car's 3D model
   (`CarMesh`: wheels, steering, suspension, brake lights), its skid marks (`SkidMarks`, as the player's) and its engine,
@@ -950,6 +950,11 @@ log armed during the countdown still starts at the race start (`#ev <tick> armed
 when); armed after green it waits for the next race start.
 Read only: the race is bit for bit the same with and without it. About 1.4 MB per minute.
 
+- **Format**: the second line is `# format <n>` (`main.gd` `DRIVELOG_FORMAT`, now 2). The readers
+  (`verify/replay_log.gd`, `replay_field.gd`, `tactics_log.gd`) check it first and refuse any other number or a log
+  without it (format 1: recorded before 2026-12-29): such a log cannot be replayed, nothing is read. Format 2: the
+  player's column `shift_ev` is the tick's shift event (0 none, 1 down, 2 up: what the car shifted on), not the key
+  level (`shift_key`) of format 1.
 - **Columns** (appended; the player's old columns stay first): `clock` (race clock before the tick's advance), `x z
   heading vx vz yaw height crashed` (the player after its tick, before the collisions), `p_state` (its exact state for
   the replay: base64 of float64, main.gd `drivelog_pstate`), `frame` (drawn frame of the lockstep; a new number = the
@@ -967,7 +972,7 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   `fresh=1` when nothing has ticked yet) and `restart` (a new opponent or strength during the race) with the opponent's
   exact grid place, random states and settings; `green`, `go o0` (the AI released), `plan` (every plan change: from ->
   to, target, car, why; followed by a `#path` line), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
-  road), `finish`, `settings` (strength / rubber band / knobs changed during the race; logs before 2026-12-29 also carry `defend=`, a removed switch that was never used). `#cand <tick> o0 ...`:
+  road), `finish`, `settings` (strength / rubber band / knobs changed during the race). `#cand <tick> o0 ...`:
   every decision of the tactics that had a choice, with its candidates (`AiTactics.cand_line`).
 - **Traffic** (with road traffic only; without it the log is as before): `#trf <tick> <car>;<car>...` after the tick's
   data line, every traffic car within 150 m (along the road) of any racer: `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`

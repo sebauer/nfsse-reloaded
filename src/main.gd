@@ -196,7 +196,7 @@ var drivelog_on := false               # logging: into drivelog_buf, to drivelog
 var drivelog_path := ""                # absolute path of the file being written
 var drivelog_buf := PackedStringArray()
 var drivelog_tick := 0                 # ticks since the log was started
-var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input of the frame, shift key of the tick (_simulate, _tick_shift)
+var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input of the frame, shift event of the tick (_simulate, _tick_shift)
 var drivelog_check: CheckBox
 # with opponents also their state, racecraft's plan and the player against it per tick, '#ev' event lines, '#path' snapshots
 # of the planned path, and markers (key Q: '#mark'); verify/replay_log.gd rebuilds the race from it (docs/AI_DRIVER.md
@@ -2633,13 +2633,13 @@ func _simulate(dt: float) -> void:
 	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake
 	var i := _input_axis()
 	snd.horn = player_input.horn
-	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
+	# shift key level held (each tick's event: _tick_shift): 1 = down (Z), 2 = up (A)
 	var shift := player_input.shift
 	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
 	var latch_due := true        # only the frame's first tick takes the latch (_tick_shift)
 	var resets := race_end.void_resets
 	if _pressed.has(&"mark"): drivelog_mark()
-	drivelog_in = [i[0], i[1], i[2], shift]
+	drivelog_in = [i[0], i[1], i[2], 0]   # the shift event: per tick (_tick_shift)
 	var ops := _opponents()
 	traffic.player_horn = snd.horn
 	if player_input.flash: traffic.player_flash = true
@@ -2695,10 +2695,11 @@ func _simulate(dt: float) -> void:
 	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0; rumble_gate = false
 	rumble.update(car, dt, player_input.pad())
 
-## The shift key of the next player tick: the frame's level, on the frame's first tick (`latch_due`) with the latched
-## press (PlayerInput.tick_shift); also the drive log's shift_key column (the value the tick gets, before the countdown's gate).
+## The shift event of the next player tick (0 none, 1 down, 2 up): the frame's key level through the game's rule, on
+## the frame's first tick (`latch_due`) with the latched press (PlayerInput.tick_shift); also the drive log's shift_ev
+## column.
 func _tick_shift(level: int, latch_due: bool) -> int:
-	var k := player_input.tick_shift(level, car.shift_key_prev, race_start.counting(), latch_due)
+	var k := player_input.tick_shift(level, car, race_end, latch_due)
 	drivelog_in[3] = k
 	return k
 
@@ -3415,7 +3416,8 @@ func _track_hud() -> String:
 ## (accel_long), res_long_est = rolling + air resistance m/s² recomputed from this tick's v_long and surface (the
 ## tick uses the previous tick's speed and the top_speed clamp), slope_acc m/s²: v_long grows by about
 ## (ax - res_long_est + slope_acc) / 30 per tick. pedal_pos = +0x3b1 after the tick,
-## pedal_tick = the pedal the tick used (0 during a gear change).
+## pedal_tick = the pedal the tick used (0 during a gear change), shift_ev = the tick's shift event (0 none, 1 down, 2 up:
+## what the car shifted on; PlayerInput.tick_shift). The second line holds the format, '# format <DRIVELOG_FORMAT>'.
 ## Added at the end (2026-12-09; docs/AI_DRIVER.md "Drive log"): the player's place for an exact replay (clock = race
 ## clock before this tick's advance, x z heading vx vz yaw height crashed, p_state = drivelog_pstate base64), the
 ## frame (lockstep frames: the opponents' prepare() came before the first tick of a new number), and per opponent
@@ -3448,10 +3450,11 @@ func _drivelog_begin() -> void:
 	drivelog_tick = 0
 	drivelog_buf.clear()
 	drivelog_buf.append("# NFSSE Reloaded drive log, %s" % Time.get_datetime_string_from_system())
+	drivelog_buf.append("# format %d" % DRIVELOG_FORMAT)
 	_drivelog_car_line()
 	drivelog_buf.append(_drivelog_setup())
 	var cols := "tick,race_tick,track,segment,lat_m,surface,on_ground,v_long,mph,v_lat,gear,rpm,rpm_road," \
-		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_key,steer,steer_eff,auto_shift,clutch," \
+		+ "pedal_pos,pedal_tick,brake_pos,thr_in,brake_in,steer_in,shift_ev,steer,steer_eff,auto_shift,clutch," \
 		+ "clutch_ticks,shifting,handbrake,drive,ax,res_long_est,slope_acc,clock,x,z,heading,vx,vz,yaw,height,crashed,p_state,frame"
 	drivelog_groups = maxi(DRIVELOG_OPP, _opponents().size())
 	for k in drivelog_groups:
@@ -3791,6 +3794,25 @@ static func drivelog_relation(ai: AiDriver, p: CarModel) -> Array:
 	if d < 0.0: rel = "behind" if gap > 0.0 else ("rear" if d + ho.y < 0.0 else "alongside")
 	elif gap <= 0.0 and -d + hm.y >= 0.0: rel = "alongside"
 	return [gap, r.lateral(p.segment, pp) - r.lateral(c.segment, pc), -dv if d >= 0.0 else dv, rel]
+
+## The drive log's format number (its line '# format <n>' right after the title). 2 (2026-12-29): the column shift_ev holds
+## the tick's shift event (format 1, without that line, had the key level shift_key). A reader accepts this number only.
+const DRIVELOG_FORMAT := 2
+
+## A reader's first check of the log `path` (verify/replay_log.gd, replay_field.gd, tactics_log.gd): "" when its header
+## names format DRIVELOG_FORMAT, else the message to print (and nothing is replayed).
+static func drivelog_format_error(path: String) -> String:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null: return "cannot read %s" % path
+	var n := ""
+	while not f.eof_reached():
+		var ln := f.get_line()
+		if not ln.begins_with("#"): break
+		if ln.begins_with("# format "): n = ln.substr(9).strip_edges(); break
+	if n == str(DRIVELOG_FORMAT): return ""
+	return ("%s: drive log format %s, this version reads format %d only. Logs recorded before 2026-12-29 (no format line) " \
+		+ "or by another version cannot be replayed; record the race again. Nothing replayed.") % [path.get_file(),
+		n if n != "" else "missing", DRIVELOG_FORMAT]
 
 ## The player's state the replay puts on its puppet (verify/replay_log.gd), exact (base64 of float64 in this order).
 static func drivelog_pstate(c: CarModel) -> Array:
