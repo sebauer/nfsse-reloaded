@@ -1,7 +1,7 @@
 ## Flicker probe (Reloaded only, a measuring tool: docs/GRAPHICS.md "Anti-aliasing modes" - "Flicker"). main.gd makes
 ## one with `--flicker` and calls place() / step() every frame. The car is held at --seg (no physics, the camera
 ## stands), the HUD and panels are hidden; per state the probe lets the picture settle, then grabs FRAMES consecutive
-## frames of the window (grey: the mean of R, G, B) and hands them to verify/flicker.py, which measures how much
+## frames of the window (grey: the mean of R, G, B) and hands them to src/debug/flicker.py, which measures how much
 ## each pixel changes from one frame to the next (temporal instability: what the eye sees as flicker or shimmer in a
 ## still picture) and writes a heat map. States: "base" (nothing changed) and one suspect switched off / changed at a
 ## time (SUSPECTS), each after a fresh base; "base" again at the end. Needs a renderer: run it windowed through the
@@ -112,7 +112,7 @@ func step() -> void:
 	if k == frames - 1:
 		var out := []
 		var name := "%02d_%s" % [_i, states[_i].replace(" ", "_").replace("/", "-").replace("&", "+").replace("=", "_")]
-		OS.execute(py, [ProjectSettings.globalize_path("res://verify/flicker.py"), _raw, str(img.get_width()),
+		OS.execute(py, [ProjectSettings.globalize_path("res://src/debug/flicker.py"), _raw, str(img.get_width()),
 			str(img.get_height()), str(frames), out_dir.path_join(tag + "_" + name + ".png"),
 			out_dir.path_join(tag + ".tsv"), tag, states[_i]], out, true)
 		for s: String in out: print(s.strip_edges())

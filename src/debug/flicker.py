@@ -1,7 +1,7 @@
 """Flicker measurement of one state of the flicker probe (src/debug/flicker_probe.gd calls it; docs/GRAPHICS.md
 "Anti-aliasing modes" - "Flicker").
 
-    python verify/flicker.py <raw dir> <width> <height> <frames> <heat map png> <table tsv> <tag> <state>
+    python src/debug/flicker.py <raw dir> <width> <height> <frames> <heat map png> <table tsv> <tag> <state>
 
 <raw dir> holds f000.raw ... (grey, 8 bit, width x height, consecutive frames of a standing camera) and colour.png
 (the first of them in colour). Per pixel the change from one frame to the next, |g(t+1) - g(t)| in grey levels:
