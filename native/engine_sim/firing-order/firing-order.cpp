@@ -2387,11 +2387,11 @@ class Studio {
                 dcOut[c].set(30, RATE); boom[c].bandpass(95, 0.9, RATE);
             }
         }
-        void run(double& L, double& R, int m, double wet) {
+        void run(double& L, double& R, int m, double wet, double floor) {
             if (m == 2) { L += 0.9 * boom[0].run(L); R += 0.9 * boom[1].run(R); }
             // reflection off the ground, then a small diffuse space
             ground[0].write(L); ground[1].write(R);
-            if (m == 0) { L += 0.30 * ground[0].read(173); R += 0.30 * ground[1].read(191); }
+            if (m == 0) { L += floor * ground[0].read(173); R += floor * ground[1].read(191); }
             double f[4], sum = 0;
             for (int i = 0; i < 4; ++i) { f[i] = fdLp[i].lp(fdn[i].read(fl[i])) * 0.80; sum += f[i]; }
             for (int i = 0; i < 4; ++i) fdn[i].write((i & 1 ? R : L) * 0.5 + f[i] - 0.5 * sum);
@@ -2404,6 +2404,7 @@ public:
     std::atomic<int> mic{0};
     std::atomic<double> volume{0.8};
     std::atomic<double> levelControl{1.0};       // 0 = off: idle is as quiet next to full throttle as it really is
+    double roomOut = 0.16, roomCab = 0.05, ground = 0.30;           // NFSSE: the small room around each microphone, the echo off the ground outside
     double* gainTap = nullptr; const double* gainUse = nullptr;     // NFSSE: per frame, the level control's gain handed out / taken over from another recorder
 
     Studio() {
@@ -2453,16 +2454,16 @@ public:
                 for (int q = 0; q < 9; ++q) s[q] += fir[i] * hist[q][j];
             }
             double L, R, wet;
-            if (m == 0)      { L = s[0] + 0.55 * s[2] + 0.8 * s[3]; R = s[1] + 0.55 * s[2] + 0.8 * s[3]; L += roadLevel * s[4]; R += roadLevel * s[4]; wet = 0.16; }
+            if (m == 0)      { L = s[0] + 0.55 * s[2] + 0.8 * s[3]; R = s[1] + 0.55 * s[2] + 0.8 * s[3]; L += roadLevel * s[4]; R += roadLevel * s[4]; wet = roomOut; }
             else if (m == 1) { double x = 1.5 * s[2] + 2.6 * s[3] + roadLevel * s[4]; L = 0.45 * exLp[0].run(s[0]) + x; R = 0.45 * exLp[1].run(s[1]) + x; wet = 0.10; }
             else {
                 double x = 1.2 * inLp.run(s[2]) + 1.2 * meLp.run(s[3]) + 0.10 * s[2] + roadLevel * s[4];
                 L = wall[0].run(s[0]) * 0.85 + 0.05 * s[0] + x; R = wall[1].run(s[1]) * 0.85 + 0.05 * s[1] + x;
-                wet = 0.05;
+                wet = roomCab;
             }
-            scene.run(L, R, m, wet);
+            scene.run(L, R, m, wet, ground);
             double wl = roadLevel * s[5], wr = wl;
-            airPath.run(wl, wr, m, wet);
+            airPath.run(wl, wr, m, wet, ground);
 
             // A recorder's level control: idle stays audible, full throttle does not clip.
             const double pk = 0.5 * (L * L + R * R);
@@ -2489,7 +2490,7 @@ public:
             }
             const double inlet = m == 0 ? 0.55 * s[8] : m == 1 ? 1.5 * s[8] : 1.2 * hissIn.run(s[8]) + 0.1 * s[8];
             double dl = s[6] + inlet, dr = s[7] + inlet;
-            hissPath.run(dl, dr, m, wet);
+            hissPath.run(dl, dr, m, wet, ground);
             const double amount = gain * vol * fade * 1.15 * smooth01(e.hissBlend);
             L += dl * amount; R += dr * amount;
             out[2 * n]     = static_cast<float>(limit(L));

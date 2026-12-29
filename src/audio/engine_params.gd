@@ -94,6 +94,9 @@ const GROUPS: Array = [
 		["bodyOutDb", "Body, outside", "dB", 1.0, 1, false, "The same boost for the outside views. Up: fuller, warmer."],
 		["bodyHz", "Body around", "Hz", 1.0, 0, true, "Where the boost sits. 100 = boom, 200 = body, 400 = boxy."],
 		["bodyQ", "Body narrowness", "", 1.0, 2, false, "Up: a narrow band, more like one ringing note. Down: broad."],
+		["roomOut", "Small room, outside", "%", 100.0, 0, false, "The simulator's own room: about a second of short echoes, as in a garage. 0 = none, the engine stands in the game's world (tunnels still echo)."],
+		["roomCab", "Small room, cockpit", "%", 100.0, 0, false, "The same for the cockpit. Cabin room (Cockpit and mix) is the game's own, much shorter one."],
+		["ground", "Echo off the ground, outside", "%", 100.0, 0, false, "One very short echo (4 ms), as off the road below the car. Up: hollow, a bit like speaking into a tube. 0 = drier, more direct."],
 		["level", "Level control", "%", 100.0, 0, false, "Up: idle and part throttle come closer to full throttle. 0 = natural: a quiet idle, a loud pull."],
 		["drive", "Density (saturation)", "dB", 1.0, 1, false, "Up: louder, denser, squashed; high = distorted. 0 = clean."],
 	]],
@@ -108,6 +111,7 @@ const GROUPS: Array = [
 	["Free revving", "Neutral, or the clutch open.", [
 		["freeRise", "Revs per second that need full gas", "rpm/s", 1.0, 0, false, "Up: revving up sounds less strained, softer. Down: more punch."],
 		["freeHold", "Gas that holds the revs", "%", 100.0, 0, false, "Up: louder and harder while the revs stand still."],
+		["revSmooth", "Smooth small rev steps over", "ms", 1000.0, 0, false, "The game's revs climb in steps of about 23 rpm. Up: a slow squeeze of the trigger glides. 0 = every step is heard. Fast revving hardly changes."],
 	]],
 	["Idle", "Up to a little above idle speed.", [
 		["idleVolume", "Idle volume", "%", 100.0, 0, false, "Up: louder at idle."],

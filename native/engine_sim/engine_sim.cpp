@@ -191,10 +191,10 @@ const Method METHODS[] = {
     {"letter", 2, [](Core&, const double* a) -> double { const int i = static_cast<int>(a[0]), k = static_cast<int>(a[1]); if (i < 0 || i >= PARAMS) return 0;
         return k >= 0 && k < static_cast<int>(std::strlen(PARAM[i].name)) ? PARAM[i].name[k] : 0; }},
     // check(what, variant): selftest.h, without a thread: 0 the fixed run's hash, 1 runs that are not finite with a parameter at
-    // its end, 2 which was the first (2 i, + 1 = highest; after 1), 3 deviation of the sources' sum (dB)
+    // its end (0 with the room and without the smoothing it had at 818109a), 2 which was the first (2 i, + 1 = highest; after 1), 3 deviation of the sources' sum (dB)
     {"check", 2, [](Core&, const double* a) -> double { static int worst = -1; const int v = static_cast<int>(clampd(a[1], 1, VIPER_VARIANTS));
         switch (static_cast<int>(a[0])) {
-            case 0: return std::async(std::launch::async, [v] { flushDenormals(); auto e = std::make_unique<LiveEngine>(viper(v)); return selftest::run(*e).hash; }).get();
+            case 0: return std::async(std::launch::async, [v] { flushDenormals(); LiveCar was = viper(v); was.tuning.roomOut = 0.16; was.tuning.roomCab = 0.05; was.tuning.revSmooth = 0; auto e = std::make_unique<LiveEngine>(was); return selftest::run(*e).hash; }).get();
             case 1: return selftest::extremes(v, &worst); case 2: return worst; case 3: return selftest::sources(v); default: return 0; } }},
     // stat(k): 0 ready, 1 rpm now, 2 underruns, 3 frames lost, 4 lowest fill (frames), 5 CPU s, 6 audio s made, 7 lead (s),
     // 8 simulation threads alive (all engines), 9 how often it ran away and was made anew, 10 it broke before it could play;

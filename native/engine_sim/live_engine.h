@@ -20,6 +20,8 @@ struct LiveTuning {
     double cutDrop = 700;                     // the rpm sags this much in the cut and comes back: a fixed rpm is a held trumpet note
     double cutCatalyst = 60;                  // burns the cut cylinders' mixture before it can bang in the pipes
     double cutTopRasp = 0.35;                 // at most this share of the rasp is left near the redline while the limiter works
+    double revSmooth = 0.25;                  // clutch open: the game's rpm climbs in steps of 23 (256 pedal positions); small steps are smoothed over this time (s), fast revs hardly
+    double roomOut = 0, roomCab = 0, ground = 0.30;    // the simulator's own small room (off: the game has its reverb), its echo off the ground outside
     double freeRise = 6000, freeHold = 0.4;   // clutch open: rpm per second that needs full gas; share of the pedal that holds a speed
     // Idle. The game idles at 500 rpm in neutral (700 in gear): the firings lie at 21 / 42 Hz, hardly anything above 100 Hz,
     // next to inaudible on speakers. So the simulation does not go below idleRpm (the tachometer does), and up to idleTo
@@ -116,12 +118,14 @@ public:
     explicit LiveEngine(const LiveCar& base) : LiveEngine(base, valuesOf(base)) {}
     // The next state, reached over `glide` seconds. free: the clutch is open, the rpm runs without the car.
     void target(double rpm, double gas, bool cut, double glide, bool free) {
-        if (free && !cut && gas >= 0.05)                                 // the gas such a rise (or fall) of the rpm takes, not the pedal
+        opened = free && !cut && t.revSmooth > 0; revs = opened && gas >= 0.05;
+        if (opened) gas *= t.freeHold;                                   // the rise is added in block(), from the smoothed rpm
+        else if (free && !cut && gas >= 0.05)                                 // the gas such a rise (or fall) of the rpm takes, not the pedal
             gas = clampd(t.freeHold * gas + (glide > 0 ? (rpm - r1) / TICK / t.freeRise : 0), 0, 1);
         r1 = rpm; g1 = gas; c = cut; left = glide;
         if (glide <= 0) { r = r1; g = g1; }
     }
-    void snap() { r = r1; g = g1; left = 0; mix = cabin; go = gainOut; gc = gainCab; full0 = std::pow(10, t.drive / 20); kOut0 = std::pow(10, t.trimOut / 20); kCab0 = std::pow(10, t.trimCab / 20); }
+    void snap() { r = rs0 = r1; g = g1; rise = 0; left = 0; mix = cabin; go = gainOut; gc = gainCab; full0 = std::pow(10, t.drive / 20); kOut0 = std::pow(10, t.trimOut / 20); kCab0 = std::pow(10, t.trimCab / 20); }
 
     void block(float* o) {                                               // BLOCK stereo frames
         const double step = static_cast<double>(BLOCK) / RATE;
@@ -142,6 +146,13 @@ public:
         }
         if (left > 0) { const double k = std::min(1.0, step / left); r += (r1 - r) * k; g += (g1 - g) * k; left -= step; }
         else { r = r1; g = g1; }
+        const double raw_r = r, raw_g = g;                               // (r, g go on below as the engine gets them)
+        if (t.revSmooth > 0) {
+            const double err = r - rs0, tau = opened ? t.revSmooth / (1 + err * err / 3600) : 0.01, was = rs0;
+            rs0 = std::fabs(err) < 0.01 ? r : rs0 + err * (1 - std::exp(-step / tau)); r = rs0;
+            rise += ((revs ? (rs0 - was) / step / t.freeRise : 0) - rise) * (1 - std::exp(-step / 0.02));
+            g = clampd(g + (opened ? rise : 0), 0, 1);                    // the gas such a rise (or fall) of the rpm takes
+        } else rs0 = r;
         cutT = c ? cutT + step : 0;
         if (cutT >= period) { cutT -= period; period = t.cutPeriod * (1 + t.cutJitter * dice.bi()); }
         const bool cut = c && cutT < period * t.cutShare;
@@ -162,6 +173,8 @@ public:
         const double dm = step / std::max(1e-3, viewFade), mix1 = clampd(cabin, mix - dm, mix + dm);
         e.inCabin = cabin > 0.5;
         tap.record(e);
+        r = raw_r; g = raw_g;
+        for (Studio* s : {&out, &cab, &out2, &cab2}) { s->roomOut = t.roomOut; s->roomCab = t.roomCab; s->ground = t.ground; }
         auto hear = [&](Studio& mic, Ear& q, bool in, float* o) {
             q.at = 0; q.intake = in ? t.cabIntake : 1; q.block = in ? t.cabBlock : 1; q.bright = in ? 0 : t.bright * (1 - 0.7 * idle1); mic.render(q, o, BLOCK);
         };
@@ -235,5 +248,6 @@ private:
     double r = 700, g = 0, r1 = 700, g1 = 0, left = 0, soft = 0, burn = 1, cutT = 0, period = 0, sag = 0, mix = 0, go = 1, gc = 1, idle = 0, gLow = 0, env[2] = {}, liftGain[2] = {1, 1};
     double damp = 1, kDampTo = 1, kDamp0 = 1, kOut0 = 1, kCab0 = 1, full0 = 1;
     OnePole hi[4][2][2], lo[4][2], top[4][2][2];
+    double rs0 = 700, rise = 0; bool opened = false, revs = false;       // the smoothed rpm with the clutch open, the gas its rise takes
     bool c = false; Rng dice;
 };

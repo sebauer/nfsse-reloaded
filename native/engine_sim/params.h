@@ -40,7 +40,7 @@ static const Param PARAM[] = {
     TUNE(raspHz, 100, 20000), TUNE(raspSteep, 0, 1.5), TUNE(overrunRasp, 0, 1), TUNE(bright, 0, 5), TUNE(brightHz, 300, 6000),
     TUNE(bodyDb, -12, 18), TUNE(bodyOutDb, -12, 18), TUNE(bodyHz, 50, 600), TUNE(bodyQ, 0.2, 3), TUNE(level, 0, 1.6), TUNE(drive, 0, 24),
     TUNE(cutPeriod, 0.03, 0.3), TUNE(cutShare, 0.05, 0.95), TUNE(cutJitter, 0, 0.9), TUNE(cutDrop, 0, 2500), TUNE(cutCatalyst, 0, 60), TUNE(cutTopRasp, 0, 1),
-    TUNE(freeRise, 1000, 20000), TUNE(freeHold, 0, 1),
+    TUNE(freeRise, 1000, 20000), TUNE(freeHold, 0, 1), TUNE(revSmooth, 0, 0.6), TUNE(roomOut, 0, 0.6), TUNE(roomCab, 0, 0.6), TUNE(ground, 0, 0.8),
     TUNE(idleRpm, 450, 1400), TUNE(idleFrom, 500, 2500), TUNE(idleTo, 800, 5000), TUNE(idleVolume, 0, 4), TUNE(idleGas, 0, 0.6), TUNE(idleAir, 0, 3),
     TUNE(idleDrive, 0.05, 1), TUNE(idleEdge, 0, 8), TUNE(idleLow, -24, 12), TUNE(idleLowHz, 30, 200), TUNE(toneLo, 30, 400), TUNE(toneHi, 150, 2000),
     TUNE(floorOut, -50, -8), TUNE(floorCab, -50, -8), TUNE(floorMax, 0, 24), TUNE(idleTrimOut, -12, 12),

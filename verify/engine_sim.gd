@@ -157,7 +157,7 @@ func _lab() -> void:
 	var s := EngineSim.bare(); var same := true; var got := PackedStringArray()
 	for v in HASHES.size():
 		var h := int(s.call("check", 0.0, v + 1.0)); got.append(str(h)); same = same and h == HASHES[v]
-	_ok("untouched, every variant is the build of 818109a to the bit", same, "" if same else ", ".join(got))
+	_ok("with the room of then and unsmoothed revs, every variant is the build of 818109a to the bit", same, "" if same else ", ".join(got))
 	var n := int(s.call("check", 1.0, 5.0)); var first := int(s.call("check", 2.0, 5.0))
 	_ok("every parameter at both ends: finite", n == 0, "%d parameters" % EngineLab.names.size() if n == 0 else "%d ran away, first %s" % [n, EngineLab.names[first / 2]])
 	var sum := float(s.call("check", 3.0, 5.0))

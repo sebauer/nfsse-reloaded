@@ -8,3 +8,4 @@ Changed for NFSSE Reloaded (marked NFSSE in the file):
 - Engine::split / share: the exhaust's air noise and pops, the intake's air noise and the valves' clatter apart, for the sound lab;
 - EngineSpec::headerHz, headerGain, bankPan: constants made adjustable;
 - Studio::gainTap / gainUse: one recorder's level control can follow another's.
+- Studio::roomOut, roomCab, ground: the recorder's room and ground echo made adjustable.

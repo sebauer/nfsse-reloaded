@@ -554,6 +554,13 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
 - **Rev limiter** (Reloaded only, the game has no ignition cut): the spark off for half of each uneven period of about 90 ms, the
   rpm sags with it (`cutDrop`; a fixed rpm was a held trumpet note), the exhaust's rasp follows the combustion instead of
   the pedal (shock fronts of an engine that does not burn scratch) and the unburnt mixture does not bang.
+- **Small rev steps** (2026-12-28, the owner: a slow squeeze of the trigger in neutral climbs in jerks): with the clutch open the
+  game's rpm is redline x pedal / 256, steps of 23 rpm, and the gas the simulation gets is taken from the rise of the rpm, so
+  every step was a kick. Now small steps glide (`revSmooth`, 0.25 s, shorter the bigger the difference; a fast rev hardly lags)
+  and the gas follows the smoothed rise. Sound only, tachometer and physics untouched.
+- **No room of its own** (2026-12-28, the owner: "as if one stood somewhere odd, not in the game's world"): the simulator's
+  microphones sat in a small echoing room (about a second of decay). Off by default (`roomOut`, `roomCab`), the short echo off
+  the ground outside stays (`ground`). The game's tunnel reverb and Cabin room act as before.
 - **Threads and latency**: a thread of its own simulates 256-frame blocks up to 26.7 ms (`LEAD`) ahead of the audio thread,
   which only copies. WASAPI at 48 kHz takes 480 frames at a time: the lead never fell below 16 ms. A driver that
   takes more at once (Godot's Dummy driver) underruns a few times, each time the lead grows by 10.7 ms. An underrun fades out
