@@ -24,6 +24,10 @@ window/size/viewport_width=1600
 window/size/viewport_height=900
 window/dpi/allow_hidpi=false
 
+[physics]
+
+3d/physics_engine="Dummy"
+
 [rendering]
 
 lights_and_shadows/directional_shadow/size=16384

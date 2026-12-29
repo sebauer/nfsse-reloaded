@@ -967,7 +967,7 @@ Read only: the race is bit for bit the same with and without it. About 1.4 MB pe
   `fresh=1` when nothing has ticked yet) and `restart` (a new opponent or strength during the race) with the opponent's
   exact grid place, random states and settings; `green`, `go o0` (the AI released), `plan` (every plan change: from ->
   to, target, car, why; followed by a `#path` line), `contact` (impulse, crash), `recover o0`, `reset player` (R or left the
-  road), `finish`, `settings` (strength / rubber band / defend / knobs changed during the race). `#cand <tick> o0 ...`:
+  road), `finish`, `settings` (strength / rubber band / knobs changed during the race; logs before 2026-12-29 also carry `defend=`, a removed switch that was never used). `#cand <tick> o0 ...`:
   every decision of the tactics that had a choice, with its candidates (`AiTactics.cand_line`).
 - **Traffic** (with road traffic only; without it the log is as before): `#trf <tick> <car>;<car>...` after the tick's
   data line, every traffic car within 150 m (along the road) of any racer: `t<n>:<model>:<dir>:<lane>:<state>:<f>:<d>:<v>:<vd>:<offset>`
@@ -997,7 +997,7 @@ on the puppet) or a settings change is reported as the point after which it is n
 A single race as the game's (race type 2): the player and the 7 other cars (`main.FIELD_CARS` without the player's car,
 in the game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7), started by `--field`,
 `--opponents=A,B,...` (2 ... 7 cars; one is a duel as `--opponent=`) or "Configure Race…" → "Single race" (one
-strength, rubber band and defend setting for all). `main.set_field` builds it; with 0 or 1 opponent everything is the
+strength and rubber band setting for all). `main.set_field` builds it; with 0 or 1 opponent everything is the
 duel / time trial as before (checked: a duel drive log recorded with the code before this change replays bit for bit,
 `verify/replay_log.gd` "EXACT").
 

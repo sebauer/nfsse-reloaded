@@ -9,9 +9,8 @@
 ## Rubber band (AiDriver.rubber, `rubber`; race setup checkbox, `--norubber`): needs the player's car (`player`), whose
 ## place, speed and crash / finish state go to the driver every frame.
 ## Racecraft (ai_tactics.gd, AiDriver.rc): the player's car is the other car the driver avoids, passes, follows,
-## honks at (`defend`, race setup checkbox / `--nodefend`, is passed on but not used by the tactics yet); main.gd
-## plays the horn. Several opponents (link_field): every other car of the race is in its racecraft, the other
-## opponents' tactics are its peers (their published plans), and its decisions run on its own tick phase.
+## honks at; main.gd plays the horn. Several opponents (link_field): every other car of the race is in its racecraft,
+## the other opponents' tactics are its peers (their published plans), and its decisions run on its own tick phase.
 ## Grid place: `slot` and `racers` (TrackRoad.grid_node / grid_lateral; Head To Head: slot 6 of 2 racers).
 class_name Opponent
 extends Node3D
@@ -30,7 +29,6 @@ var rubber := true                 # rubber band (AiDriver.rubber) when there is
 var player: CarModel               # the player's car (main.gd); null = no rubber band
 var race_cars: Array = []          # CarModel: every car of the race, this one included (main.gd, per frame)
 var humans: Array = []             # CarModel: the human drivers' cars (the horn reacts to these only)
-var defend := AiTactics.DEFEND_DEFAULT   # racecraft: defend the inside before corners (race setup, --nodefend; not in the tactics yet)
 var skids: SkidMarks               # main.gd's skid marks (shared by every car); null: none
 var skid_key := "opp%d" % get_instance_id()   # this car's live strips in `skids` (never the player's key)
 var fx: CarParticles               # main.gd's particle effects (shared by every car, key skid_key); null: none
@@ -103,8 +101,7 @@ static func put(c: CarModel, r: TrackRoad, slot_: int, racers_: int, ahead := 0.
 	c.heading = s.heading; c.segment = s.segment
 	c.pos = s.pos + Vector2(0.0, ahead)
 	c.place_on_road()
-	c.prev_pos = c.pos; c.prev_heading = c.heading; c.prev_height = c.height; c.prev_road_height = c.road_height
-	c.prev_pitch = c.pitch; c.prev_roll = c.roll
+	c.snap_prev()
 
 ## A new road (null = the test ground: the opponent is hidden and stands).
 func set_road(r: TrackRoad) -> void:
@@ -147,7 +144,7 @@ func prepare() -> void:
 	ai.traffic_on = traffic != null and traffic.active
 	if traffic != null and traffic.active: traffic.ai_view(ai.rc, others, car.segment)
 	else: ai.rc.others = others
-	ai.rc.players = humans; ai.rc.defend = defend
+	ai.rc.players = humans
 	var peers := {}
 	for o: Opponent in field:
 		if o != self and o.road != null: peers[o.car] = o.ai.rc

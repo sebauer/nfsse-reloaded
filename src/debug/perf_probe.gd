@@ -79,8 +79,7 @@ func place() -> bool:
 		left -= d; n = road.node(n + 1)
 	car.segment = n
 	car.place_on_road(); car.set_speed(speed)
-	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	car.prev_pitch = car.pitch; car.prev_roll = car.roll
+	car.snap_prev()
 	return true
 
 ## After the frame was set up (end of main.gd _process).

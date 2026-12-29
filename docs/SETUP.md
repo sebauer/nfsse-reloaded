@@ -153,7 +153,7 @@ then full throttle straight on until the shot; race screenshots, e.g. the result
 clock 310; docs/AI_DRIVER.md), `--field` (a single race: the 7 cars other than the player's as AI opponents, in the
 game's car order TSUPRA, LDIABL, P911, CZR1, F512TR, DVIPER, ANSX, MRX7, on the game's staggered grid, the player last;
 docs/AI_DRIVER.md "Full field"), `--opponents=<CAR>,<CAR>,...` (the same with these 2 ... 7 cars in this order; one car
-= `--opponent=`), `--strength=`, `--norubber` and `--nodefend` apply to every opponent, `--traffic=<n>` (road traffic on
+= `--opponent=`), `--strength=` and `--norubber` apply to every opponent, `--traffic=<n>` (road traffic on
 the open roads, cars per km and direction, 0 ... 20, 0 = off; default 4, headless runs 0; race setup and panel Driving → "Road traffic";
 docs/TRAFFIC.md, also `--trafficseed=`, `--trafficscene=`, `--shotwhen=`, `--lat=` for screenshots there), `--laps=<n>` (circuits: laps of
 a race, 1 ... 16, default 2; as the race setup's "Laps"; free driving has no lap limit; docs/PORT_STATUS.md "Laps and the

@@ -242,7 +242,7 @@ flicker probe on plants, LOD checks, owner's drive test.
 - `verify/remastered_lod.gd -- --track=<T> --remastered`: dissolve distances, ranges and boxes, impostor fit.
 - `verify/impostor_parity.gd` (window): model vs card brightness under several sun directions.
 - `verify/prop_anim.gd --check`: animated/knockable props.
-- `verify/flicker_probe.gd` + `verify/flicker.py` (`--flicker`, window): frame-to-frame instability of a still
+- `src/debug/flicker_probe.gd` + `src/debug/flicker.py` (`--flicker`, window): frame-to-frame instability of a still
   picture per suspect; report hard-flicker share (>24 levels), measure with wind off.
 - `--perf` (perf_probe.gd, window): per-part GPU/CPU ms, draw calls, primitives; `--perfsize=5120x1440`.
 - Inspection camera: `I` in game; `--inspect=<dist>,<yaw>,<pitch>[,<fov>] --inspectat=…`, `--inspectpose=…`.

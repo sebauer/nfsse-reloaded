@@ -245,16 +245,25 @@ var prev_crash_basis := Basis()
 var crash_pos := Vector3.ZERO       # car position (body centre - half height x up), this tick and the last one
 var prev_crash_pos := Vector3.ZERO
 
-func load_pbs(car: Dictionary) -> void:
+const PBS_KEYS := ["mass", "mass_front", "mass_rear", "front_drive", "brake_front", "weight_transfer",
+		"brake_max_low", "brake_max_high", "drag", "top_speed", "efficiency", "wheelbase",
+		"rpm_per_mps", "final_drive", "wheel_radius", "slip_cap", "redline", "idle",
+		"grip_front", "grip_rear", "lat_max", "drive_scale", "shift_ticks", "rev_drop_free",
+		"rev_rise_free", "rev_drop", "rev_rise", "engine_brake"]
+const PBS_TABLES := ["gear_ratio", "gear_torque", "torque", "curve_front", "curve_rear"]
+
+## Loads a car (PBS JSON as pbs.py exports it). An invalid dictionary (pbs_problems) is rejected with push_error and
+## the model keeps its previous data unchanged: returns false; true when loaded.
+func load_pbs(car: Dictionary) -> bool:
+	var bad := pbs_problems(car)
+	if not bad.is_empty():
+		push_error("CarModel: car %s rejected: %s" % [str(car.get("_name", "?")), "; ".join(bad)])
+		return false
 	pbs = car
 	car_name = car.get("_name", "car")
 	model_box = CarMesh.box_size(car_name)
 	p = {}
-	for k in ["mass", "mass_front", "mass_rear", "front_drive", "brake_front", "weight_transfer",
-			"brake_max_low", "brake_max_high", "drag", "top_speed", "efficiency", "wheelbase",
-			"rpm_per_mps", "final_drive", "wheel_radius", "slip_cap", "redline", "idle",
-			"grip_front", "grip_rear", "lat_max", "drive_scale", "shift_ticks", "rev_drop_free",
-			"rev_rise_free", "rev_drop", "rev_rise", "engine_brake"]:
+	for k in PBS_KEYS:
 		p[k] = float(car[k])
 	# automatic gearbox: upshift rpm per forward gear, PBS 0x294 (older JSON exports: from the raw bytes)
 	var sr: Array = car.get("shift_rpm", [])
@@ -290,6 +299,35 @@ func load_pbs(car: Dictionary) -> void:
 	tc_pbs = _raw_i32(car, 0x338, int(float(car.get("unk_338", 0.0)) * 65536.0)) > 0
 	_crash_setup(car)
 	reset()
+	return true
+
+## What makes a car dictionary unusable for load_pbs ("" each: key = value, why); empty = fine. Every PBS_KEYS value a
+## finite number, the tables present as arrays, and the values the model divides by safe: mass (1/mass, 0x014), the
+## axle masses' sum (front_share), wheel_radius (the torque table's conversion), wheelbase (weight transfer, yaw
+## inertia), drive_scale (65536 / drive_scale at 0x40ff6; at least 128 so that the rally mode's half, >> 6 in _engine,
+## still gives an engine force), and the crash entry's mass and inertia when given (1 / both in CrashBody).
+static func pbs_problems(car: Dictionary) -> PackedStringArray:
+	var bad := PackedStringArray()
+	for k: String in PBS_KEYS:
+		if not car.has(k): bad.append("%s missing" % k); continue
+		var v: Variant = car[k]
+		if not (v is float or v is int) or not is_finite(float(v)): bad.append("%s = %s: not a finite number" % [k, str(v)])
+	for k: String in PBS_TABLES:
+		if not car.get(k) is Array or (car[k] as Array).is_empty(): bad.append("%s = %s: not a table" % [k, str(car.get(k))])
+	if not bad.is_empty(): return bad
+	for k: String in ["mass", "wheel_radius", "wheelbase"]:
+		if float(car[k]) <= 0.0: bad.append("%s = %s: must be > 0" % [k, str(car[k])])
+	if float(car.mass_front) + float(car.mass_rear) <= 0.0:
+		bad.append("mass_front + mass_rear = %s: must be > 0" % str(float(car.mass_front) + float(car.mass_rear)))
+	if int(float(car.drive_scale) * 0.5) >> 6 < 1: bad.append("drive_scale = %s: must be >= 128" % str(car.drive_scale))
+	var c: Variant = car.get("crash", {})
+	if c is Dictionary:
+		for k: String in ["mass", "inertia"]:
+			if (c as Dictionary).has(k):
+				var v: Variant = c[k]
+				if not (v is float or v is int) or not is_finite(float(v)) or float(v) <= 0.0:
+					bad.append("crash.%s = %s: must be a finite number > 0" % [k, str(v)])
+	return bad
 
 ## A signed dword of the PBS from the JSON's raw hex dump (fallback without the dump).
 func _raw_i32(car: Dictionary, off: int, fallback: int) -> int:
@@ -347,12 +385,20 @@ func reset() -> void:
 		var s := track.start(START_NODE, track.grid_lateral(TrackRoad.GRID_PLAYER_SLOT, START_NODE))
 		heading = s.heading; segment = s.segment; pos = s.pos
 		place_on_road()
-	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height; prev_pitch = pitch; prev_roll = roll
+	snap_prev()
 	_update_limits(0.0)
 	if not p.is_empty():
 		# the car init (0x3fcaf) leaves the surface out: only the first tick sees these
 		lim_front = G * _share(true) * _mode("grip_front")
 		lim_rear = G * _share(false) * _mode("grip_rear")
+
+## After a teleport (reset, grid place, recovery, the end of a crash, a placed traffic car): the previous tick's state
+## = the current one, so the drawing between ticks starts from the new place (no slide from the old one, no hanging
+## wheels or landing bump from a stale road height). Drawing only: the tick takes its own prev_* over.
+func snap_prev() -> void:
+	prev_pos = pos; prev_heading = heading; prev_height = height; prev_road_height = road_height
+	prev_pitch = pitch; prev_roll = roll
+	prev_shake_pitch = shake_pitch; prev_shake_roll = shake_roll; prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
 
 ## Drive on a virtual road (null = flat ground) and go to its start.
 func set_track(t: TrackRoad) -> void:
@@ -877,6 +923,10 @@ func _steer_keys(dir: int) -> void:
 			if dir == 0: st /= 2.0
 	steer = move_toward(steer, target, st)
 
+const STEER_DEAD_STEPS := 3.0                          # of the STEER_STEPS: the joystick's dead zone (0x4e0b8)
+const STEER_DEAD_ZONE := STEER_DEAD_STEPS / STEER_STEPS  # analog_target is 0 up to this |x| (3/35); main.gd: a stick
+                                                         # inside it does not take the steering over from the keys
+
 ## Steering angle (units, + = left) for the analog position x (-1..1, + = left as everywhere in Reloaded), applied
 ## directly (Reloaded deviation, see steer_analog). The game's joystick (0x4e0b8 / 0x4853c) has 32 steps per side
 ## (x x 35, 3 of them dead zone) and the angle table 0xc538 (the Enhanced patch "analog" interpolates inside a step);
@@ -885,8 +935,8 @@ func _steer_keys(dir: int) -> void:
 ## joystick angle). Unlike the game it is 0 at the centre (the game's step 0 is +0.2 units, slightly right).
 func analog_target(x: float) -> float:
 	var pv := absf(clampf(x, -1.0, 1.0)) * STEER_STEPS
-	if pv <= 3.0: return 0.0
-	var w := (pv - 3.0) / (STEER_STEPS - 3.0) * 33.0        # 0 = dead zone edge (angle 0), k = T[k - 1]
+	if pv <= STEER_DEAD_STEPS: return 0.0
+	var w := (pv - STEER_DEAD_STEPS) / (STEER_STEPS - STEER_DEAD_STEPS) * 33.0   # 0 = dead zone edge (angle 0), k = T[k - 1]
 	var k := mini(int(w), 32)
 	var a0: float = 0.0 if k == 0 else STEER_TABLE[k - 1]
 	var a := lerpf(a0, STEER_TABLE[mini(k, 32)], w - float(k))
@@ -946,6 +996,7 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	race_tick += 1
 	if crashed and track != null:
 		_crash_tick()
+		_finite_guard()
 		ticked.emit()
 		return
 	var dt := 1.0 / TICK
@@ -1127,7 +1178,21 @@ func _tick(throttle: float, brake: float, steer_in: float, shift := 0) -> void:
 	dbg["ax"] = ax; dbg["ay"] = ay; dbg["lim_f"] = lim_front; dbg["lim_r"] = lim_rear
 	dbg["drive"] = drive
 	sound_pedal = pedal; accel_lat = ay
+	_finite_guard()
 	ticked.emit()
+
+## After a tick (normal or crash): a non-finite place, velocity, heading or height (a bad value got in somewhere) is
+## reported and the car reset() to its start, instead of NaN spreading into the drawing, the collisions and the AI.
+## Only reads while everything is finite.
+func _finite_guard() -> void:
+	if pos.is_finite() and vel.is_finite() and is_finite(heading) and is_finite(height): return
+	var bad := PackedStringArray()
+	if not pos.is_finite(): bad.append("pos %s" % str(pos))
+	if not vel.is_finite(): bad.append("vel %s" % str(vel))
+	if not is_finite(heading): bad.append("heading %s" % str(heading))
+	if not is_finite(height): bad.append("height %s" % str(height))
+	push_error("CarModel: car %s non-finite after tick %d (%s): reset" % [car_name, race_tick, ", ".join(bad)])
+	reset()
 
 ## Body lean (0x41285, after the integration): with v_long + v_lat > 0.1 m/s (signed sum) each lean moves
 ## half way (truncated) to -(acceleration x gain), roll from +0x411 x PBS 0x2d4, pitch from +0x415 x PBS
@@ -1467,7 +1532,7 @@ func _crash_start(side: int, m: float, fence: int, h: float) -> void:
 	_crash_body()
 	# 0x78204: the kick, w += k0 x right - k1 x up + kb x back
 	crash.w += (crash.m0 * k0 - crash.m1 * k1 + crash.m2 * kb) / 65536.0
-	_crash_begin()
+	_crash_begin(height)          # inside _tick before _vertical: `height` is still the previous tick's
 
 ## 0x1cbb0: the body from the car (position raised by the half height along its up axis, velocity with vy, the
 ## yaw rate as angular velocity about the vertical, matrix from heading, roll and pitch), timer 300.
@@ -1479,11 +1544,14 @@ func _crash_body() -> void:
 	crash.pos += crash.m1 * crash.half.y
 	crash.timer = CrashBody.TIMER
 
-## The car is in the crash mode from now on (after _crash_body and the kick).
-func _crash_begin() -> void:
+## The car is in the crash mode from now on (after _crash_body and the kick). `prev_y`: the height of the
+## previous tick (the drawn pose the crash's drawing starts from).
+func _crash_begin(prev_y: float) -> void:
 	crashed = true; crash_count += 1; crash_seg = segment
-	crash_basis = crash.reloaded_basis(); prev_crash_basis = crash_basis
-	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y); prev_crash_pos = crash_pos
+	crash_basis = crash.reloaded_basis()
+	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y)
+	prev_crash_pos = Vector3(prev_pos.x, prev_y, prev_pos.y)
+	prev_crash_basis = Basis(Vector3.UP, prev_heading) * Basis(Vector3.RIGHT, -(prev_pitch + prev_shake_pitch)) * Basis(Vector3.BACK, prev_roll + prev_shake_roll)
 
 ## Reloaded's car-to-car crash (car_collision.gd, CarCollision.CRASH_IMPULSE): into the crash mode like a wall
 ## crash, but the kick comes from the hit instead of the game's fixed one (0x1e838: w x 0.35, w += -3.85 x road
@@ -1496,7 +1564,7 @@ func crash_hit(n: Vector2) -> void:
 	var nb := CrashBody.to_body(Vector3(n.x, 0.0, n.y))
 	crash.w = crash.w * CarCollision.KICK_KEEP_W + Vector3.UP.cross(nb) * CarCollision.KICK_W
 	crash.vel.y += CarCollision.KICK_UP
-	_crash_begin()
+	_crash_begin(prev_height)     # after all ticks: prev_height is the previous tick's
 
 ## Road frame of the crash (0x7dbd8, body space, fixed point as in the game: CrashBody.road_frame): node point,
 ## its right vector, forward to the next node and up = forward x right (TRI space).
@@ -1629,8 +1697,7 @@ func _crash_reset(f: Dictionary, ns: int) -> void:
 	crashed = false; crash_end = 2
 	place_on_road()
 	vel = Vector2.ZERO; vy = 0.0; yaw = 0.0; speed_est = 0.0
-	prev_pos = pos; prev_heading = heading; prev_height = height; prev_pitch = pitch; prev_roll = roll
-	prev_lean_pitch = lean_pitch; prev_lean_roll = lean_roll
+	snap_prev()
 
 # compatibility with the Reloaded UI
 var vx: float:

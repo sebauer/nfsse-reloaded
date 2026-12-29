@@ -849,7 +849,7 @@ stays the default until the temporal modes are judged in motion.
 #### Flicker of a still picture (2026-12-17)
 
 With FSR 2 the picture shimmers while the camera stands still (CL1, `--remastered`). Measured with the flicker probe
-(verify/flicker_probe.gd + verify/flicker.py, main.gd `--flicker`, verify/README.md): the car is held at `--seg`,
+(src/debug/flicker_probe.gd + src/debug/flicker.py, main.gd `--flicker`, verify/README.md): the car is held at `--seg`,
 the HUD hidden; per state 90 frames to settle, then 32 consecutive frames are grabbed and each pixel's change from
 frame to frame is measured (grey levels 0 ... 255): the mean, and the share of changes above 24 levels (hard
 flicker: a pixel toggling between leaf and sky). One suspect is changed at a time, each right after a base

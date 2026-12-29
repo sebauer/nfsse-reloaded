@@ -52,7 +52,7 @@ var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): p
                             # --fxbench=145,265, docs/GRAPHICS.md "Performance")
 var bench_ticks := Vector2i(-1, -1)
 var perf: PerfProbe          # --perf: the render cost probe (perf_probe.gd), null without
-var flicker: FlickerProbe    # --flicker: the flicker probe (verify/flicker_probe.gd), null without
+var flicker: FlickerProbe    # --flicker: the flicker probe (src/debug/flicker_probe.gd), null without
 var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
                             # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
                             # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
@@ -177,7 +177,6 @@ var shot_when := ""                    # --shotwhen=pass|queue: with --shot, sho
                                        # passes on the oncoming lane / when two traffic cars stand in a queue
 var lockstep := false                  # this frame: player and opponents ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
-var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var loading: Loading                   # the loading overlay and the steps of a load (loading.gd, run_load)
 var load_stepped := DisplayServer.get_name() != "headless"   # loads yield between their steps (--loadsteps forces it headless)
@@ -197,7 +196,7 @@ var drivelog_on := false               # logging: into drivelog_buf, to drivelog
 var drivelog_path := ""                # absolute path of the file being written
 var drivelog_buf := PackedStringArray()
 var drivelog_tick := 0                 # ticks since the log was started
-var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input and shift key of the frame (_simulate)
+var drivelog_in := [0.0, 0.0, 0.0, 0]  # throttle, brake, steer input of the frame, shift key of the tick (_simulate, _tick_shift)
 var drivelog_check: CheckBox
 # with opponents also their state, racecraft's plan and the player against it per tick, '#ev' event lines, '#path' snapshots
 # of the planned path, and markers (key Q: '#mark'); verify/replay_log.gd rebuilds the race from it (docs/AI_DRIVER.md
@@ -431,6 +430,12 @@ const PARAMS := [
 
 
 func _ready() -> void:
+	# Godot hands _process at most max_physics_steps_per_frame physics steps of time (8 / 60 = 0.133 s): the only cap of
+	# the car ticks one frame catches up after a stall (_simulate). push_error, not assert: it must show in release too.
+	if float(Engine.max_physics_steps_per_frame) / Engine.physics_ticks_per_second > 0.15:
+		push_error("main.gd: max_physics_steps_per_frame %d / physics_ticks_per_second %d = %.3f s > 0.15 s: a stalled frame catches up that many car ticks at once" % [
+			Engine.max_physics_steps_per_frame, Engine.physics_ticks_per_second,
+			float(Engine.max_physics_steps_per_frame) / Engine.physics_ticks_per_second])
 	_setup_input()
 	_build_world()
 	snd = CarSound.new(); snd.name = "sound"; body.add_child(snd); snd.attach(car)   # stays when the body is rebuilt
@@ -522,7 +527,6 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
 		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
-		if a == "--nodefend": defend = false                                                 # the opponent does not defend (racecraft)
 		if a == "--nolazy": AiDriver.lazy_default = false                                    # the opponent always on its line (no lazy line)
 	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
@@ -530,8 +534,8 @@ func _ready() -> void:
 			await _warm_car(a.substr(11).to_upper(), strength, rubber_band, 0, 1)   # stepped load: its AI parts first
 			_add_opponent(a.substr(11).to_upper(), strength)
 		# a single race: the 7 cars other than the player's (FIELD_CARS) or the listed ones, on the staggered grid
-		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
-		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
+		if a == "--field": await set_field(field_cars(), strength, rubber_band)
+		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_launch >= 0: car.start_in_gear = false; car.reset(); _player_grid()   # --launch: from N (after --shot / --clip)
 	for a in OS.get_cmdline_user_args():
@@ -544,7 +548,7 @@ func _ready() -> void:
 			if shot_speed > 0.0: perf.speed = shot_speed
 			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true
 			if shot_stand: shot_speed = 0.0
-		if a == "--flicker" or a.begins_with("--flicker="):   # the flicker probe (verify/flicker_probe.gd); with --seg
+		if a == "--flicker" or a.begins_with("--flicker="):   # the flicker probe (src/debug/flicker_probe.gd); with --seg
 			flicker = FlickerProbe.new(self); flicker.seg = maxi(shot_seg, 0)
 			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true; shot_speed = 0.0
 	if bench_ticks.y >= 0:
@@ -686,7 +690,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road :
 	opponents.append(o)
 	o.car_id = id; o.strength = strength
 	o.race_start = race_start; o.skids = skids; o.fx = fx
-	o.player = car; o.rubber = rubber_band; o.defend = defend; o.traffic = traffic
+	o.player = car; o.rubber = rubber_band; o.traffic = traffic
 	o.restarted.connect(_drivelog_restart.bind(o))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(o.apply_sky)
 	var note := o.load_car(data)
@@ -717,17 +721,17 @@ func field_cars(pc := "") -> Array:
 	return out
 
 ## A single race (race setup "Single race", --field, --opponents=): the opponents `ids` (car 1 ... 7 of the race, at
-## most 7) with one strength, rubber band and defending for all, on the staggered grid of the EXE (Opponent.FIELD_SLOTS:
+## most 7) with one strength and rubber band for all, on the staggered grid of the EXE (Opponent.FIELD_SLOTS:
 ## car k on slot FIELD_SLOTS[k], node 32 - 2 x slot; the player on slot 7, node 18). An existing field with the same
 ## cars in the same order is kept (new strength / rubber band as set_opponent). 0 or 1 id: as set_opponent.
-func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+func set_field(ids: Array, strength: float, rubber := true) -> void:
 	if ids.size() > 7: ids = ids.slice(0, 7)
 	if ids.size() <= 1:
-		await set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber, defend_); return
+		await set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber); return
 	var same := ids.size() == opponents.size()
 	for k in opponents.size():
 		if same and (opponents[k] as Opponent).car_id != ids[k]: same = false
-	rubber_band = rubber; defend = defend_
+	rubber_band = rubber
 	# a stepped load (run_load): every car's AI parts first, a frame drawn between them (nothing when not stepping)
 	for k in ids.size(): await _warm_car(ids[k], strength, rubber, k, ids.size())
 	if not same:
@@ -740,9 +744,9 @@ func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics
 		var o: Opponent = opponents[k]
 		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = racers
 		if not same or o.strength != strength or o.rubber != rubber or o.road != road:
-			o.strength = strength; o.rubber = rubber; o.defend = defend; o.set_road(road)
+			o.strength = strength; o.rubber = rubber; o.set_road(road)
 		else:
-			o.defend = defend; o.ai.rc.defend = defend; o.restart()
+			o.restart()
 	_player_grid(); cam_heading = car.heading; cam_seg = car.segment
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	_sync_rubber_panel()
@@ -754,22 +758,19 @@ func _player_grid() -> void:
 	if road == null or opponents.size() < 2: return
 	Opponent.put(car, road, TrackRoad.GRID_PLAYER_SLOT, 1 + opponents.size())
 
-## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
-## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
-## same, else replaced.
-func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength` and the rubber band on / off
+## (`rubber`); an existing one is kept (new strength / rubber band) if the car is the same, else replaced.
+func set_opponent(id: String, strength: float, rubber := true) -> void:
 	if id != "": await _warm_car(id, strength, rubber, 0, 1)   # a stepped load (run_load): its AI parts first
 	if opponents.size() > 1 or (opponent != null and (id == "" or id != opponent.car_id)):
 		var field := opponents.size() > 1
 		_clear_opponents()
 		if field: car.reset(); cam_heading = car.heading; cam_seg = car.segment   # off the staggered grid
 	if id == "": _sync_rubber_panel(); return
-	rubber_band = rubber; defend = defend_
+	rubber_band = rubber
 	if opponent == null: _add_opponent(id, strength)
 	elif opponent.strength != strength or opponent.rubber != rubber:
-		opponent.strength = strength; opponent.rubber = rubber; opponent.defend = defend; opponent.set_road(road)
-	else:
-		opponent.defend = defend; opponent.ai.rc.defend = defend
+		opponent.strength = strength; opponent.rubber = rubber; opponent.set_road(road)
 	_sync_rubber_panel()
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
@@ -782,8 +783,7 @@ func _start_at(seg: int) -> void:
 	car.place_on_road()      # height, pitch and roll from the road plane, as at the race start
 	car.heading -= shot_crash   # --crashangle: turned towards the right wall (a crash with --speed=180)
 	car.set_speed(shot_speed)
-	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	car.prev_pitch = car.pitch; car.prev_roll = car.roll
+	car.snap_prev()
 	race_end.reset(car); race_start.reset(car)
 	race.start_mid(car)          # a start mid-lap: no time for its first lap
 	cam_heading = car.heading; cam_seg = car.segment
@@ -794,8 +794,7 @@ func _start_at(seg: int) -> void:
 		var oc: CarModel = opponents[0].car
 		var os_ := road.start(road.node(n + shot_opp_ahead), road.verge_r[n] * 0.5)
 		oc.reset(); oc.heading = os_.heading; oc.segment = os_.segment; oc.pos = os_.pos; oc.place_on_road()
-		oc.prev_pos = oc.pos; oc.prev_heading = oc.heading; oc.prev_height = oc.height; oc.prev_road_height = oc.road_height
-		oc.prev_pitch = oc.pitch; oc.prev_roll = oc.roll
+		oc.snap_prev()
 		opponents[0].ai.start_here()
 		if opponents[0].lights != null: opponents[0].lights.auto_reset()
 	post.adapted = NAN                               # the eye adaptation from the new place at once
@@ -2542,7 +2541,11 @@ func _on_car_selected(i: int) -> void:
 	var data = JSON.parse_string(txt)
 	if typeof(data) != TYPE_DICTIONARY:
 		status.text = "Cannot read JSON: " + car_files[i]; return
-	car.load_pbs(data)
+	if not car.load_pbs(data):          # invalid values (CarModel.pbs_problems, in the log): the previous car stays
+		status.text = "Invalid car values in %s (see the log); %s kept" % [car_files[i], car.car_name]
+		var prev := car_files.find(car.car_name + ".json")
+		if prev >= 0: car_select.select(prev)
+		return
 	cam_heading = car.heading
 	crash_cam.eye_y = float(car.pbs.get("menu_36c", 0.9))   # modes 0 and 10 (0x147be / 0x147c4)
 	_sync_sliders()
@@ -2584,7 +2587,10 @@ func _export() -> void:
 	var c := car.to_pbs()
 	if c.is_empty(): status.text = "No PBS car loaded."; return
 	var path := GamePaths.car_json(car.car_name + "_tuned")
-	var f := FileAccess.open(path, FileAccess.WRITE); f.store_string(JSON.stringify(c, " "))
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		status.text = "Cannot write %s (error %d)" % [ProjectSettings.globalize_path(path), FileAccess.get_open_error()]; return
+	f.store_string(JSON.stringify(c, " "))
 	f.close()
 	status.text = "Written: %s\npython3 toolkit/nfsse/pbs.py build gamedata/cars/%s_tuned.json %s.PBS" % [
 		ProjectSettings.globalize_path(path), car.car_name, car.car_name]
@@ -2595,18 +2601,18 @@ func _input_axis() -> Array:
 	var st := Input.get_action_strength("left") - Input.get_action_strength("right")
 	# steering and pedal devices: keys (the game's ramps, 0x483e4 / 0x48990) or the gamepad (Reloaded: direct analog input,
 	# CarModel.steer_analog / pedal_analog, no ramp); per input the last device used wins
-	if st != 0.0: steer_pad = false
+	var pads := Input.get_connected_joypads()
+	var sd := steer_device(st, -Input.get_joy_axis(pads[0], JOY_AXIS_LEFT_X) if pads.size() > 0 else 0.0, steer_pad,
+		pads.size() > 0)
+	steer_pad = sd[0]; st = sd[1]
 	if thr != 0.0 or brk != 0.0: pedal_pad = false
-	if Input.get_connected_joypads().size() > 0:
-		var j := Input.get_connected_joypads()[0]
-		var ax := -Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
-		if abs(ax) > 0.05: steer_pad = true
-		if steer_pad: st = ax
+	if pads.size() > 0:
+		var j := pads[0]
 		var tr := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT); var tl := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
 		if thr == 0.0 and brk == 0.0 and (tr > 0.05 or tl > 0.05): pedal_pad = true
 		if pedal_pad: thr = tr; brk = tl
 	else:
-		steer_pad = false; pedal_pad = false
+		pedal_pad = false
 	if shot_frames >= 0 and shot_seg >= 0:   # screenshot on a track segment: short run, straight on
 		var go := shot_frames - shot_go
 		thr = 1.0 if go >= 0 and (go < 60 or shot_go > 0) and not shot_stand and not shot_brake else 0.0; st = shot_steer; steer_pad = false; pedal_pad = false
@@ -2624,6 +2630,17 @@ func _input_axis() -> Array:
 		thr = 1.0; st = 0.6 if shot_frames > 240 and shot_launch < 0 else 0.0; steer_pad = false; pedal_pad = false
 	car.steer_analog = steer_pad; car.pedal_analog = pedal_pad
 	return [thr, brk, st]
+
+## Which device steers (`_input_axis`): `key` = the keys' axis (left - right), `pad` = the stick's x (+ = left), `was` =
+## the stick steered before (steer_pad), `connected` = a gamepad is there. The last device used wins: a key turns the
+## stick off, a stick outside the steering curve's dead zone (CarModel.STEER_DEAD_ZONE, below it the angle is 0 anyway)
+## turns it on and wins over a key held at the same time; inside the dead zone the stick keeps what it had. Returns
+## [steer_pad, the steering input]; no gamepad: the keys.
+static func steer_device(key: float, pad: float, was: bool, connected: bool) -> Array:
+	if not connected: return [false, key]
+	var on := was and key == 0.0
+	if absf(pad) > CarModel.STEER_DEAD_ZONE: on = true
+	return [on, pad if on else key]
 
 var cam_heading := 0.0       # camera heading (camera struct +0x78), follows the car's heading
 var cam_mode := 3            # game camera mode = index into GAME_CAMS; GAME_CAMS.size() = the old Reloaded camera
@@ -2647,6 +2664,7 @@ var look_back_hold := false  # --lookback: look back as if B were held (screensh
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
 var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
+var shift_latch := 0         # Reloaded: a shift key press (2 = up, 1 = down) not yet seen by a tick (shift_for_tick)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control
 var tc_check: CheckBox
@@ -2676,6 +2694,11 @@ func _simulate(dt: float) -> void:
 	# shift key held (the car acts on a new press, 0x48714): 1 = down (Z), 2 = up (A)
 	var shift := 2 if Input.is_action_pressed("shift_up") else (1 if Input.is_action_pressed("shift_down") else 0)
 	if shot_launch >= 0 and car.race_tick >= shot_launch and car.race_tick < shot_launch + 4: shift = 2   # --launch
+	# Reloaded: a press is latched until a tick sees it (the level alone loses a tap between two 30 Hz ticks); the newest
+	# press wins, up over down in the same frame as for the level
+	if Input.is_action_just_pressed("shift_up"): shift_latch = 2
+	elif Input.is_action_just_pressed("shift_down"): shift_latch = 1
+	var latch_due := true        # only the frame's first tick takes the latch (_tick_shift)
 	var resets := race_end.void_resets
 	if Input.is_action_just_pressed("mark"): drivelog_mark()
 	drivelog_in = [i[0], i[1], i[2], shift]
@@ -2696,7 +2719,8 @@ func _simulate(dt: float) -> void:
 		var nt := 0
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
-			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			race_end.tick_one(car, i[0], i[1], i[2], _tick_shift(shift, latch_due))
+			latch_due = false
 			_rumble_tick()
 			for o: Opponent in ops: o.ai.tick()
 			if traffic.active: traffic.tick(car, _race_cars())   # the road traffic after the racers (traffic.gd)
@@ -2712,7 +2736,8 @@ func _simulate(dt: float) -> void:
 		car._acc += dt
 		while car._acc >= 1.0 / CarModel.TICK:
 			car._acc -= 1.0 / CarModel.TICK
-			race_end.tick_one(car, i[0], i[1], i[2], shift)
+			race_end.tick_one(car, i[0], i[1], i[2], _tick_shift(shift, latch_due))
+			latch_due = false
 			_rumble_tick()
 			_race_tick()
 	# the car left the road: the rest of the reset (camera, HUD); with an opponent only the player is put back
@@ -2731,6 +2756,37 @@ func _simulate(dt: float) -> void:
 	if rumble_shift >= 0.0: rumble.shift(rumble_shift)
 	rumble_landed = false; rumble_landing = 0.0; rumble_shift = -1.0; rumble_gate = false
 	rumble.update(car, dt)
+
+## The shift key of the next player tick: the frame's level, on the frame's first tick (`latch_due`) with the latched
+## press (shift_for_tick); also the drive log's shift_key column (the value the tick gets, before the countdown's gate).
+func _tick_shift(level: int, latch_due: bool) -> int:
+	var d := shift_for_tick(level, shift_latch, car.shift_key_prev, race_start.counting(), latch_due)
+	shift_latch = d.y
+	drivelog_in[3] = d.x
+	return d.x
+
+## Reloaded's shift latch (the input layer in front of the port; CarModel._shift_keys, 0x48714, acts on a change of the
+## key value between two ticks): `level` = the key held now (0 none, 1 down, 2 up), `latch` = a press since the last
+## tick that took it, `prev` = the key value the car's last tick saw (CarModel.shift_key_prev), `gated` = the countdown
+## (RaceStart.gate_shift: no press reaches the car), `first` = the frame's first tick (only it takes the latch; a later
+## one gets the level, and when the level is the latched key's change itself, the latch is spent with it). Returns (the
+## tick's key value, the latch afterwards):
+## - no latch, or the countdown: the level; the latch is dropped (a press in the countdown never shifts, not at green).
+## - the pressed key still held: the level; it is the press's change unless the last tick saw that key too (pressed
+##   again between two ticks): then 0 for this tick and the latch kept, so the next frame's first tick has the change.
+## - no key held: the latch (a tap between two ticks); if the last tick saw that key, 0 and the latch kept as above.
+## - the other key held: the latch first when both are new to the car (the held key's change follows on the next tick);
+##   when the last tick saw the held key already, the latch is dropped: the tick after it would hand the held key over
+##   as a new press (a second, unwanted shift), which only a change of CarModel could avoid; likewise dropped when the
+##   last tick saw the latched key (it cannot change twice in one tick).
+static func shift_for_tick(level: int, latch: int, prev: int, gated: bool, first := true) -> Vector2i:
+	if latch == 0 or gated: return Vector2i(level, 0)
+	if not first: return Vector2i(level, 0 if level == latch and prev != level else latch)
+	if level == 0 or level == latch:
+		if prev == latch: return Vector2i(0, latch)
+		return Vector2i(latch, 0)
+	if prev != level and prev != latch: return Vector2i(latch, 0)
+	return Vector2i(level, 0)
 
 ## Rumble events of the player's car that hold for one physics tick only, kept until the next drawn frame takes them
 ## (several ticks per frame: the hardest landing, a gear change's start and its shift sound).
@@ -2827,6 +2883,7 @@ func _reset(player_only := false) -> void:
 		_drivelog_flush()
 		if not player_only: _drivelog_end("reset")   # the race starts anew: a new file from it (_simulate)
 	if not player_only: set_paused(false)   # a new race (the race start, a new track, the race simulation switched)
+	shift_latch = 0                # a press before the reset does not shift the car at its new start
 	race_end.reset(car); car.reset(); _player_grid(); skids.end(SKID_KEY); cam_heading = car.heading; cam_seg = car.segment; cam_shake = 0.0   # 0x2f23e
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))   # 0x635c8: timer 0
 	post.camera_cut()                 # the camera jumps with the car (post_fx.gd camera_cut)
@@ -2858,6 +2915,7 @@ func set_paused(on: bool) -> void:
 	if on and (loading.active or results.visible): return     # no pause during a load or over the results table
 	if on == paused: return
 	paused = on
+	shift_latch = 0                          # no press from before the pause (or during it) shifts after it
 	snd.set_paused(on)                       # every voice held where it is (CarSound.set_paused), the SFX bus muted
 	for o: Opponent in opponents:
 		if o.sound != null: o.sound.set_paused(on)
@@ -3497,6 +3555,21 @@ func _drivelog_race_fresh() -> bool:
 		if o.ai.ticks != 0: return false
 	return true
 
+static var _commit: Variant = null   # commit_id: null = git not asked yet in this run, "" = git gave nothing
+static var commit_runs := 0          # how often commit_id ran git (verify)
+
+## The checkout's short commit id for the drive log's setup line ("" without git or outside a checkout): git runs once
+## per program run (a blocking OS.execute), on the first call; every later call returns the remembered answer.
+static func commit_id() -> String:
+	if _commit == null:
+		commit_runs += 1
+		var out := []
+		_commit = ""
+		if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 \
+				and not out.is_empty():
+			_commit = str(out[0]).strip_edges()
+	return _commit
+
 ## The path of the next file: --drivelog=<path> first that path, then <name>_2.<ext>, _3 ... (no file of this session
 ## overwritten); without a path "" (start_drivelog's user://drivelog_<car>_<track>_<time>.csv, _2 ... if it exists).
 func _drivelog_next_path() -> String:
@@ -3543,11 +3616,7 @@ func _drivelog_car_line() -> void:
 
 ## '# setup' header line: what restarts the same race (the opponents' own values: the start / restart events).
 func _drivelog_setup() -> String:
-	var commit := ""
-	var out := []
-	if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 \
-			and not out.is_empty():
-		commit = str(out[0]).strip_edges()
+	var commit := commit_id()
 	var pc := car_files[car_select.selected].get_basename() if car_select != null and car_select.selected >= 0 \
 			and car_select.selected < car_files.size() else car.car_name
 	return "# setup track=%s variant=%s player_car=%s auto=%d abs=%d tc=%d race_sim=%d opponents=%d tick_hz=%d laps=%d commit=%s" % [
@@ -3699,12 +3768,12 @@ func _drivelog_prev_set(k: int, o: Opponent) -> void:
 
 ## The values that change the AI's behaviour and can change during a race (race setup, panel sliders).
 func _drivelog_sig(o: Opponent) -> Array:
-	return [o.ai.strength, o.ai.rubber, o.defend, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
+	return [o.ai.strength, o.ai.rubber, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
 		AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
 func _drivelog_settings(o: Opponent) -> String:
-	return " car=%s strength=%.4f rubber=%d defend=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
-		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.defend), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
+	return " car=%s strength=%.4f rubber=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
+		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
 		AiDriver.rb_tau, AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
 ## '#ev <tick> start|restart o<k> ...': opponent k on its grid place (exact: grid = base64 of x, z, heading), its

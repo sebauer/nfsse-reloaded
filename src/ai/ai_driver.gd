@@ -2418,8 +2418,7 @@ func recover() -> void:
 	var h := road.heading[seg]
 	car.heading = h; car.segment = seg; car.pos = pts[seg]
 	car.place_on_road()
-	car.prev_pos = car.pos; car.prev_heading = car.heading; car.prev_height = car.height
-	car.prev_pitch = car.pitch; car.prev_roll = car.roll
+	car.snap_prev()
 	stuck_t = 0.0; steer_trim = 0.0
 	spin = Spin.NONE; turn_wait = false; turn_legs = 0; catch_w = 0.0; _slip_t = SLIP_HOLD
 	rj_len = 0.0; rj_end = 0.0; rj_exit = false; _rj_pending = true      # on the line: no merge unless an offset is set

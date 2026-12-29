@@ -10,7 +10,7 @@
 ## old rule-based racecraft (ai_racecraft.gd) it replaced was deleted on 2026-12-10; the
 ## driver-facing interface, the horn, the geometry helpers and the follow constants came over from it unchanged. It
 ## reacts only to cars it can see (_see, sees, _recall). Deferred by the owner: blocked road (the AI follows a standing
-## car down and waits; the driver's stuck timer resets it). Not yet in: defending (`defend` is stored, not used yet).
+## car down and waits; the driver's stuck timer resets it). Not yet in: defending.
 ##
 ## Traffic (docs/AI_RACECRAFT_DESIGN.md 5, docs/TRAFFIC.md; traffic.gd puts its cars in `others` and marks them in
 ## `kinds`): a TRAFFIC car is hard. It is predicted from the plan it publishes (Traffic.plan, design 14.14, since
@@ -60,7 +60,6 @@ const FOLLOW_GAP := 1.0            # m: bumper margin the closing must be stoppe
 const FOLLOW_REACT := 0.2          # s: reaction time before the planned braking acts (closing x this on top)
 const FOLLOW_BRAKE := 0.6          # share of the calibrated braking deceleration x strength the closing is planned with
 const FOLLOW_IN := 2.0             # 1/s: closer than FOLLOW_GAP the cap drops below the leader's speed by this x the metres inside
-const DEFEND_DEFAULT := true       # defending on by default (main.gd --nodefend, race setup "Opponent defends"; not used yet)
 const HORN_CHECK := 4              # ticks between checks (the planner 0x7a040 runs every 4 ticks)
 const HORN_V_PER_NODE := 20.0      # m/s per node of gap (|speed| > 20 x gap: < 0.3 s at 6 m per node)
 const HORN_LEN := 5                # ticks of a honk ...
@@ -87,7 +86,6 @@ var pub_d := PackedFloat32Array()  # ... the car centre's lateral (m right of th
 var pub_v := PackedFloat32Array()  # ... its speed (m/s)
 var pub_tick := -1                 # its car's timer_ticks when published (-1: none valid)
 var fin_side := 0                  # past the finish line: the side its driver stops on (AiDriver._finish_side; read by the others)
-var defend := DEFEND_DEFAULT       # (race setup; not used yet)
 var plan := Plan.NONE
 var plan_t := 0.0                  # the path's lateral at the car (m right of the node line; log and display)
 var plan_car: CarModel = null      # the car the path passes (log and display)
