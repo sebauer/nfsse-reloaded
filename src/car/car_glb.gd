@@ -41,7 +41,7 @@ const SHAPE_DARK := Vector4(0.02, 0.12, 0.2, 0.8)
 ## of the direct lights it takes, z = the ambient it gets instead (outside tunnels), w = roughness.
 const PLATE := Vector4(0.7, 0.4, 0.55, 0.7)
 const PLATE_SPECULAR := 0.2
-enum Rim { NONE, SHARP, BLURRED, SOLID }     # a wheel's rim and the blended and opaque part of its blurred stand-in (RimBlur)
+enum Rim { NONE, FADING, BLURRED, SOLID }     # a wheel's rim as usual, while it is blended out, the blended and the opaque part of its blurred stand-in (RimBlur)
 enum Lamp { NONE, TAIL, BRAKE, HEAD }
 const LAMP_NAMES := {"tail": Lamp.TAIL, "brake3": Lamp.BRAKE, "head": Lamp.HEAD}
 ## The glow follows the lamp's own picture so the lens structure stays readable while lit: × (the texel's brightest
@@ -208,6 +208,14 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 	for k: String in WHEELS: dz += (float(m.wheels[k].centre.z) - float(hub[k].z)) / WHEELS.size()
 	var shift := Vector3(0, 0, dz)
 
+	# the blurred rims' meshes before the first material: uploading a mesh waits for the pipelines that are being compiled then
+	# (with a cold shader cache up to 0.4 s per wheel)
+	var blurred := {}                # wheel mesh -> RimBlur.shape
+	if RimBlur.on:
+		for k: String in WHEELS:
+			for q: Array in parts[k]:
+				var at: Transform3D = q[1]
+				blurred[q[0]] = RimBlur.shape(m.car_name, q[0], Transform3D(at.basis, at.origin - hub[k]), signf((hub[k] as Vector3).x), _rim_kind, LACQUER_WALL)
 	for mi: MeshInstance3D in m.high.find_children("*", "MeshInstance3D", true, false): mi.visible = false
 	var mats := {}
 	var root := Node3D.new(); root.name = "glb_body"
@@ -238,7 +246,7 @@ static func _fit(m: CarMesh, scene: Node) -> String:
 		for q: Array in parts[k]:
 			var xf: Transform3D = q[1]
 			var at := Transform3D(xf.basis, xf.origin - hub[k])
-			var blur: Array = RimBlur.shape(m.car_name, q[0], at, sx, _rim_kind, LACQUER_WALL) if RimBlur.on else []
+			var blur: Array = blurred.get(q[0], [])
 			at.origin += off
 			var mi := _instance(m, q if blur.is_empty() else [blur[0], q[1], q[2]], at, true, mats)
 			(w.spin as Node3D).add_child(mi)
@@ -352,23 +360,25 @@ static func _rim_kind(src: Material) -> RimBlur.Kind:
 	if _is_disc(src): return RimBlur.Kind.DISC
 	return RimBlur.Kind.OPENING if src != null and src.resource_name.get_slice("__", 2) == "opening" else RimBlur.Kind.RIM
 
-## A wheel's rim as a mesh of its own (it dissolves), and under the pivot, so that they do not turn, its blurred lathe mesh and
-## the shadow of its blended part (RimBlur.shape).
+## A wheel's rim as a mesh of its own and as the one that fades, and under the pivot, so that they do not turn, its blurred lathe mesh
+## and the shadow of its blended part (RimBlur.shape).
 static func _add_rim(m: CarMesh, w: Dictionary, shape: Array, at: Transform3D, off: Vector3, mats: Dictionary) -> void:
-	var rim := _instance(m, [shape[1], at, "rim"], at, true, mats, Rim.SHARP, shape)
-	rim.set_instance_shader_parameter("rim_hub", at.affine_inverse() * Vector3.ZERO)
-	(w.spin as Node3D).add_child(rim)
+	var rim := _instance(m, [shape[1], at, "rim"], at, true, mats)
+	var fading := _instance(m, [shape[2], at, "rim_fading"], at, true, mats, Rim.FADING, shape)
+	fading.set_instance_shader_parameter("rim_hub", at.affine_inverse() * Vector3.ZERO)
 	var here := Transform3D(Basis.IDENTITY, off)
-	var blurred := _instance(m, [shape[2], here, "rim_blurred"], here, true, mats, Rim.BLURRED)
-	blurred.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var solid := _instance(m, [shape[3], here, "rim_blurred_solid"], here, true, mats, Rim.SOLID, shape)
+	var blurred := _instance(m, [shape[3], here, "rim_blurred"], here, true, mats, Rim.BLURRED)
+	var solid := _instance(m, [shape[4], here, "rim_blurred_solid"], here, true, mats, Rim.SOLID)
 	var shadow := MeshInstance3D.new()
-	shadow.name = "rim_shadow"; shadow.mesh = shape[2]; shadow.transform = here; shadow.layers = CarMesh.CAR_LAYER
+	shadow.name = "rim_shadow"; shadow.mesh = shape[3]; shadow.transform = here; shadow.layers = CarMesh.CAR_LAYER
 	shadow.material_override = RimBlur.shadow_material()
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-	for mi: MeshInstance3D in [blurred, shadow, solid]:
-		(w.pivot as Node3D).add_child(mi); mi.visible = false
-	w.glb_rims.append([rim, blurred, shadow, solid, 0.0])
+	for mi: MeshInstance3D in [fading, blurred]: mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	solid.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+	for mi: MeshInstance3D in [rim, fading]: (w.spin as Node3D).add_child(mi)
+	for mi: MeshInstance3D in [blurred, shadow, solid]: (w.pivot as Node3D).add_child(mi)
+	for mi: MeshInstance3D in [fading, blurred, shadow, solid]: mi.visible = false
+	w.glb_rims.append([rim, fading, blurred, shadow, solid, 0.0])
 
 static func _instance(m: CarMesh, part: Array, xf: Transform3D, wheel: bool, mats: Dictionary, rim := Rim.NONE, shape := []) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -380,11 +390,11 @@ static func _instance(m: CarMesh, part: Array, xf: Transform3D, wheel: bool, mat
 				push_warning("%s: unknown class in material %s" % [OPTION, src.resource_name])
 			continue
 		var tangents: bool = ((mi.mesh as ArrayMesh).surface_get_format(i) & Mesh.ARRAY_FORMAT_TANGENT) != 0
-		var key := [src, wheel, tangents, rim, shape[4] if rim == Rim.SHARP else null]   # one material per GLB material and use
+		var key := [src, wheel, tangents, rim, shape[5] if rim == Rim.FADING else null]   # one material per GLB material and use
 		if not mats.has(key):
 			mats[key] = _material(src, wheel, tangents, m, rim)
-			if rim == Rim.SHARP:
-				mats[key].set_shader_parameter("rim_cover", shape[4]); mats[key].set_shader_parameter("rim_solid", RimBlur.SOLID); mats[key].set_shader_parameter("rim_r", shape[5])
+			if rim == Rim.FADING:
+				mats[key].set_shader_parameter("rim_cover", shape[5]); mats[key].set_shader_parameter("rim_solid", RimBlur.SOLID); mats[key].set_shader_parameter("rim_r", shape[6])
 		mi.set_surface_override_material(i, mats[key])
 	return mi
 
@@ -425,10 +435,10 @@ static func _is_lacquer(src: Material) -> bool:
 static func _material(src: BaseMaterial3D, wheel: bool, tangents: bool, m: CarMesh, rim := Rim.NONE) -> ShaderMaterial:
 	var tyre := wheel and _is_tyre(src)
 	var disc := wheel and _is_disc(src)
-	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre and not disc
+	var bumpy := src.normal_enabled and src.normal_texture != null and tangents and not tyre and not disc and rim < Rim.BLURRED     # (Godot gives the lathe mesh tangents by itself)
 	var sm := ShaderMaterial.new()
-	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED and rim <= Rim.SHARP, bumpy, tyre, disc, rim))
-	if rim == Rim.BLURRED: sm.render_priority = -1       # before smoke and the other blended things: they are in front of a wheel or hidden by it
+	sm.shader = CarMesh._shader(_shader_code(src.cull_mode == BaseMaterial3D.CULL_DISABLED and rim < Rim.BLURRED, bumpy, tyre, disc, rim))
+	if rim == Rim.FADING or rim == Rim.BLURRED: sm.render_priority = -3 + rim       # before smoke and the other blended things: they are in front of a wheel or hidden by it
 	var lacquer := wheel and _is_lacquer(src)
 	sm.set_shader_parameter("glb_cls", CarMesh.MAT_CLASSES.find("paint" if lacquer else ("trim" if _is_plate(src) else _class_of(src))))
 	sm.set_shader_parameter("glb_plate", PLATE if _is_plate(src) else Vector4.ZERO)
@@ -485,7 +495,7 @@ static func _peak(t: Texture2D) -> float:
 ## TYRE_LIT_SHADER (near-black rubber, neutral metal rims); the named surface's values (SURFACES); the glow by the
 ## lamp's name instead of the tail mask and the lamp radius. No wheel wells are cut out (`wells` stays 0). `tyre`: the
 ## variant for the tyres (TYRE), the only one with its pictures and instance uniforms. `disc`: the same for the brake discs
-## (DISC), which also have a sun highlight of their own and the sky's fan. `rim`: a rim that dissolves, or a part of its blurred lathe mesh.
+## (DISC), which also have a sun highlight of their own and the sky's fan. `rim`: a rim that is blended out, or a part of its blurred lathe mesh.
 static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool, disc: bool, rim := Rim.NONE) -> String:
 	var s := CarMesh.BODY_LIT_SHADER
 	var swaps := [
@@ -512,16 +522,19 @@ static func _shader_code(double_sided: bool, normal_map: bool, tyre: bool, disc:
 	if disc:
 		swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	disc_n = NORMAL;\n"])
 		swaps.append(["sun_hl += refl_k * sun_specular(NORMAL, VIEW, INV_VIEW_MATRIX, f0, ROUGHNESS);\n		}\n", DISC_SPEC_GLSL])
-	if rim == Rim.SHARP: swaps.append(["	if (c.a < 0.5) discard;\n", "	if (c.a < 0.5) discard;\n" + RIM_GONE_GLSL])
-	if rim != Rim.NONE: swaps.append(["uniform sampler2D normal_tex :", RIM_GLSL if rim == Rim.SHARP else RIM_BLUR_GLSL])
+	if rim == Rim.FADING:
+		swaps.append(["	if (c.a < 0.5) discard;\n", "	if (c.a < 0.5) discard;\n" + RIM_FADING_FRAG_GLSL])
+		swaps.append(["render_mode cull_back,", "render_mode %s, blend_mix, depth_draw_always," % ("cull_disabled" if double_sided else "cull_back")])
+	if rim != Rim.NONE: swaps.append(["uniform sampler2D normal_tex :", RIM_FADING_GLSL if rim == Rim.FADING else RIM_BLUR_GLSL])
 	if rim >= Rim.BLURRED:
 		var blend := rim == Rim.BLURRED
-		swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	rim_col = CUSTOM0.rgb;\n	rim_at = UV;\n" + (RIM_BLUR_VERTEX_GLSL if blend else "")])
-		swaps.append(["vec4 c = texture(albedo_tex, guv) * albedo_col;", "vec4 c = vec4(rim_col, 1.0);\n	"
-				+ ("ALPHA = clamp(rim_at.x, 0.0, 1.0) * rim_fade;" if blend else "if (rim_dither(FRAGCOORD.xy) >= rim_fade) discard;")])
-		swaps.append(["lacquer_open(c.rgb, NORMAL, VIEW_MATRIX, MODEL_NORMAL_MATRIX)", "rim_at.y"])
+		swaps.append(["	mpos = VERTEX;\n", "	mpos = VERTEX;\n	rim_col = CUSTOM0.rgb;\n	rim_at = vec3(UV, CUSTOM0.a);\n" + RIM_BLUR_VERTEX_GLSL % ("UV2.x + 0.001" if blend else "rim_fade < 1.0 ? -UV2.y - 0.001 : 0.0")])
+		swaps.append(["vec4 c = texture(albedo_tex, guv) * albedo_col;", "vec4 c = vec4(max(rim_col, vec3(0.0)), 1.0);"
+				+ ("\n	ALPHA = clamp(rim_at.x, 0.0, 1.0) * rim_fade;" if blend else "")])
+		# max: at an edge MSAA extrapolates what the vertices carry, below 0 too
+		swaps.append(["a.w *= glb_lacquer.y * lacquer_open(c.rgb, NORMAL, VIEW_MATRIX, MODEL_NORMAL_MATRIX);", "a.w *= glb_lacquer.y * rim_at.y;\n	vec2 ra = vec2(a.x, e.x);\n	ra = pow(min(ra * ra * ra * ra + max(rim_at.z, 0.0), vec2(1.0)), vec2(0.25));\n	a.x = ra.x; e.x = ra.y;"])
 		if blend: swaps.append(["render_mode cull_back,", "render_mode cull_back, blend_mix, depth_draw_never,"])
-	if double_sided: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
+	if double_sided and rim == Rim.NONE: swaps.append(["render_mode cull_back,", "render_mode cull_disabled,"])
 	for r: Array in swaps:
 		if s.count(r[0]) != 1: push_error("%s: BODY_LIT_SHADER changed, not found once: %s" % [OPTION, r[0]])
 		s = s.replace(r[0], r[1])
@@ -582,32 +595,27 @@ vec3 glb_glow(vec3 col) {
 	return g * max(pow(k, lamp_shade.y), lamp_shade.x);
 }
 """
-## A wheel's rim (RimBlur): the sharp one dissolves in a screen pattern (moving with TAA / FSR 2, as the plants'), only while a wheel
-## passes the speed at which it is replaced.
-const RIM_DITHER_GLSL := """global uniform float temporal_dither;
-float rim_dither(vec2 at) { return fract(52.9829189 * fract(dot(at + temporal_dither, vec2(0.06711056, 0.00583715)))); }
-"""
-const RIM_GLSL := RIM_DITHER_GLSL + """instance uniform float rim_fade = 0.0;
+## A wheel's rim while its blurred stand-in takes over (RimBlur): blended out by the coverage of the ring a pixel lies in.
+const RIM_FADING_GLSL := """instance uniform float rim_fade = 0.0;
 instance uniform vec3 rim_hub = vec3(0.0);           // the wheel's centre
 uniform float rim_cover[%d];                         // RimBlur.RINGS: the rings' coverage
 uniform float rim_solid = 0.97;                      // RimBlur.SOLID
 uniform float rim_r = 0.25;                          // the rim's radius
 uniform sampler2D normal_tex :""" % RimBlur.RINGS
-const RIM_GONE_GLSL := """	if (rim_fade > 0.0) {
-		float rc = rim_cover[clamp(int(length((mpos - rim_hub).yz) / rim_r * float(rim_cover.length())), 0, rim_cover.length() - 1)];
-		float gone = rc > rim_solid ? rim_fade : 1.0 - (1.0 - rim_fade) / max(1.0 - rim_fade * rc, 1e-4);
-		if (rim_dither(FRAGCOORD.xy) < gone) discard;
-	}
+const RIM_FADING_FRAG_GLSL := """	float rc = rim_cover[clamp(int(length((mpos - rim_hub).yz) / rim_r * float(rim_cover.length())), 0, rim_cover.length() - 1)];
+	ALPHA = (1.0 - rim_fade) / (rc > rim_solid ? 1.0 : max(1.0 - rim_fade * rc, 1e-4));
 """
-## The blurred one: colour, coverage and open share (lacquer_open) of the rings from the mesh. In depth its blended part lies where the
-## rim's highest part does, so the rim does not stick through it while both are drawn; on the screen it stays where it is.
-const RIM_BLUR_GLSL := RIM_DITHER_GLSL + """instance uniform float rim_fade = 0.0;
+## The blurred one: colour, coverage, open share (lacquer_open) and the normals' spread (added to alpha²) of the rings from the mesh. In depth its blended part lies where the
+## rim's highest part does and its opaque part, while the rim is blended out on top of it, where the lowest does; on the screen both stay
+## where they are. The %s is the shift towards the eye, m.
+const RIM_BLUR_GLSL := """instance uniform float rim_fade = 0.0;
 varying vec3 rim_col;
-varying vec2 rim_at;
+varying vec3 rim_at;
 uniform sampler2D normal_tex :"""
 const RIM_BLUR_VERTEX_GLSL := """	vec4 rv = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	vec4 rc = PROJECTION_MATRIX * rv;
-	vec4 rf = PROJECTION_MATRIX * vec4(rv.xyz * (1.0 - min((UV2.x + 0.001) / max(length(rv.xyz), 1e-3), 0.5)), 1.0);
+	float rs = %s;
+	vec4 rf = PROJECTION_MATRIX * vec4(rv.xyz * (1.0 - min(rs / max(length(rv.xyz), 1e-3), 0.5)), 1.0);
 	POSITION = vec4(rc.xy, rf.z / rf.w * rc.w, rc.w);
 """
 ## The normal map goes into NORMAL itself (not NORMAL_MAP): the coat, glint and lamp terms in fragment() read NORMAL.

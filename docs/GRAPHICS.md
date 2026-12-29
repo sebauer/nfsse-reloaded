@@ -2627,6 +2627,16 @@ missing) is reported once and the game's model stays. What a model has to look l
   Fast wheels blend to the pictures averaged around the tyre, with the same value as the original's wheels. Tuning:
   `CarGlb.TYRE` (albedo, roughness and specular of sidewall and tread, `bump`, `fill` = share of the car fill light).
   Rubber on a wheel that is not the tyre (a valve) needs a surface name.
+- Blurred rims: on a fast wheel the rim gives way to its average over one turn, or its spokes seem to stand still or turn backwards
+  (`src/car/rim_blur.gd`). At load each wheel is drawn into a small picture along its axle. Every ring of it gives the share of the circle
+  the rim covers, its mean colour, height and normal, and how far the normals spread (a wider highlight). From that comes a lathe mesh that
+  steers but does not turn: opaque at hub and lip, blended by the coverage between the spokes, with the rim's own car material. It takes
+  over with the same value as the tyres' blur; the rim is blended out meanwhile, so the wheel's mean brightness does not jump. Nothing is needed in the model:
+  the rim is everything on the wheel but tyre, brake disc and `opening`. An `opening` just below the rim's face (pockets around the wheel
+  nuts) is averaged in, one deeper down stays and should go all round. Tuning: `RimBlur.FADE` (part of the blur in which it takes
+  over), `SOLID` (coverage from which it is opaque), `POCKET` (depth of such a pocket), `PIXELS`, `RINGS`, `SEGMENTS`. `--rimblur=off`: sharp
+  rims at every speed; `--rimblurlog` prints the load time per wheel (60 to 100 ms per car).
+  Blended surfaces take their SDFGI light from the opaque ones behind them, so at night edges behind the spokes (the caliper's) look harder.
 - Brake discs: a material in the wheel nodes with the surface `brake_disc` (plain) or `brake_disc_drilled` gets the same disc on
   all models; its own colour, texture and UVs are not used. The shader lays the pictures of `assets/disc/` (drawn by
   `tools/disc_texture.py`: colour, slopes, bare steel or rust) on it by the place on the wheel, from the material's inner to
@@ -2646,7 +2656,7 @@ missing) is reported once and the game's model stays. What a model has to look l
   and only 0.35 of that on faces that point down). The surroundings of the metallic base coat are × `CarGlb.SHAPE` (1.45 where the
   paint sees the sky ... 0.35 where it sees the road). Dark colours keep most of both (`CarGlb.SHAPE_DARK`), or they lose their hue in the shade. Before, a silver car seen from behind was one even grey. The original cars
   keep theirs: their textures are painted darker below.
-- Missing: levels of detail, a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
+- Missing: levels of detail.
 
 ### Car lights
 
