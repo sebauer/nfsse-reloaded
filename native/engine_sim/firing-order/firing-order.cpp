@@ -2391,6 +2391,13 @@ public:
 
     void forget() { env = 0; gain = 0.3; lift = 1; }
 
+    // NFSSE: how much the cabin muffles, 1 = as built above, 0 = open (20 kHz), above 1 further down to 200 Hz.
+    void muffle(double k) {
+        auto hz = [k](double f) { return std::max(200.0, std::exp(std::log(20000.0) + (std::log(f) - std::log(20000.0)) * k)); };
+        for (int c = 0; c < 2; ++c) { wall[c].lowpass(hz(620), 0.6, RATE); hissWall[c].lowpass(hz(620), 0.6, RATE); }
+        inLp.lowpass(hz(1500), 0.6, RATE); hissIn.lowpass(hz(1500), 0.6, RATE); meLp.lowpass(hz(1400), 0.6, RATE);
+    }
+
     template <class Source>      // NFSSE: was Engine; any source of the same signals, so two microphones can share one engine
     void render(Source& e, float* out, int frames, double fade0 = 1, double fade1 = 1) {
         const int m = mic.load();

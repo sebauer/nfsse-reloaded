@@ -94,15 +94,18 @@ const ONE_SHOT_VOICES := 6
 ## Live engine (docs/SOUND.md "Live engine"): the player's engine simulated instead of the two sample loops, for the
 ## cars EngineSim has, when the extension is built and "Live engine simulation" is on. Levels: 6 dB (LUFS) above the
 ## sample engine at full throttle, outside and through the cabin stage (equal loudness was too quiet, the owner).
-const LIVE_OUTSIDE_DB := 4.7
-const LIVE_CABIN_DB := 1.8
+## Since 2026-12-28 another 5 dB against everything else (the owner): LIVE_MIX_DB here, of which SoundBuses.LIVE_REST_DB takes
+## 2 dB off the whole mix while the simulation plays (headroom): the engine +3 dB, the rest -2 dB.
+const LIVE_MIX_DB := 5.0
+const LIVE_OUTSIDE_DB := 4.7 + LIVE_MIX_DB
+const LIVE_CABIN_DB := 1.8 + LIVE_MIX_DB
 const LIVE_FADE_S := 0.15            # crossfade simulation <-> samples (checkbox, start)
 const LIVE_GLIDE_TICKS := 1.25       # rpm and gas reach a tick's values over this many ticks (a bit more than one hides late ticks)
 const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm limit with at least this much gas (0..255)
 const LIVE_START_S := 5.0             # an engine not ready by then has failed: the samples take over
 static var live_on := true           # panel "Live engine simulation", --classicengine = off
 static var live_variant := 5         # TEMPORARY tuning aid: EngineSim.VARIANTS, 1 ... (panel "Engine variant", --enginevariant=)
-static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
+static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
 static var live_headless := false    # checks only: go through the live engine's states without a mixer
 ## Engine position along the car (m, + = forward) by car: front-engined cars 1.3 m ahead of the centre, the mid-engined
 ## Diablo, 512 TR and NSX behind the cabin, the 911 at the tail.
@@ -272,7 +275,7 @@ func _place() -> void:
 	position = Vector3(seat_x, 0.0, 0.0) + b.inverse() * listen_shift
 
 func _exit_tree() -> void:
-	if is_player: SoundBuses.set_reverb_mix(0.0)
+	if is_player: SoundBuses.set_reverb_mix(0.0); SoundBuses.set_live_share(0.0)
 	if live != null and "--enginestats" in OS.get_cmdline_user_args(): print(live_stats())
 
 ## Player: one sound pass per physics tick of the car model.
@@ -605,7 +608,7 @@ func _live_tick() -> void:
 			_live_failed = true; push_warning("live engine: did not start, the engine plays from the samples")
 			return
 		s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK, 0.0 if car.clutch else 1.0)
-		s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S)
+		s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S, SoundBuses.cabin_damping / 100.0)
 		for k in live_tune.size(): s.call("tune", float(k), live_tune[k] / 100.0)
 		if v.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
 			v.slot = 0
@@ -640,6 +643,7 @@ func _live_fade(v: Voice, m: float) -> void:
 
 func _classic_fade() -> void:
 	engine_on.fade_db = _fade_gain_db(classic_mix); engine_off.fade_db = engine_on.fade_db
+	if is_player: SoundBuses.set_live_share(1.0 - classic_mix)
 
 ## Load, silence: the samples start silent where the simulation is to play, else at full level.
 func _classic_reset() -> void:

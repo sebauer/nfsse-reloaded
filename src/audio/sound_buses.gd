@@ -68,6 +68,8 @@ const PAN_LAW_DB := 3.0103
 ## full scale and the sum of the player's car and a pack of opponents stays under the limiter. Separate from PAN_LAW_DB
 ## (calibration) and not a slider: every level in docs/SOUND.md is relative to it.
 const MIX_TRIM_DB := -6.0
+## While the simulated engine plays (car_sound.gd LIVE_MIX_DB): the whole mix this much lower, room for the louder engine.
+const LIVE_REST_DB := -2.0
 ## --- tuning: closed cabin (the real cockpit view only; docs/SOUND.md "Closed cabin") ---
 ## A car body's sound insulation rises with frequency (mass law, about 6 dB per octave from a few hundred Hz): the cabin
 ## sounds muffled because the highs are gone, not because of extra bass. Both low-passes are therefore first order
@@ -178,7 +180,12 @@ static func ensure() -> void:
 			imp.cutoff_hz = CABIN_IMPACT_HZ; imp.gain = 1.0
 			AudioServer.add_bus_effect(i, imp, 0)
 			AudioServer.set_bus_effect_enabled(i, 0, false)
-	_add(LIVE_ENGINE, SFX)
+	var le := _add(LIVE_ENGINE, SFX)
+	if AudioServer.get_bus_effect_count(le) == 0:                   # "Cabin room" for the simulated engine too
+		var lr := AudioEffectReverb.new(); lr.room_size = CABIN_ROOM_SIZE; lr.damping = CABIN_ROOM_DAMPING; lr.spread = cabin_room_spread
+		lr.hipass = CABIN_ROOM_HIPASS; lr.predelay_msec = CABIN_ROOM_PREDELAY_MS; lr.predelay_feedback = CABIN_ROOM_PREDELAY_FEEDBACK
+		lr.dry = 1.0; lr.wet = 0.0
+		AudioServer.add_bus_effect(le, lr, 0); AudioServer.set_bus_effect_enabled(le, 0, false)
 	set_master(master_fx)
 	apply_reverb()
 	set_cabin(cabin, true)
@@ -220,13 +227,20 @@ static func default_percent(name: StringName) -> float:
 static func reset_groups() -> void:
 	for g: Array in GROUPS: set_group(g[0], g[3])
 
+## How much of the mix belongs to the simulated engine (0 ... 1, its crossfade): LIVE_REST_DB on the SFX bus.
+static var live_share := 0.0
+static func set_live_share(s: float) -> void:
+	if s == live_share: return
+	live_share = s
+	if AudioServer.get_bus_index(SFX) >= 0: set_master(master_fx)
+
 ## The game's effects volume (0..127, linear as the game scaled its 0..127 volumes) plus MIX_TRIM_DB: the SFX bus.
 ## 0 = silent.
 static func set_master(fx: int) -> void:
 	master_fx = clampi(fx, 0, 127)
 	var i := bus(SFX)
 	AudioServer.set_bus_mute(i, master_fx <= 0 or paused)
-	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB if master_fx > 0 else -80.0)
+	AudioServer.set_bus_volume_db(i, linear_to_db(master_fx / 127.0) + MIX_TRIM_DB + LIVE_REST_DB * live_share if master_fx > 0 else -80.0)
 
 ## The game's pause: the SFX bus (every voice's way to Master) muted while `on`; the voices themselves are held by
 ## CarSound.set_paused. The volume slider keeps working meanwhile (set_master keeps the mute).
@@ -282,6 +296,7 @@ static func set_cabin_room_spread(spread: float) -> void:
 	cabin_room_spread = clampf(spread, 0.0, 1.0)
 	if AudioServer.get_bus_index(SFX) >= 0:
 		(AudioServer.get_bus_effect(bus(CABIN), 2) as AudioEffectReverb).spread = cabin_room_spread
+		(AudioServer.get_bus_effect(bus(LIVE_ENGINE), 0) as AudioEffectReverb).spread = cabin_room_spread
 
 ## The cabin strength of the high-frequency loss now: the fade times the damping (0 = neutral, 1 = the constants, up
 ## to 2).
@@ -336,6 +351,10 @@ static func _apply_cabin() -> void:
 	(AudioServer.get_bus_effect(c, 1) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_LOW_SHELF_DB))
 	(AudioServer.get_bus_effect(c, 2) as AudioEffectReverb).wet = cabin_room_wet * cabin_bass_strength()
 	for k in 3: AudioServer.set_bus_effect_enabled(c, k, on)
+	var le := AudioServer.get_bus_index(LIVE_ENGINE)
+	if le >= 0 and AudioServer.get_bus_effect_count(le) > 0:
+		(AudioServer.get_bus_effect(le, 0) as AudioEffectReverb).wet = cabin_room_wet * cabin_bass_strength()
+		AudioServer.set_bus_effect_enabled(le, 0, on)
 	var fx := bus(PLAYER_FX)
 	(AudioServer.get_bus_effect(fx, 0) as AudioEffectLowShelfFilter).gain = shelf_gain(cabin_shelf_db(CABIN_IMPACT_DB))
 	AudioServer.set_bus_effect_enabled(fx, 0, on)

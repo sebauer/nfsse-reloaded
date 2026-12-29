@@ -35,7 +35,7 @@ func _fallback() -> void:
 
 func _sim() -> void:
 	var s := EngineSim.create(4)                         # the build these limits were measured with
-	s.call("drive", 1500.0, 1.0, 0.0, 0.0, 0.0); s.call("view", 0.0, 0.0); s.call("gains", 1.0, 1.0)
+	s.call("drive", 1500.0, 1.0, 0.0, 0.0, 0.0); s.call("view", 0.0, 0.0, 1.0); s.call("gains", 1.0, 1.0)
 	var t := Time.get_ticks_msec()
 	while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
 	_ok("ready", float(s.call("stat", 0.0)) > 0.0, "%d ms" % (Time.get_ticks_msec() - t))
@@ -52,7 +52,7 @@ func _sim() -> void:
 		_ok("%d rpm: finite, audible, the firing orders at the rpm" % int(rpm), is_finite(load_rms) and load_rms > 0.01 and on > 6.0 * off
 			and absf(float(s.call("stat", 1.0)) - rpm) < 1.0, "%.1f dB, orders %.0f x their surroundings" % [linear_to_db(load_rms), on / off])
 	var steady := _step(_pull(p, 60))
-	s.call("view", 1.0, SoundBuses.CABIN_FADE_S)
+	s.call("view", 1.0, SoundBuses.CABIN_FADE_S, 1.0)
 	var change := _step(_pull(p, 60))
 	_ok("no click when the microphone changes", change < 1.5 * steady, "largest step %.4f, before %.4f" % [change, steady])
 	load_rms = _rms(_pull(p, 100))                       # the same microphone as the closed throttle after it
@@ -93,6 +93,19 @@ func _tune() -> void:
 	var none := _above(_pull(p, 100), 1.0)
 	_ok("Intake, Air noise, Bass act at full throttle", absf(linear_to_db(_rms(more) / _rms(none))) > 0.3 and is_finite(_rms(none)) and _rms(none) > 0.05,
 		"%.1f / %.1f dB" % [linear_to_db(_rms(more)), linear_to_db(_rms(none))])
+	for k in EngineSim.TUNE.size(): s.call("tune", float(k), 1.0)
+	s.call("drive", 4000.0, 1.0, 0.0, 0.05, 0.0)
+	var bright := PackedFloat64Array()
+	for r: float in [0.0, 1.0, 2.0]:
+		s.call("tune", 5.0, r); _pull(p, 120)
+		var b := _pull(p, 60); bright.append(linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b)))
+	_ok("Rasp: 0 / 100 / 200 % brighter each time", bright[1] > bright[0] + 3.0 and bright[2] > bright[1] + 3.0, "above 1 kHz %.0f / %.0f / %.0f dB" % [bright[0], bright[1], bright[2]])
+	s.call("view", 1.0, 0.0, 1.0); bright.clear(); var level := PackedFloat64Array()
+	for d: float in [1.0, 0.75, 0.0]:
+		s.call("view", 1.0, 0.0, d); _pull(p, 120)
+		var b := _pull(p, 60); bright.append(linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b))); level.append(linear_to_db(_rms(b)))
+	_ok("Cabin damping: 100 / 75 / 0 % opens the cabin, about the same level", bright[1] > bright[0] + 2.0 and bright[2] > bright[1] + 1.0 and absf(level[2] - level[0]) < 2.0,
+		"above 1 kHz %.0f / %.0f / %.0f dB, level %.1f / %.1f / %.1f dB" % [bright[0], bright[1], bright[2], level[0], level[1], level[2]])
 	p.stop()
 
 ## CarSound's crossfades without a mixer (live_headless).
@@ -104,6 +117,8 @@ func _states() -> void:
 	snd.load_car("DVIPER")
 	var made := snd.live
 	_ok("the simulation is made while loading, the samples silent before it is ready", made != null and snd.engine_on.fade_db <= -80.0)
+	_ok("the rest of the mix makes room", is_equal_approx(SoundBuses.live_share, 1.0) and absf(AudioServer.get_bus_volume_db(AudioServer.get_bus_index(SoundBuses.SFX))
+		- linear_to_db(SoundBuses.master_fx / 127.0) - SoundBuses.MIX_TRIM_DB - SoundBuses.LIVE_REST_DB) < 0.01)
 	_ok("... and until it plays", _until(snd, func() -> bool: return snd.live.mix >= 1.0) <= -80.0 and snd.engine_on.slot == 1)
 	snd.reset(); snd.silence(); snd.load_car("DVIPER")
 	_ok("reset, silence, the same car again: no samples, the same engine", _until(snd, func() -> bool: return snd.live.mix >= 1.0) <= -80.0
@@ -116,7 +131,7 @@ func _states() -> void:
 	_ok("through every variant: no samples, one thread left", loudest <= -80.0 and threads == 1, "%d" % threads)
 	CarSound.live_on = false
 	_until(snd, func() -> bool: return snd.classic_mix >= 1.0 and snd.live.mix <= 0.0)
-	_ok("switched off: the samples back, the simulation stopped", snd.engine_on.fade_db == 0.0 and snd.live.slot < 0)
+	_ok("switched off: the samples back, the mix too, the simulation stopped", SoundBuses.live_share == 0.0 and snd.engine_on.fade_db == 0.0 and snd.live.slot < 0)
 	CarSound.live_on = true
 	_until(snd, func() -> bool: return snd.live.mix >= 1.0)
 	_ok("switched on: the samples out again", snd.classic_mix == 0.0)

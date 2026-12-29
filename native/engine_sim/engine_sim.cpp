@@ -22,7 +22,7 @@ struct Core {
     // targets, main thread -> simulation thread
     std::mutex mx; std::condition_variable cv;
     double rpm = 700, gas = 0, glide = 0; bool cut = false, free = false; uint32_t seq = 0;
-    std::atomic<double> cabin{0}, viewFade{0.15}, gainOut{1}, gainCab{1};
+    std::atomic<double> cabin{0}, viewFade{0.15}, damping{1}, gainOut{1}, gainCab{1};
     std::array<std::atomic<double>, KNOBS> knob{};      // TEMPORARY tuning aid; 1 = the variant's own value
     std::atomic<bool> quit{false}, ready{false};
     std::atomic<uint32_t> lead{LEAD};
@@ -51,6 +51,7 @@ struct Core {
             { std::lock_guard<std::mutex> l(mx); if (seq != seen) { seen = seq; e->target(rpm, gas, cut, glide, free); } }
             e->cabin = cabin; e->viewFade = viewFade; e->gainOut = gainOut; e->gainCab = gainCab;
             for (int i = 0; i < KNOBS; ++i) e->knob[i] = knob[i];
+            e->damping = damping;
             e->block(x.data()); rpmNow = e->rpmNow();
             const uint32_t h = head.load(std::memory_order_relaxed);
             for (int i = 0; i < BLOCK; ++i) for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] = x[2 * i + k];
@@ -156,8 +157,8 @@ const Method METHODS[] = {
     // rev limiter, free = the clutch is open
     {"drive", 5, [](Core& c, const double* a) { std::lock_guard<std::mutex> l(c.mx);
         c.rpm = clampd(a[0], 0, 9000); c.gas = clampd(a[1], 0, 1); c.cut = a[2] > 0.5; c.glide = clampd(a[3], 0, 1); c.free = a[4] > 0.5; ++c.seq; return 0.0; }},
-    // view(cabin 0/1, fade s): which microphone is heard
-    {"view", 2, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; return 0.0; }},
+    // view(cabin 0/1, fade s, damping 0 ... 2): which microphone is heard, how much the cabin muffles (1 = 620 Hz, 0 = open)
+    {"view", 3, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; c.damping = clampd(a[2], 0, 2); return 0.0; }},
     // gains(outside, cabin): linear
     {"gains", 2, [](Core& c, const double* a) { c.gainOut = a[0]; c.gainCab = a[1]; return 0.0; }},
     // tune(k, factor 0 ... 2): TEMPORARY tuning aid, slider k (enum Knob); 1 = the variant's own value

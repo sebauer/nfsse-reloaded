@@ -14,7 +14,7 @@ const VARIANTS: Array[String] = ["1: first demo", "2: second demo", "3: second, 
 const TUNE: Array[Array] = [["Intake", "The tone of the air drawn in, strongest at full throttle around 4500 rpm"],
 	["Air noise", "Everything that hisses: air in the exhaust and the intake, and the noise the combustion makes through the engine block"],
 	["Idle volume", "Up to 2000 rpm; 0 = silent, 200 = +6 dB"], ["Idle sharpness", "Edge of the single pulses at idle; 200 = about as sharp as the build before"],
-	["Bass", "Low notes of the exhaust and the cabin's body"], ["Overrun rasp", "Rattle of the exhaust with the gas shut"]]
+	["Bass", "Low notes of the exhaust and the cabin's body"], ["Rasp", "The bright, raspy part of the exhaust: 0 = as good as none, 200 = the open exhaust of the build before"], ["Overrun rasp", "Rattle of the exhaust with the gas shut"]]
 
 static var _state := 0       # 0 = not tried, 1 = loaded, -1 = not there
 

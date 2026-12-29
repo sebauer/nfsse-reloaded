@@ -44,8 +44,9 @@ static LiveCar viper(int variant) {
     }
     if (variant <= 2) { s.inLevel = 0.32; } else { s.inLevel = 0.19; s.intakeHiss = 0.35; s.exNoise = 0.6; }
     if (variant == 1) t.bodyDb = 0;
-    if (variant == 5) { s.inLevel = 0.03; s.mechLevel = 0.07; t.cabIntake = 1; t.cabBlock = 0.5; }      // chosen as the base: the intake and the block's noise far down
-    static constexpr double TRIM[VIPER_VARIANTS][2] = {{0, 3.65}, {1.45, 0.6}, {1.5, 0.55}, {0, 0.1}, {0, -0.15}};      // outside, cabin
+    if (variant == 5) { s.inLevel = 0.03; s.mechLevel = 0.07; t.cabIntake = 1; t.cabBlock = 0.5; t.raspHz = 450; t.raspSteep = 0.3; t.idleTrimOut = -2.8; }
+    // 5 is the base the owner chose: intake and block noise far down, a real silencer (raspHz): deep and smooth, no sports exhaust
+    static constexpr double TRIM[VIPER_VARIANTS][2] = {{0, 3.65}, {1.45, 0.6}, {1.5, 0.55}, {0, 0.1}, {2.86, 0.35}};      // outside, cabin
     t.trimOut = TRIM[variant - 1][0]; t.trimCab = TRIM[variant - 1][1];        // equally loud at full load (LUFS, 3000 ... 6000 rpm)
     return c;
 }
