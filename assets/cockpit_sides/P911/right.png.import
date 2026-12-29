@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://c7ax0vbhavt4w"
+path="res://.godot/imported/right.png-d00ba803d3e98ea2cc4d5b1d5c44716c.image"
+
+[deps]
+
+source_file="res://assets/cockpit_sides/P911/right.png"
+dest_files=["res://.godot/imported/right.png-d00ba803d3e98ea2cc4d5b1d5c44716c.image"]
+
+[params]
+
