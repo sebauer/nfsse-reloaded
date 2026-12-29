@@ -6,8 +6,8 @@ addresses are in toolkit/docs/EXE.md; this file only tracks what is left. Tick o
 Status words: **missing** = not ported; **approx** = ported with assumed values; **unconfirmed** = ported from a
 static reading, not checked by emulation or in the game.
 
-The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have their own list,
-[REIMAGINED_TODO.md](REIMAGINED_TODO.md), and their playbook, [docs/REIMAGINED.md](docs/REIMAGINED.md).
+The Remastered tracks (the optional track world that follows the original, `--remastered`) have their own list,
+[REMASTERED_TODO.md](REMASTERED_TODO.md), and their playbook, [docs/REMASTERED.md](docs/REMASTERED.md).
 
 ## Physics
 
@@ -414,7 +414,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   rubber band", "Driving & input", "Camera & views", "Sound", "HUD & debug", "Sun, shadows & exposure", "Lights, glow &
   post", "Scenery & rendering", "Car look" (docs/SETUP.md). No control removed, command line options unchanged.
 - [x] Game panel in tabs (owner, 2026-12-18: "too much and too unsorted"): nine tabs (Driving, Camera, Sound, HUD &
-  Debug, Graphics, Lighting, Post FX, Car, Reimagined), each with named groups, the developer / tuning rows in folded
+  Debug, Graphics, Lighting, Post FX, Car, Track look), each with named groups, the developer / tuning rows in folded
   "Advanced: ..." groups; labels without inline explanations (tooltips instead). Every row kept with its default
   (`verify/panel_rows.gd`, 142 rows before and after); docs/SETUP.md "Game panel".
 - [ ] Rubber band: tune the knobs by driving (owner; live in the panel, Driving → "Advanced: rubber band", then bake
@@ -1190,7 +1190,7 @@ The Reimagined tracks (the optional rebuilt track world, `--reimagined`) have th
   load it in the background), whether opponents/traffic drive through.
 
 - [x] DONE 2026-12-16 (track_water.gd, docs/GRAPHICS.md "Sea", LIGHTING.md 2.9; panel "Sea", `--nosea`) Sea to the
-  horizon on CL1 and CL3 (taken over from Reimagined, branch `modern-assets`, on its own here): the painted sea
+  horizon on CL1 and CL3 (taken over from Remastered, branch `modern-assets`, on its own here): the painted sea
   strip becomes water (waves, sky reflection, foam), a masked level plane continues it to the horizon. To check in
   the game: CL1 / CL3 and their T variants (water colours of T, the glitter at a low sun, the far fade into the
   horizon picture, the sea mist), CL3's lighthouse bay, the mirror. Open:
@@ -1304,8 +1304,14 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
 - [ ] New car models (docs/GRAPHICS.md "Own car models (GLB)"), once their repository (nfsse-reloaded-cars) is published:
   add them to the README ("Improvements over the original", "Current state"; take "Improved / upscaled car models" out of
   "Further goals" as far as it is done) and let the build scripts download them into `gamedata/cars/reloaded/`.
-- [ ] Later: levels of detail for the new car models on weaker machines. Cost of the full field (8 cars, 5120 x 1440,
-  starting grid on AL1, 2026-12-28): 203 FPS with the original models, 188 with the new ones.
+  The traffic's (docs/TRAFFIC.md "Own models"): built and approved (2026-12-28); add them to the README's "Road traffic"
+  with the others. Open: models for AXXESS BMW JEEP RODEO; roof lights of COPMUST with the police.
+- [ ] Other cars mirrored in the paint (the author, 2026-12-28; after the rim blur, same code): the player's reflection probe leaves
+  out every car (`CarMesh.CAR_LAYER`), so paint and glass show only the scenery. Wanted: the opponents in it, the own car still
+  left out. To solve: opponents near the player use the same probe and must not mirror themselves; the probe is taken from the
+  car's centre, so a car right beside it appears shifted. Check with clips (overtaking, starting grid) and measure the full field.
+- [ ] Later: levels of detail for the new race car models on weaker machines. Cost of the full field (8 cars,
+  5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS with the original models, 188 with the new ones.
 
 ## Verification debt
 

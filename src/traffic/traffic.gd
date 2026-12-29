@@ -1721,7 +1721,7 @@ func _template(mdl: String) -> CarMesh:
 		var t := CarMesh.create(mdl)
 		if t != null:
 			t.drop_probe()                     # no "Reflect scenery" probe; within the player's its reflection reaches them
-			t.use_lamp_map(CarLights.traffic_data().get(mdl, {}))
+			if not TrafficWheels.own.has(mdl): t.use_lamp_map(CarLights.traffic_data().get(mdl, {}))      # (an own model has lenses: TrafficGlb)
 		_templates[mdl] = t
 	return _templates[mdl]
 
@@ -1985,10 +1985,20 @@ func set_daylight(dl: float, open := 1.0) -> void:
 	for t: CarMesh in _templates.values():
 		if t != null: t.set_daylight(dl, open)
 
-func _exit_tree() -> void:
+## "New car models" switched (main.gd _load_track, before the new road): every car and model goes, the next window builds them anew.
+func drop_models() -> void:
+	clear()
+	for l: Array in _free_nodes.values():
+		for n: Node3D in l: n.queue_free()
+	_free_nodes.clear(); _free_templates(); lights.drop_models(); TrafficGlb.clear()
+
+func _free_templates() -> void:
 	for t: CarMesh in _templates.values():
 		if t != null: t.free()                    # the templates are not in the tree
 	_templates.clear()
+
+func _exit_tree() -> void:
+	_free_templates()
 
 ## The cars hold their leaders (racers' proxies too): the cycles cut when the manager goes, else the
 ## RefCounted cars would leak.

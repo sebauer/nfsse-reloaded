@@ -35,6 +35,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Realistic shadows:** scenery around the track throws shadows, car shadows are realistically drawn based on all lighting sources.
 - **Car headlights:** cars now have actual headlights, which are always on on darker tracks or while driving in the evening or morning. Additionally, the headlights are light-sensing and turn on automatically when driving through tunnels. Oncoming headlights glare at you, even from cars far down the road, and in fog the beams become visible as soft shafts of light. The beams light up tunnels and covered roads more brightly, and cars in front are lit without glaring white.
 - **Particle effects:** tire smoke, plus dust and small stones kicked up on gravel shoulders and a fine spray of snow crumbs on snow.
+- **Widescreen cockpit:** the dashboards of the Viper, the NSX, the 911 and the Ferrari 512 TR continue to the left and right on widescreen displays, up to 21:9.
 - **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
 - **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings and the sun.
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
@@ -48,7 +49,8 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Look behind:** players can now look behind in cockpit and follow cam.
 - **Road traffic:** the open roads carry their own traffic that keeps to its lanes, signals, overtakes and makes room when you honk or flash your lights, with adjustable density.
 - **Inspection camera:** a free camera that pauses the game and flies around the car up close.
-- **Reimagined tracks (experimental):** an optional switch adds photographed surface detail to the road and terrain, crisp road lines, a real sky and sea, grass on the verges, 3D trees, a forest in place of the painted tree walls, street lamps, guard rails and road signs, and land that goes on beyond the track to hazy hills on the horizon. So far only on CL1.
+- **Remastered tracks (experimental):** an optional switch adds photographed surface detail to the road and terrain, crisp road lines, a real sky and sea, grass on the verges, 3D trees, a forest in place of the painted tree walls, street lamps, guard rails and road signs, and land that goes on beyond the track to hazy hills on the horizon. So far only on CL1.
+- **Reimagined track (experimental):** an optional, completely new and realistic world around the original road, made in Blender. So far only for CL1 and off by default.
 
 Details on what is original behaviour and what is added: [docs/GRAPHICS.md](docs/GRAPHICS.md),
 [docs/PORT_STATUS.md](docs/PORT_STATUS.md); all lighting knobs: [docs/LIGHTING.md](docs/LIGHTING.md); the sound and its knobs:
@@ -115,7 +117,7 @@ settings, `F2` physics sliders, `F3` debug overlay, `F4` debug track map, `M` th
 on the grid (names as `--car`; with `--race` it waits for the green light), `--field` the full field of a single race (the
 seven other cars, you start last); or use "Configure Race…" in the `F1` panel (Time trial, Duel or Single race, track,
 cars, opponent strength; "Cancel Race" beside it ends the race). Everything else in the `F1` panel sits
-in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, Reimagined) with collapsible groups; the
+in tabs (Driving, Camera, Sound, HUD & Debug, Graphics, Lighting, Post FX, Car, Track look) with collapsible groups; the
 opponent's strength is under Driving → "Opponents", the rubber band's knobs under Driving → "Advanced: rubber band". Full list of controls, options and command line:
 [docs/SETUP.md](docs/SETUP.md); every exported asset: [ASSETS.md](ASSETS.md).
 
@@ -151,7 +153,7 @@ log headless (docs/AI_DRIVER.md "Drive log").
 ## Licence
 
 - Code: [PolyForm Noncommercial License 1.0.0](LICENSE) (free for any noncommercial purpose).
-- The project's own non-code assets (art, models, sounds made for this project): Creative Commons
+- The project's own non-code assets (art, models, sounds made for this project, e.g. `assets/cockpit_sides/`): Creative Commons
   Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0), see [LICENSE-assets](LICENSE-assets).
 - `assets/fonts/CopperplateCC-Bold.otf` (the HUD's text; `assets/fonts/CopperplateHud.ttf` is derived from it) is a third-party font under the SIL Open Font License 1.1, not under
   the project's licences: see [assets/fonts/CopperplateCC-OFL.txt](assets/fonts/CopperplateCC-OFL.txt).

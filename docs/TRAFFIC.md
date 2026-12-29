@@ -1,6 +1,6 @@
 # Road traffic (stages 1 + 2)
 
-Reloaded's own road traffic (`src/traffic/`: `traffic.gd`, `traffic_car.gd`, `traffic_lights.gd`, `traffic_wheels.gd`), not a port of the game's traffic AI (the original is
+Reloaded's own road traffic (`src/traffic/`: `traffic.gd`, `traffic_car.gd`, `traffic_lights.gd`, `traffic_wheels.gd`, `traffic_glb.gd`), not a port of the game's traffic AI (the original is
 documented in toolkit/docs/EXE.md "traffic window", "Car slots" and "Opponent AI"; it is only a reference here). One
 trait of the original is kept on purpose: traffic cars overtake each other now and then, on roads with one lane per
 direction too, using the oncoming lane when it is free.
@@ -250,6 +250,47 @@ cut-out, wells; docs/GRAPHICS.md), without its suspension.
   first car.
 - Check: `verify/traffic.gd` scene 6d.
 
+## Own models (2026-12-28)
+
+`traffic_glb.gd` (`TrafficGlb`): the high-resolution traffic models of the repository nfsse-reloaded-cars (`traffic/<CAR>/<CAR>.glb`:
+WAGON VANDURA JETTA LEMANS SUNBIRD CRX PROBE PICKUP; COPMUST loads too, but there is no police yet). AXXESS BMW JEEP RODEO have none
+and keep the original look, in the same traffic.
+
+- **Install:** `gamedata/cars/reloaded/traffic/<CAR>.glb` (or `<CAR>/<CAR>.glb`): a subfolder of the race cars' models, so
+  `--carglb=<directory>` can point at a checkout of the cars' repository and finds both. Switches as for the race cars (docs/GRAPHICS.md
+  "Own car models (GLB)"): panel "New car models", `--carglb=off`; checks (`-s`) draw the originals. A model without a file, or with
+  one that cannot be used (reported once), is drawn as before. A switch reloads the track and builds all traffic models anew (`Traffic.drop_models`).
+- **Untouched:** collision box, mass, driving. The model lies with its middle on the car's origin, where the collision box is
+  (the original pictures sit up to 0.4 m in front of or behind it).
+- **One mesh for many cars:** the models have about 18 surfaces, drawn one by one that is 18 draw calls per car and pass. All body
+  materials become one surface, the four wheels two (rims, tyres), 3 in all (the originals: 6 or 7). A vertex carries its material's number
+  (UV2.x); the materials' values are uniform arrays (`MATS_GLSL`, at most `MAX_MATS` 20), their pictures up to
+  `MAX_TEX` 6 samplers, and equal pictures are one texture for all models. The shader is the race cars' (`CarGlb._shader_code`)
+  with those parts swapped, so paint, glass, tyres and "Car materials" settings are theirs. Nothing is cut out by alpha, so the
+  depth and shadow passes need no fragment shader.
+- **Levels of detail:** made at load with Godot's mesh simplifier (`ImporterMesh.generate_lods`, about 10 ms per model; nothing to build or ship):
+  about 1/2, 1/4 and 1/8 of the triangles. Godot picks them per car by the size on the screen, in the shadow maps too. `LOD_ERR` (0.03, 0.08, 0.2 m)
+  = the error each stands for; it is taken once that is smaller than a pixel (1600 x 900: from about 22, 58, 145 m on). The lamps stay whole in every level.
+- **Wheels:** as above (`wheel_st`, one instance uniform per car), with the drawn wheels' places and radii (`TrafficWheels.dims`); fast tyres
+  blend to their turning picture. The rims have none yet (spokes can seem to turn backwards); the race cars' blur (`rim_blur.gd`).
+- **Lamps:** `cls_light__tail`, `__brake3`, `__head` as on the race cars. Indicators: every `marker_amber` lens within `LAMP_END` (0.6 m) of
+  the front or rear end, and `marker_red` at the front (deep orange texels of the same lens), left or right by its side. That leaves out the amber
+  repeaters on the fenders and mirrors. Other markers, reversing lights and roof lights stay dark. Beams and glare
+  sit on the lens of each kind that looks along the car most (`CarMesh.traffic_lamps`). LEMANS has no front indicators:
+  only the amber glare at the headlamps' outer edges. WAGON's front ones are the small lenses in the bumper corners. No model has a third brake light.
+  A lit lamp is drawn at least `LAMP_PX` (1.2) pixels high, so far ones neither flicker nor fade, as the originals'.
+- **Loading:** about 90 ms per model instead of 20, all of them when the window is first filled (the load of the track, or the density raised from 0), about 0.6 s once more than before; none at a car's spawn.
+- **Cost** (AL1 T node 650, the player parked, `--fxbench=300,900 --trafficseed=5`, Radeon 9070 XT, new race car models in both, originals -> own
+  models, means of two runs in turn; the frame times scatter by up to 2.7 ms between equal runs):
+
+  | | 1600 x 900: GPU, render CPU, frame | 5120 x 2160: GPU, render CPU, frame |
+  |---|---|---|
+  | 6 + 6 per km (29 cars drawn) | 3.17 -> 3.11, 2.91 -> 2.94, 8.4 -> 8.4 ms | 5.08 -> 5.17, 2.19 -> 2.22, 6.2 -> 6.4 ms |
+  | 20 + 20 per km (75 cars drawn) | 3.68 -> 3.62, 3.24 -> 3.15, 10.6 -> 10.3 ms | 6.17 -> 5.66, 2.93 -> 2.63, 9.6 -> 8.3 ms |
+
+  No difference beyond the scatter.
+- Check: `verify/traffic.gd` scene 6d (the installed models: nodes, length, wheels, levels of detail, lamps).
+
 ## Hits and wrecks
 
 Every traffic car has a `shell` (a `CarModel` that never runs its physics: its place, heading, velocity and yaw rate
@@ -415,7 +456,7 @@ at the race start.
    10800, 11200 m: four windows), the default densities, 40 s; every racer has traffic in its window from the start,
    nothing appears / vanishes in the player's view, no new car within 150 m ahead of or 30 m behind a racer (the fills,
    the window ends), the fifth racer put 1500 m further on after 15 s (its window filled anew), no overlap.
-6d. Wheels: every model has four 3D wheels standing on the road; a car of the player's direction and an oncoming one turn
+6d. Wheels: every model has four 3D wheels standing on the road; the installed own models load and fit ("Own models"); a car of the player's direction and an oncoming one turn
    them forwards by speed x time / radius every tick, a car standing behind a wreck and a wreck do not.
 6e. Headlight flash (AL1): the player drives at an oncoming car in its lane, out of it for a second on the way: a car that
    flashes (`Traffic.flashes`) does so once, within `FLASH_RANGE`, another one never, both honk; he passes a flashing car

@@ -42,3 +42,7 @@ card_bias={
 "type": "float",
 "value": 0.0
 }
+rb_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}

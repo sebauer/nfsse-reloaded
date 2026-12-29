@@ -419,10 +419,10 @@ func _draw() -> void:
 	_board.visible = exterior
 	if _map.visible and in_cockpit:
 		# cockpit view: the buffer sits at (518, 304) of the dashboard art and scales with it (cockpit.gd
-		# art_rect: 4:3, centred); no "HUD scale" and no wide-window shift, it covers the dashboard's own pixels
+		# art_rect: 4:3, centred); no "HUD scale". Reloaded: with the side art at the window's right edge (map_shift)
 		var a := cockpit.art_rect(); var kc := a.size.x / ART_SIZE.x
 		_map_k = kc
-		_map.position = a.position + MAP_BUF_AT * kc
+		_map.position = a.position + (MAP_BUF_AT + Vector2(cockpit.map_shift(), 0.0)) * kc
 		_map.size = MAP_BUF_SIZE * kc
 	elif _map.visible:
 		# outside the cockpit: the same place, moved with the bar's right group on wide windows (Reloaded) and
@@ -706,11 +706,15 @@ func _draw_map() -> void:
 	var k := _map_k
 	if not exterior and cockpit != null and cockpit.loaded():
 		# cockpit: the darkened dashboard crop (0x31dd6), a copy of the art under it
-		var dash: Texture2D = cockpit.tex.get("dash")
+		var sides := cockpit.sides_shown()
+		var dash: Texture2D = cockpit.wide_tex if sides else cockpit.tex.get("dash")
 		if dash != null:
 			var sh := MAP_COCKPIT_SHADE
-			var at := cockpit.art_rect().position + MAP_COCKPIT_CROP.position * k - _map.position
-			_map.draw_texture_rect_region(dash, Rect2(at, MAP_COCKPIT_CROP.size * k), MAP_COCKPIT_CROP, Color(sh, sh, sh))
+			var crop := MAP_COCKPIT_CROP; crop.position.x += cockpit.map_shift()
+			var at := cockpit.art_rect().position + crop.position * k - _map.position
+			var src := crop
+			if sides: src.position.x += cockpit.side_w      # wide_tex begins side_w left of the dash picture
+			_map.draw_texture_rect_region(dash, Rect2(at, crop.size * k), src, Color(sh, sh, sh))
 	# the player's place: a fractional node; the map turns with the road's direction there and is centred on it
 	var f := _road_f(car)
 	var i0 := floori(f)
