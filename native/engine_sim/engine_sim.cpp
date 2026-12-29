@@ -23,6 +23,7 @@ struct Core {
     std::mutex mx; std::condition_variable cv;
     double rpm = 700, gas = 0, glide = 0; bool cut = false, free = false; uint32_t seq = 0;
     std::atomic<double> cabin{0}, viewFade{0.15}, gainOut{1}, gainCab{1};
+    std::array<std::atomic<double>, KNOBS> knob{};      // TEMPORARY tuning aid; 1 = the variant's own value
     std::atomic<bool> quit{false}, ready{false};
     std::atomic<uint32_t> lead{LEAD};
     // ring buffer, simulation thread -> audio thread
@@ -34,6 +35,7 @@ struct Core {
     static inline std::atomic<int> threads{0};
     int variant = 0; std::thread thread;
 
+    Core() { for (auto& k : knob) k = 1; }
     ~Core() { quit = true; cv.notify_all(); if (thread.joinable()) thread.join(); }
     void start(int v) {                       // once; the targets may be set before
         if (thread.joinable()) return;
@@ -48,6 +50,7 @@ struct Core {
         auto block = [&] {
             { std::lock_guard<std::mutex> l(mx); if (seq != seen) { seen = seq; e->target(rpm, gas, cut, glide, free); } }
             e->cabin = cabin; e->viewFade = viewFade; e->gainOut = gainOut; e->gainCab = gainCab;
+            for (int i = 0; i < KNOBS; ++i) e->knob[i] = knob[i];
             e->block(x.data()); rpmNow = e->rpmNow();
             const uint32_t h = head.load(std::memory_order_relaxed);
             for (int i = 0; i < BLOCK; ++i) for (int k = 0; k < 2; ++k) ring[((h + i) % RING) * 2 + k] = x[2 * i + k];
@@ -157,6 +160,8 @@ const Method METHODS[] = {
     {"view", 2, [](Core& c, const double* a) { c.viewFade = a[1]; c.cabin = a[0] > 0.5 ? 1.0 : 0.0; return 0.0; }},
     // gains(outside, cabin): linear
     {"gains", 2, [](Core& c, const double* a) { c.gainOut = a[0]; c.gainCab = a[1]; return 0.0; }},
+    // tune(k, factor 0 ... 2): TEMPORARY tuning aid, slider k (enum Knob); 1 = the variant's own value
+    {"tune", 2, [](Core& c, const double* a) { const int k = static_cast<int>(a[0]); if (k >= 0 && k < KNOBS) c.knob[k] = clampd(a[1], 0, 2); return 0.0; }},
     // stat(k): 0 ready, 1 rpm now, 2 underruns, 3 frames lost, 4 lowest fill (frames), 5 CPU s, 6 audio s made, 7 lead (s),
     // 8 simulation threads alive (all engines); -1 resets 2..6
     {"stat", 1, [](Core& c, const double* a) -> double { switch (static_cast<int>(a[0])) {

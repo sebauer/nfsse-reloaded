@@ -102,6 +102,7 @@ const LIVE_CUT_PEDAL := 240          # the rev limiter cuts the spark at the rpm
 const LIVE_START_S := 5.0             # an engine not ready by then has failed: the samples take over
 static var live_on := true           # panel "Live engine simulation", --classicengine = off
 static var live_variant := 5         # TEMPORARY tuning aid: EngineSim.VARIANTS, 1 ... (panel "Engine variant", --enginevariant=)
+static var live_tune := PackedFloat64Array([100.0, 100.0, 100.0, 100.0, 100.0, 100.0])      # TEMPORARY: the sliders, percent, EngineSim.TUNE
 static var live_headless := false    # checks only: go through the live engine's states without a mixer
 ## Engine position along the car (m, + = forward) by car: front-engined cars 1.3 m ahead of the centre, the mid-engined
 ## Diablo, 512 TR and NSX behind the cabin, the 911 at the tail.
@@ -605,6 +606,7 @@ func _live_tick() -> void:
 			return
 		s.call("drive", float(car.rpm), pedal / 255.0, 1.0 if cut else 0.0, LIVE_GLIDE_TICKS / CarModel.TICK, 0.0 if car.clutch else 1.0)
 		s.call("view", 1.0 if closed_cabin else 0.0, SoundBuses.CABIN_FADE_S)
+		for k in live_tune.size(): s.call("tune", float(k), live_tune[k] / 100.0)
 		if v.slot < 0 and float(s.call("stat", 0.0)) > 0.0:
 			v.slot = 0
 			_out(v)
@@ -643,6 +645,12 @@ func _classic_fade() -> void:
 func _classic_reset() -> void:
 	classic_mix = 0.0 if _live_wanted() else 1.0
 	_classic_fade()
+
+## The tuning aid's line for the log, to paste into the chat.
+static func live_tune_text() -> String:
+	var a := PackedStringArray()
+	for k in live_tune.size(): a.append("%s %d %%" % [EngineSim.TUNE[k][0], int(live_tune[k])])
+	return "ENGINE TUNING: variant %d, %s" % [live_variant, ", ".join(a)]
 
 ## Underruns, the lowest lead in the buffer and the simulation's CPU load since the start (--enginestats: at exit).
 func live_stats() -> String:

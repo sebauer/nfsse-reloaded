@@ -9,7 +9,12 @@ const CLASS := &"NfsseEngineStream"
 const CARS: Array[String] = ["DVIPER"]
 
 ## TEMPORARY tuning aid (branch engine-sound): the Viper's engine characters to choose from by ear (engines.h viper()).
-const VARIANTS: Array[String] = ["1: first demo", "2: second demo", "3: second, less air", "4: last build", "5: first, less air, more bass"]
+const VARIANTS: Array[String] = ["1: first demo", "2: second demo", "3: second, less air", "4: last build", "5: the base (first, no air, more bass)"]
+## Its sliders in percent of the variant's own value (0 = off): name, tooltip; the index is live_engine.h's enum Knob.
+const TUNE: Array[Array] = [["Intake", "The tone of the air drawn in, strongest at full throttle around 4500 rpm"],
+	["Air noise", "Everything that hisses: air in the exhaust and the intake, and the noise the combustion makes through the engine block"],
+	["Idle volume", "Up to 2000 rpm; 0 = silent, 200 = +6 dB"], ["Idle sharpness", "Edge of the single pulses at idle; 200 = about as sharp as the build before"],
+	["Bass", "Low notes of the exhaust and the cabin's body"], ["Overrun rasp", "Rattle of the exhaust with the gas shut"]]
 
 static var _state := 0       # 0 = not tried, 1 = loaded, -1 = not there
 

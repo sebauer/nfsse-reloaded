@@ -17,7 +17,7 @@ func _init() -> void:
 	_ok("a missing extension is refused quietly", not EngineSim.load_from("res://native/none/none.gdextension"))
 	_fallback()
 	if EngineSim.available():
-		_sim(); _variants(); _states()
+		_sim(); _variants(); _tune(); _states()
 	else: print("  SKIP the simulation: not built (native/engine_sim/build.py)")
 	print("engine simulation: %s" % ("PASS" if bad == 0 else "FAIL"))
 	quit(0 if bad == 0 else 1)
@@ -76,6 +76,24 @@ func _variants() -> void:
 		ok = ok and is_finite(full) and full > 0.05 and is_finite(idle) and idle > 0.02
 		info.append("%d: %.0f / %.0f" % [k + 1, linear_to_db(idle), linear_to_db(full)])
 	_ok("every variant audible, idling at 500 rpm (above 100 Hz) / full throttle", ok, "dB " + ", ".join(info))
+
+## Idle: tone, not hiss (above 2 kHz at least 30 dB below the whole); the sliders act, 0 % is off.
+func _tune() -> void:
+	var s := EngineSim.create(5); s.call("gains", 1.0, 1.0); s.call("drive", 500.0, 0.0, 0.0, 0.0, 1.0)
+	var t := Time.get_ticks_msec()
+	while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
+	var p := s.instantiate_playback(); p.start(0.0); _pull(p, 200)
+	var idle := _pull(p, 100); var hiss := linear_to_db(_rms(_above(_above(idle, 2000.0), 2000.0)) / _rms(idle))
+	_ok("idle: next to no hiss", hiss < -30.0, "above 2 kHz %.0f dB" % hiss)
+	s.call("tune", 2.0, 0.0); _pull(p, 60)
+	_ok("Idle volume 0 %: silent", _rms(_pull(p, 40)) < 0.001 * _rms(idle))
+	s.call("tune", 2.0, 1.0); s.call("drive", 4500.0, 1.0, 0.0, 0.05, 0.0); s.call("tune", 0.0, 2.0); _pull(p, 150)
+	var more := _above(_pull(p, 100), 1.0)
+	s.call("tune", 0.0, 0.0); s.call("tune", 1.0, 0.0); s.call("tune", 4.0, 0.0); _pull(p, 150)
+	var none := _above(_pull(p, 100), 1.0)
+	_ok("Intake, Air noise, Bass act at full throttle", absf(linear_to_db(_rms(more) / _rms(none))) > 0.3 and is_finite(_rms(none)) and _rms(none) > 0.05,
+		"%.1f / %.1f dB" % [linear_to_db(_rms(more)), linear_to_db(_rms(none))])
+	p.stop()
 
 ## CarSound's crossfades without a mixer (live_headless).
 func _states() -> void:

@@ -515,17 +515,25 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   switchable while driving (`engines.h` `viper()`, `EngineSim.VARIANTS`). The owner heard no V10 any more in the build of
   2026-12-28 (now variant 4), although 87 ... 98 % of its sound lay on the V10's own orders: that share is no measure of the
   character, his ear chooses. 1 = the first listening demo; 2 = the second (unequal headers, more bass, cabin body boost);
-  3 = 2 with little intake and air noise; 4 = that build (equal headers, other pipe lengths); 5 = pipes of 1, intake and air
-  noise of 3, bass and body of 2. Limiter, free rev, overrun rasp, level control, saturation and idle are the same in all.
+  3 = 2 with little intake and air noise; 4 = that build (equal headers, other pipe lengths); 5 = pipes of 1, bass and body of
+  2, next to no intake and air: the base the owner chose. Limiter, free rev, level control, saturation, idle and the
+  cabin's shares of intake and block are the same in all.
   Equally loud at full load (LUFS) and, above 100 Hz, at idle; at the limiter 1, 2, 3, 5 are 1 ... 2.6 dB below 4. The next
   variant builds in the background (about 0.3 s) and is crossfaded over `LIVE_FADE_S`. Once chosen: remove the others, the
   option and the argument.
-- **Idle** (2026-12-28, the owner: inaudible at standstill): the game idles at 500 rpm in neutral, 700 in gear. The firings
-  are then at 21 and 42 Hz: loud by the total, 5 dB (cockpit) and 10 dB (chase far) below the sample engine above 100 Hz.
-  So the simulation does not go below about 700 rpm (`idleRpm`, a soft bound; tachometer and physics untouched), and up to
-  2000 rpm (`idleFrom` ... `idleTo`) it gets brighter pulses (`idleEdge`), more level above 100 Hz (`idleOut`, `idleCab`) and
-  less below 60 Hz (`idleLow`). No extra air noise. Recorded in neutral, above 100 Hz, cockpit / chase far: sample engine
-  -30.3 / -39.0 LUFS, before -35.6 / -49.4, now -25.0 / -33.7.
+- **Tuning sliders (temporary, as the variants)**: Intake, Air noise, Idle volume, Idle sharpness, Bass, Overrun rasp in
+  percent of the variant's own value (`EngineSim.TUNE`, `live_engine.h` `Knob`), live; 0 = off. Idle sharpness and Overrun
+  rasp act with an exponent (200 % = 5.7 times, twice would hardly be heard). "Print values" writes one line to the console.
+- **Intake and block noise** (2026-12-28, the owner: the intake too loud, a loud air flow in the cockpit that follows the
+  engine's load). Not the simulated hiss (30 dB below the engine in the cabin) and not the game's wind (15 dB below, follows
+  the speed only), but the intake's tone, with a resonance near 4500 rpm at full throttle only 4 dB below the whole, and the
+  noise the combustion makes through the engine block at 400 ... 1000 Hz. Variant 5: intake -16 dB, block -8 dB outside, -14 dB
+  in the cabin; the other variants only in the cabin (`cabIntake`, `cabBlock`). The slider Air noise takes the block's noise too.
+- **Idle** (2026-12-28): the game idles at 500 rpm in neutral, 700 in gear: firings at 21 / 42 Hz, inaudible on speakers. So
+  the simulation does not go below about 850 rpm (`idleRpm`, a soft bound; tachometer and physics untouched), and up to
+  2000 rpm (`idleFrom` ... `idleTo`) the engine's tone at 80 ... 400 Hz has a floor (`floorOut`, `floorCab`), a little gas makes the
+  burns even (`idleGas`), there is hardly any air noise (`idleAir`), less saturation and less below 60 Hz. The first try
+  (sharper single pulses, everything above 100 Hz raised) sounded like farting with a hiss on top.
 - **Start**: the simulation is made while the car loads; the sample engine stays silent from the first tick while the
   simulation is wanted (`classic_mix`; it used to play until the simulation was ready, also after every reload). It plays
   when the simulation is not built, does not start within `LIVE_START_S`, or is switched off.

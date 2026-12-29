@@ -1827,6 +1827,22 @@ func _build_ui() -> void:
 	var simv_label := Label.new(); simv_label.text = "Engine variant"; simv_label.add_theme_font_size_override("font_size", 13)
 	simv_label.tooltip_text = simv.tooltip_text; simv_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	var simv_row := HBoxContainer.new(); g_vol.add_child(simv_row); simv_row.add_child(simv_label); simv_row.add_child(simv)
+	var tune_sliders: Array[HSlider] = []
+	for k in EngineSim.TUNE.size():
+		var tl := Label.new(); tl.add_theme_font_size_override("font_size", 13); tl.custom_minimum_size.x = 150
+		tl.tooltip_text = EngineSim.TUNE[k][1] + " (tuning aid)"; tl.mouse_filter = Control.MOUSE_FILTER_PASS
+		var ts := HSlider.new(); ts.min_value = 0; ts.max_value = 200; ts.step = 5; ts.focus_mode = Control.FOCUS_NONE
+		ts.size_flags_horizontal = Control.SIZE_EXPAND_FILL; ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER; ts.tooltip_text = tl.tooltip_text
+		var set_tune := func(v: float) -> void:
+			CarSound.live_tune[k] = v; tl.text = "%s %d %%" % [EngineSim.TUNE[k][0], int(v)]
+		ts.value = CarSound.live_tune[k]; set_tune.call(ts.value); ts.value_changed.connect(set_tune); tune_sliders.append(ts)
+		var tr := HBoxContainer.new(); g_vol.add_child(tr); tr.add_child(tl); tr.add_child(ts)
+	var tune_row := HBoxContainer.new(); g_vol.add_child(tune_row)
+	var tune_reset := Button.new(); tune_reset.text = "Reset"; tune_reset.focus_mode = Control.FOCUS_NONE; tune_row.add_child(tune_reset)
+	tune_reset.pressed.connect(func() -> void: for s in tune_sliders: s.value = 100.0)
+	var tune_print := Button.new(); tune_print.text = "Print values"; tune_print.focus_mode = Control.FOCUS_NONE; tune_row.add_child(tune_print)
+	tune_print.tooltip_text = "Writes the variant and the sliders as one line into the console"
+	tune_print.pressed.connect(func() -> void: print(CarSound.live_tune_text()))
 	# HUD scale (Reloaded): size of the game HUD's tachometer and map, 1.0 = the game's (hud.gd element_scale)
 	var hs_label := Label.new(); hs_label.add_theme_font_size_override("font_size", 13)
 	hs_label.add_theme_color_override("font_color", Color(1, 0.85, 0.3))

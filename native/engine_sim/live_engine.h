@@ -20,16 +20,23 @@ struct LiveTuning {
     // Idle. The game idles at 500 rpm in neutral (700 in gear): the firings lie at 21 / 42 Hz, hardly anything above 100 Hz,
     // next to inaudible on speakers. So the simulation does not go below idleRpm (the tachometer does), and up to idleTo
     // rpm it gets brighter pulses, more level above 100 Hz and less below 60 Hz.
-    double idleRpm = 700, idleFrom = 800, idleTo = 2000;
-    double idleEdge = 4, idleOut = 0, idleCab = 0, idleLow = -6;      // upper harmonics of the pulses; dB above 100 Hz per microphone; dB below 60 Hz
+    double idleRpm = 850, idleFrom = 900, idleTo = 2000;
+    double idleGas = 0.08, idleAir = 0.03, idleDrive = 0.3;                 // a little gas (even burns), share of the air noise, share of the saturation
+    double cabIntake = 0.16, cabBlock = 0.2;                           // cabin microphone: share of the intake and of the block's (combustion and valve) noise
+    double idleEdge = 0.8, idleLow = -6;                             // upper harmonics of the pulses; dB below 60 Hz
+    double floorOut = -21, floorCab = -21, floorMax = 14;            // the tone at 80 ... 400 Hz does not fall below this (dB per microphone), raised by at most floorMax
     double trimOut = 0, trimCab = 0;          // level of each microphone (dB): the variants equally loud at full load
 };
+
+// TEMPORARY tuning aid (branch engine-sound): the panel's sliders, 1 = the variant's own value, 0 = off, 2 = twice (body: twice the dB; the last two sliders with an exponent, 2 = 5.7 times, twice would hardly be heard).
+enum Knob { INTAKE, AIR, IDLE_VOLUME, IDLE_SHARP, BASS, OVERRUN_RASP, KNOBS };
 
 #include "engines.h"
 
 // One block of the engine's signals, so that both microphones hear the same engine.
 struct Tap {
     const EngineSpec& spec;
+    double intake = 1, block = 1;             // shares of the two for the microphone that listens
     bool inCabin = false;                     // Studio sets it; the engine's own flag follows the view instead
     double road = 0, wind = 0, hissDelta[3]{}, hissBlend = 0;
     struct Step { double a, b, c, d, road, wind, h[3], blend; };
@@ -42,8 +49,8 @@ struct Tap {
         }
     }
     void step(double& a, double& b, double& c, double& d) {
-        const Step& s = rec[at++]; a = s.a; b = s.b; c = s.c; d = s.d; road = s.road; wind = s.wind; hissBlend = s.blend;
-        for (int i = 0; i < 3; ++i) hissDelta[i] = s.h[i];
+        const Step& s = rec[at++]; a = s.a; b = s.b; c = s.c * intake; d = s.d * block; road = s.road; wind = s.wind; hissBlend = s.blend;
+        for (int i = 0; i < 3; ++i) hissDelta[i] = s.h[i] * (i == 2 ? intake : 1);
     }
     bool startSounds() const { return false; }
     void airflow(int, double& l, double& r) { l = r = 0; }      // the game has its own wind
@@ -51,19 +58,15 @@ struct Tap {
 
 class LiveEngine {
 public:
+    std::array<double, KNOBS> knob; 
     double viewFade = 0.15, gainOut = 1, gainCab = 1, cabin = 0;     // targets of the microphones
     double rpmNow() const { return e.rpm(); }
 
     explicit LiveEngine(const EngineSpec& spec, const LiveTuning& tuning = {}) : t(tuning), e(spec), tap(std::make_unique<Tap>(e.spec)) {
-        out.mic = 0; cab.mic = 2;
+        out.mic = 0; cab.mic = 2; knob.fill(1); own = e.spec;
         for (Studio* s : {&out, &cab}) { s->volume = 0.6; s->levelControl = t.level; }
-        for (Biquad& b : body) {                                         // RBJ peaking filter
-            const double A = std::pow(10, t.bodyDb / 40), w = 2 * PI * t.bodyHz / RATE, al = std::sin(w) / (2 * t.bodyQ), a0 = 1 + al / A;
-            b.b0 = (1 + al * A) / a0; b.b1 = b.a1 = -2 * std::cos(w) / a0; b.b2 = (1 - al * A) / a0; b.a2 = (1 - al / A) / a0;
-        }
-        for (int k = 0; k < 2; ++k) for (int q = 0; q < 2; ++q) { hi[k][q].set(100, RATE); lo[k][q].set(60, RATE); }
-        catalyst = e.spec.catalyst; topRasp = e.spec.topRasp; kOut = std::pow(10, t.trimOut / 20); kCab = std::pow(10, t.trimCab / 20);
-        gOut = std::pow(10, t.idleOut / 20) - 1; gCab = std::pow(10, t.idleCab / 20) - 1; gLow = std::pow(10, t.idleLow / 20) - 1; period = t.cutPeriod; e.warmStart();
+        for (int k = 0; k < 2; ++k) for (int q = 0; q < 2; ++q) { hi[k][q].set(80, RATE); top[k][q].set(400, RATE); top2[k][q].set(400, RATE); lo[k][q].set(60, RATE); }
+        catalyst = e.spec.catalyst; topRasp = e.spec.topRasp; kOut = std::pow(10, t.trimOut / 20); kCab = std::pow(10, t.trimCab / 20); gLow = std::pow(10, t.idleLow / 20) - 1; now = knob; turn(); period = t.cutPeriod; e.warmStart();
     }
     // The next state, reached over `glide` seconds. free: the clutch is open, the rpm runs without the car.
     void target(double rpm, double gas, bool cut, double glide, bool free) {
@@ -76,6 +79,7 @@ public:
 
     void block(float* o) {                                               // BLOCK stereo frames
         const double step = static_cast<double>(BLOCK) / RATE;
+        if (now != knob) { for (int i = 0; i < KNOBS; ++i) now[i] = std::fabs(knob[i] - now[i]) < 0.002 ? knob[i] : now[i] + 0.15 * (knob[i] - now[i]); turn(); }
         if (left > 0) { const double k = std::min(1.0, step / left); r += (r1 - r) * k; g += (g1 - g) * k; left -= step; }
         else { r = r1; g = g1; }
         cutT = c ? cutT + step : 0;
@@ -87,35 +91,53 @@ public:
         // a soft lower bound for the rpm; it lets go below 450 rpm (crash mode runs the engine down to 0)
         const double floor = t.idleRpm * smooth01((r - IGNITION_RPM) / 150), rs = floor > 0 ? std::max(r, floor + 60 * std::log1p(std::exp((r - floor) / 60))) : r;
         const double idle1 = 1 - smooth01((rs - t.idleFrom) / (t.idleTo - t.idleFrom));
-        e.spec.idleEdge = t.idleEdge * idle1;
-        e.hold(rs - t.cutDrop * sag, g, cut, r >= IGNITION_RPM, step);
+        e.spec.idleEdge = t.idleEdge * idle1 * std::pow(now[IDLE_SHARP], 2.5);
+        const double air = now[AIR] * (1 - (1 - t.idleAir) * idle1);
+        e.spec.exNoise = own.exNoise * air; e.spec.intakeHiss = own.intakeHiss * air;
+        e.hold(rs - t.cutDrop * sag, std::max(g, t.idleGas * idle1), cut, r >= IGNITION_RPM, step);
         soft += (g - soft) * (1 - std::exp(-step / 0.04)); burn += ((cut ? 0 : 1) - burn) * (1 - std::exp(-step / 0.008));
-        e.raspScale = t.overrunRasp + (1 - t.overrunRasp) * smooth01(soft / 0.35) * burn;       // the rasp follows the combustion
+        const double orasp = clampd(t.overrunRasp * std::pow(now[OVERRUN_RASP], 2.5), 0, 1);
+        e.raspScale = orasp + (1 - orasp) * smooth01(soft / 0.35) * burn;       // the rasp follows the combustion
         const double dm = step / std::max(1e-3, viewFade), mix1 = clampd(cabin, mix - dm, mix + dm);
         e.inCabin = cabin > 0.5;
         tap->record(e);
-        tap->at = 0; out.render(*tap, x.data(), BLOCK);
-        tap->at = 0; cab.render(*tap, y.data(), BLOCK);
-        const double drive = std::pow(10, t.drive / 20);
+        tap->at = 0; tap->intake = tap->block = 1; out.render(*tap, x.data(), BLOCK);
+        tap->at = 0; tap->intake = t.cabIntake; tap->block = t.cabBlock; cab.render(*tap, y.data(), BLOCK);
+        const double full = std::pow(10, t.drive / 20);
         for (int i = 0; i < BLOCK; ++i) {
             const double u = (i + 1.0) / BLOCK, m = (mix + (mix1 - mix) * u) * PI / 2;
-            const double a = kOut * std::cos(m) * (go + (gainOut - go) * u), b = kCab * std::sin(m) * (gc + (gainCab - gc) * u);
-            const double w = idle + (idle1 - idle) * u;
-            for (int k = 0; k < 2; ++k) o[2 * i + k] = static_cast<float>(a * std::tanh(drive * lift(0, k, x[2 * i + k], w * gOut, w * gLow))
-                                                                        + b * std::tanh(drive * lift(1, k, body[k].run(y[2 * i + k]), w * gCab, w * gLow)));
+            const double w = idle + (idle1 - idle) * u, soften = 1 - (1 - t.idleDrive) * w, drive = full * soften, vol = 1 + (now[IDLE_VOLUME] - 1) * w;
+            const double a = vol * kOut * std::cos(m) * (go + (gainOut - go) * u), b = vol * kCab * std::sin(m) * (gc + (gainCab - gc) * u);
+            double u0[2] = {x[2 * i], x[2 * i + 1]}, u1[2] = {body[0].run(y[2 * i]), body[1].run(y[2 * i + 1])};
+            lift(0, u0, w); lift(1, u1, w);
+            for (int k = 0; k < 2; ++k) o[2 * i + k] = static_cast<float>(a / soften * std::tanh(drive * u0[k]) + b / soften * std::tanh(drive * u1[k]));
         }
         idle = idle1; mix = mix1; go = gainOut; gc = gainCab;
     }
 
 private:
-    double lift(int m, int ch, double v, double high, double low) {      // adds shares of the part above 100 Hz and below 60 Hz
-        return v + high * hi[m][ch].hp(v) + low * lo[m][ch].lp(v);
+    void turn() {                                                        // the sliders' values into the engine
+        e.spec.inLevel = own.inLevel * now[INTAKE]; e.spec.mechLevel = own.mechLevel * now[AIR];
+        e.spec.deep = own.deep * now[BASS];
+        for (Biquad& b : body) {                                         // RBJ peaking filter
+            const double A = std::pow(10, t.bodyDb * now[BASS] / 40), w = 2 * PI * t.bodyHz / RATE, al = std::sin(w) / (2 * t.bodyQ), a0 = 1 + al / A;
+            b.b0 = (1 + al * A) / a0; b.b1 = b.a1 = -2 * std::cos(w) / a0; b.b2 = (1 - al * A) / a0; b.a2 = (1 - al / A) / a0;
+        }
+        
+    }
+    // Below idleTo rpm: raises the tone at 80 ... 400 Hz to its floor (a gain that follows its level over 0.05 s), lowers what is below 60 Hz.
+    void lift(int m, double* v, double w) {
+        double p = 0, b[2];
+        for (int k = 0; k < 2; ++k) { b[k] = top2[m][k].lp(top[m][k].lp(hi[m][k].hp(v[k]))); p += 0.5 * b[k] * b[k]; }
+        env[m] += (p - env[m]) * (1 - std::exp(-1.0 / (0.05 * RATE)));
+        const double gain = clampd(std::pow(10, (m ? t.floorCab : t.floorOut) / 20) / std::sqrt(env[m] + 1e-9), 1, std::pow(10, t.floorMax / 20));
+        for (int k = 0; k < 2; ++k) v[k] += w * ((gain - 1) * b[k] + gLow * lo[m][k].lp(v[k]));
     }
     static constexpr double IGNITION_RPM = 300;          // below it the engine is off (crash mode lets it run down to 0)
     static constexpr double TICK = 1.0 / 30;             // the game's physics tick: the time between two targets
-    LiveTuning t; Engine e; std::unique_ptr<Tap> tap; Studio out, cab; Biquad body[2];
+    LiveTuning t; Engine e; EngineSpec own; std::array<double, KNOBS> now; std::unique_ptr<Tap> tap; Studio out, cab; Biquad body[2];
     std::array<float, BLOCK * 2> x{}, y{};
-    double r = 700, g = 0, r1 = 700, g1 = 0, left = 0, soft = 0, burn = 1, cutT = 0, period = 0, sag = 0, mix = 0, go = 1, gc = 1, catalyst = 0, topRasp = 1, kOut = 1, kCab = 1, idle = 0, gOut = 0, gCab = 0, gLow = 0;
-    OnePole hi[2][2], lo[2][2];
+    double r = 700, g = 0, r1 = 700, g1 = 0, left = 0, soft = 0, burn = 1, cutT = 0, period = 0, sag = 0, mix = 0, go = 1, gc = 1, catalyst = 0, topRasp = 1, kOut = 1, kCab = 1, idle = 0, gLow = 0, env[2] = {};
+    OnePole hi[2][2], lo[2][2], top[2][2], top2[2][2];
     bool c = false; Rng dice;
 };

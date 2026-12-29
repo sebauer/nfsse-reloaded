@@ -44,9 +44,8 @@ static LiveCar viper(int variant) {
     }
     if (variant <= 2) { s.inLevel = 0.32; } else { s.inLevel = 0.19; s.intakeHiss = 0.35; s.exNoise = 0.6; }
     if (variant == 1) t.bodyDb = 0;
-    // Equally loud, so that loudness does not decide: LUFS at full load, 3000 ... 6000 rpm (trim), and above 100 Hz at idle.
-    static constexpr double DB[VIPER_VARIANTS][4] = {           // trim outside, trim cabin, idle outside, idle cabin
-        {0, 3.25, 6.1, 4.6}, {1.45, 0.3, 7.0, 2.8}, {1.5, 0.45, 8.1, 2.7}, {0, 0, 10.9, 5.7}, {0, -0.15, 9.1, 3.6}};
-    const double* d = DB[variant - 1]; t.trimOut = d[0]; t.trimCab = d[1]; t.idleOut = d[2]; t.idleCab = d[3];
+    if (variant == 5) { s.inLevel = 0.03; s.mechLevel = 0.07; t.cabIntake = 1; t.cabBlock = 0.5; }      // chosen as the base: the intake and the block's noise far down
+    static constexpr double TRIM[VIPER_VARIANTS][2] = {{0, 3.65}, {1.45, 0.6}, {1.5, 0.55}, {0, 0.1}, {0, -0.15}};      // outside, cabin
+    t.trimOut = TRIM[variant - 1][0]; t.trimCab = TRIM[variant - 1][1];        // equally loud at full load (LUFS, 3000 ... 6000 rpm)
     return c;
 }
