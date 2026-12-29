@@ -620,8 +620,8 @@ the code) and the cockpit archive:
   picture is cut to) and its camera: `eye` (m from the driver's eye in the view's frame: x right, y up, z back), `yaw`
   (degrees outwards from straight back), `pitch`, `fov` (across the glass). Drawn like the interior mirror, with the
   same environment and tunnel fill; the own car is hidden in both, the strip of its flank in the glass is painted. Its
-  viewport renders only while the glass is inside the window: the Viper's at 21:9, not at 16:9; the NSX's, the 911's, the
-  512 TR's, the Supra's, the RX-7's, the Diablo's and the Corvette's at both.
+  viewport renders only while part of the glass is inside the window: at 16:9 and 21:9 on every car (the Viper's shows
+  only its inner end at 16:9).
 - Projection centre per car, high above the middle: row 240 + trunc((PBS `0x370` − 108) × 480 / 200) of the
   art (Viper: 164, 34 % from the top), so the road shows between horizon and hood as in the game.
 - Steering wheel frames by the game's steering angle limits, with the covered tach and speedometer parts.
