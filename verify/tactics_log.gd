@@ -55,7 +55,7 @@ func _run(file: String, ta: int, tb: int, step: int, free: bool) -> int:
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
 	o.car_id = ocar; o.strength = float(st.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
-	o.player = player; o.rubber = st.get("rubber", "1") == "1"; o.defend = false
+	o.player = player; o.rubber = st.get("rubber", "1") == "1"
 	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.grid))

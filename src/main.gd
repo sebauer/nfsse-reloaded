@@ -177,7 +177,6 @@ var shot_when := ""                    # --shotwhen=pass|queue: with --shot, sho
                                        # passes on the oncoming lane / when two traffic cars stand in a queue
 var lockstep := false                  # this frame: player and opponents ticked together with the collisions (_simulate)
 var rubber_band := true                # the opponent's rubber band (AiDriver.rubber; --norubber, race setup checkbox)
-var defend := AiTactics.DEFEND_DEFAULT   # the opponent closes the door against an attack (not in the tactics yet; --nodefend, race setup)
 var race_setup: RaceSetup              # "Configure Race…" popup (race_setup.gd)
 var loading: Loading                   # the loading overlay and the steps of a load (loading.gd, run_load)
 var load_stepped := DisplayServer.get_name() != "headless"   # loads yield between their steps (--loadsteps forces it headless)
@@ -528,7 +527,6 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--strength="): strength = clampf(float(a.substr(11)), 0.3, 1.0)   # the opponent's AiDriver.strength
 		if a == "--norubber": rubber_band = false                                            # the opponent's rubber band off
-		if a == "--nodefend": defend = false                                                 # the opponent does not defend (racecraft)
 		if a == "--nolazy": AiDriver.lazy_default = false                                    # the opponent always on its line (no lazy line)
 	next_strength = strength; _sync_rubber_panel()          # the panel's strength slider (also without an opponent)
 	for a in OS.get_cmdline_user_args():
@@ -536,8 +534,8 @@ func _ready() -> void:
 			await _warm_car(a.substr(11).to_upper(), strength, rubber_band, 0, 1)   # stepped load: its AI parts first
 			_add_opponent(a.substr(11).to_upper(), strength)
 		# a single race: the 7 cars other than the player's (FIELD_CARS) or the listed ones, on the staggered grid
-		if a == "--field": await set_field(field_cars(), strength, rubber_band, defend)
-		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band, defend)
+		if a == "--field": await set_field(field_cars(), strength, rubber_band)
+		if a.begins_with("--opponents="): await set_field(Array(a.substr(12).to_upper().split(",", false)), strength, rubber_band)
 	if "--racesetup" in OS.get_cmdline_user_args(): race_setup.open()   # the "Configure Race…" popup open (screenshots)
 	if shot_launch >= 0: car.start_in_gear = false; car.reset(); _player_grid()   # --launch: from N (after --shot / --clip)
 	for a in OS.get_cmdline_user_args():
@@ -692,7 +690,7 @@ func _add_opponent(id: String, strength := RaceSetup.STRENGTH_DEFAULT, on_road :
 	opponents.append(o)
 	o.car_id = id; o.strength = strength
 	o.race_start = race_start; o.skids = skids; o.fx = fx
-	o.player = car; o.rubber = rubber_band; o.defend = defend; o.traffic = traffic
+	o.player = car; o.rubber = rubber_band; o.traffic = traffic
 	o.restarted.connect(_drivelog_restart.bind(o))   # drive log: the start state (no-op unless logging)
 	scene_light.coat_sun_changed.connect(o.apply_sky)
 	var note := o.load_car(data)
@@ -723,17 +721,17 @@ func field_cars(pc := "") -> Array:
 	return out
 
 ## A single race (race setup "Single race", --field, --opponents=): the opponents `ids` (car 1 ... 7 of the race, at
-## most 7) with one strength, rubber band and defending for all, on the staggered grid of the EXE (Opponent.FIELD_SLOTS:
+## most 7) with one strength and rubber band for all, on the staggered grid of the EXE (Opponent.FIELD_SLOTS:
 ## car k on slot FIELD_SLOTS[k], node 32 - 2 x slot; the player on slot 7, node 18). An existing field with the same
 ## cars in the same order is kept (new strength / rubber band as set_opponent). 0 or 1 id: as set_opponent.
-func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+func set_field(ids: Array, strength: float, rubber := true) -> void:
 	if ids.size() > 7: ids = ids.slice(0, 7)
 	if ids.size() <= 1:
-		await set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber, defend_); return
+		await set_opponent(ids[0] if ids.size() == 1 else "", strength, rubber); return
 	var same := ids.size() == opponents.size()
 	for k in opponents.size():
 		if same and (opponents[k] as Opponent).car_id != ids[k]: same = false
-	rubber_band = rubber; defend = defend_
+	rubber_band = rubber
 	# a stepped load (run_load): every car's AI parts first, a frame drawn between them (nothing when not stepping)
 	for k in ids.size(): await _warm_car(ids[k], strength, rubber, k, ids.size())
 	if not same:
@@ -746,9 +744,9 @@ func set_field(ids: Array, strength: float, rubber := true, defend_ := AiTactics
 		var o: Opponent = opponents[k]
 		o.slot = Opponent.FIELD_SLOTS[k + 1]; o.racers = racers
 		if not same or o.strength != strength or o.rubber != rubber or o.road != road:
-			o.strength = strength; o.rubber = rubber; o.defend = defend; o.set_road(road)
+			o.strength = strength; o.rubber = rubber; o.set_road(road)
 		else:
-			o.defend = defend; o.ai.rc.defend = defend; o.restart()
+			o.restart()
 	_player_grid(); cam_heading = car.heading; cam_seg = car.segment
 	crash_cam.reset(car, mini(cam_mode, CAM_COCKPIT_FALLBACK))
 	_sync_rubber_panel()
@@ -760,22 +758,19 @@ func _player_grid() -> void:
 	if road == null or opponents.size() < 2: return
 	Opponent.put(car, road, TrackRoad.GRID_PLAYER_SLOT, 1 + opponents.size())
 
-## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength`, the rubber band on / off
-## (`rubber`) and defending on / off (`defend_`); an existing one is kept (new strength / rubber band) if the car is the
-## same, else replaced.
-func set_opponent(id: String, strength: float, rubber := true, defend_ := AiTactics.DEFEND_DEFAULT) -> void:
+## The opponent for the race setup (race_setup.gd): car `id` ("" = none) with `strength` and the rubber band on / off
+## (`rubber`); an existing one is kept (new strength / rubber band) if the car is the same, else replaced.
+func set_opponent(id: String, strength: float, rubber := true) -> void:
 	if id != "": await _warm_car(id, strength, rubber, 0, 1)   # a stepped load (run_load): its AI parts first
 	if opponents.size() > 1 or (opponent != null and (id == "" or id != opponent.car_id)):
 		var field := opponents.size() > 1
 		_clear_opponents()
 		if field: car.reset(); cam_heading = car.heading; cam_seg = car.segment   # off the staggered grid
 	if id == "": _sync_rubber_panel(); return
-	rubber_band = rubber; defend = defend_
+	rubber_band = rubber
 	if opponent == null: _add_opponent(id, strength)
 	elif opponent.strength != strength or opponent.rubber != rubber:
-		opponent.strength = strength; opponent.rubber = rubber; opponent.defend = defend; opponent.set_road(road)
-	else:
-		opponent.defend = defend; opponent.ai.rc.defend = defend
+		opponent.strength = strength; opponent.rubber = rubber; opponent.set_road(road)
 	_sync_rubber_panel()
 
 ## Puts the car on segment `seg` of the track, in the right lane (like the reset does for the start).
@@ -3773,12 +3768,12 @@ func _drivelog_prev_set(k: int, o: Opponent) -> void:
 
 ## The values that change the AI's behaviour and can change during a race (race setup, panel sliders).
 func _drivelog_sig(o: Opponent) -> Array:
-	return [o.ai.strength, o.ai.rubber, o.defend, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
+	return [o.ai.strength, o.ai.rubber, AiDriver.lazy_default, AiDriver.rb_dead, AiDriver.rb_full, AiDriver.rb_tau,
 		AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
 func _drivelog_settings(o: Opponent) -> String:
-	return " car=%s strength=%.4f rubber=%d defend=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
-		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.defend), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
+	return " car=%s strength=%.4f rubber=%d lazy=%d rb_dead=%.4f rb_full=%.4f rb_tau=%.4f rb_strength_ahead=%.4f rb_speed_ahead=%.4f rb_grip_behind=%.4f rb_power_behind=%.4f" % [
+		o.car_id, o.ai.strength, int(o.ai.rubber), int(o.ai.lazy), AiDriver.rb_dead, AiDriver.rb_full,
 		AiDriver.rb_tau, AiDriver.rb_strength_ahead, AiDriver.rb_speed_ahead, AiDriver.rb_grip_behind, AiDriver.rb_power_behind]
 
 ## '#ev <tick> start|restart o<k> ...': opponent k on its grid place (exact: grid = base64 of x, z, heading), its

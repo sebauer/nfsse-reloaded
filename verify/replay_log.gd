@@ -105,7 +105,7 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	var rs := RaceStart.new(); rs.enabled = setup.get("race_sim", "0") == "1"
 	var o := Opponent.new()
 	o.car_id = ocar; o.strength = float(st.kv.get("strength", AiDriver.STRENGTH_DEFAULT)); o.race_start = rs
-	o.player = player; o.rubber = st.kv.get("rubber", "1") == "1"; o.defend = st.kv.get("defend", "1") == "1"
+	o.player = player; o.rubber = st.kv.get("rubber", "1") == "1"   # a "defend=" of older logs is ignored
 	o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(ocar))))
 	o.set_road(road)
 	var g := Main.drivelog_unb64(str(st.kv.grid))
@@ -119,8 +119,8 @@ func _run(file: String, mark_n: int, wb: float, wa: float) -> int:
 	race.laps = int(setup.get("laps", str(RaceOrder.LAPS_DEFAULT))) if rs.enabled else 0
 	race.setup(road, [player, o.car], [null, o.ai])
 	var grid_ok: bool = o.car.pos.x == g[0] and o.car.pos.y == g[1] and o.car.heading == g[2]
-	print("replay_log: %s, %s (player %s, opponent %s, strength %s, rubber band %s, defend %s, race simulation %s), %s" % [
-		file.get_file(), trk, pcar, ocar, st.kv.get("strength", "?"), st.kv.get("rubber", "?"), st.kv.get("defend", "?"),
+	print("replay_log: %s, %s (player %s, opponent %s, strength %s, rubber band %s, race simulation %s), %s" % [
+		file.get_file(), trk, pcar, ocar, st.kv.get("strength", "?"), st.kv.get("rubber", "?"),
 		setup.get("race_sim", "?"), mark_txt])
 	print("  from the race start at tick %d (%s) to tick %d; grid place %s" % [start, st.kind, end,
 		"exact" if grid_ok else "NOT exact (%.6f, %.6f vs %.6f, %.6f)" % [o.car.pos.x, o.car.pos.y, g[0], g[1]]])

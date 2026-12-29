@@ -66,7 +66,7 @@ func _run(file: String, to: int, trace: int, t0: int, t1: int, near: float) -> i
 		var st: Dictionary = starts["o%d" % k]
 		var o := Opponent.new()
 		o.car_id = str(st.kv.car); o.strength = float(st.kv.strength); o.race_start = rs
-		o.player = player; o.rubber = st.kv.rubber == "1"; o.defend = st.kv.defend == "1"
+		o.player = player; o.rubber = st.kv.rubber == "1"   # a "defend=" of older logs is ignored
 		o.slot = Opponent.FIELD_SLOTS[k + 1] if n_op >= 2 else TrackRoad.GRID_OPPONENT_SLOT
 		o.racers = 1 + n_op if n_op >= 2 else 2
 		o.car.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json(o.car_id))))

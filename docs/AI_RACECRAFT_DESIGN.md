@@ -278,7 +278,7 @@ This section overrides 4.2 ... 4.3 where they differ.
 
 `strength` and the rubber band stay as they are (the rollout uses the driver's effective limits, so a held-back AI
 also plans as a held-back AI). A persona is at most four factors on existing constants: `CLEAR_SIDE` (how close),
-`SWITCH_GAIN` (how quickly it goes for a gap), `RIVAL` (how much it defends, 0 = never; this is the "defend" option)
+`SWITCH_GAIN` (how quickly it goes for a gap), `RIVAL` (how much it defends, 0 = never)
 and `FOLLOW_BRAKE` (how late it trusts its brakes). No persona-only rules.
 
 ## 7. Constants: hard budget 24, used 21 in the concept, 23 named values in the build (2026-12-10)
@@ -490,7 +490,7 @@ past); no defending.
   tried. At node 357 (seen from 31 ... 44 m, 0.5 s) nothing can be done either way.
 
 **State 2026-12-10, evening: standalone.** `AiTactics` extends `RefCounted` and holds the driver's interface
-(`others`, `players`, `kinds`, `defend` (stored, not used yet), `plan` (enum `Plan` NONE / PASS / SIDE), `plan_t`,
+(`others`, `players`, `kinds`, `plan` (enum `Plan` NONE / PASS / SIDE), `plan_t`,
 `plan_car`, `cap`, `cap_dec`, `follow_cap`, `why`, `active`, `held_back()`, `placed()`, `after_tick()`, `k_lat`,
 `_line_slope`), the horn (`HORN_*`, `rng`), the statistics (`moves`, `passes`, `honks`), the follow constants and the
 geometry helpers (`_dist`, `_f_ahead`, `_half`, `_line_at`, `_k3`). The driver keeps `rj_rc` and the bounded merge

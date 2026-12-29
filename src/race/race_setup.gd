@@ -1,7 +1,7 @@
 ## "Configure Race…" popup (game panel button, `--racesetup` opens it at startup): a shortcut to start a test race.
 ## Mode Time trial (no opponent), Duel (one AI opponent, opponent.gd) or Single race (7 AI opponents: the other 7 cars,
 ## main.gd set_field, on the game's staggered grid), track and variant, player car, opponent car (Duel)
-## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber), defending on / off (AiTactics.defend; not in the tactics yet). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
+## and strength (AiDriver.strength), rubber band on / off (AiDriver.rubber). "Start race" applies it through main.gd's own handlers (the panel stays in sync),
 ## turns the race simulation on and restarts at the start with the countdown; the panel's "Cancel Race" (end_race)
 ## switches the race simulation off and removes the opponent (free driving). Laps (circuits only: the TR tracks; the race's
 ## standings, race_order.gd; also --laps=<n>): RaceOrder.LAPS_OPTIONS, default RaceOrder.LAPS_DEFAULT. Positions and the
@@ -26,7 +26,6 @@ var opp_select: OptionButton       # main.car_files
 var strength_slider: HSlider
 var strength_label: Label
 var rubber_check: CheckBox         # the opponent's rubber band (default on)
-var defend_check: CheckBox         # the opponent closes the door against an attack (AiTactics.defend, default on; not used yet)
 var traffic_check: CheckBox        # road traffic on / off (off: both densities 0)
 var traffic_slider: HSlider        # road traffic, cars per km in the player's direction (main.set_traffic)
 var traffic_label: Label
@@ -68,10 +67,6 @@ func _init(main_: Node) -> void:
 	rubber_check.button_pressed = true
 	rubber_check.tooltip_text = "The opponents hold back when far ahead and catch up when far behind (AiDriver rubber band, each against you)"
 	box.add_child(rubber_check)
-	defend_check = CheckBox.new(); defend_check.text = "Opponent defends"; defend_check.focus_mode = Control.FOCUS_NONE
-	defend_check.button_pressed = AiTactics.DEFEND_DEFAULT
-	defend_check.tooltip_text = "When a car behind attacks (pulls out from behind it, or closes fast before a corner) the opponent closes that door once (AiTactics.defend). Not in the rebuilt tactics yet: no effect for now"
-	box.add_child(defend_check)
 	traffic_check = CheckBox.new(); traffic_check.text = "Road traffic"; traffic_check.focus_mode = Control.FOCUS_NONE
 	traffic_check.button_pressed = true
 	traffic_check.tooltip_text = "Road traffic on the open roads (AL, CL, CY); off: none, the densities below are kept"
@@ -148,7 +143,6 @@ func open() -> void:
 	strength_slider.value = opp.strength if opp != null else main.next_strength   # the panel's (default STRENGTH_DEFAULT)
 	strength_slider.value_changed.emit(strength_slider.value)
 	rubber_check.button_pressed = opp.rubber if opp != null else main.rubber_band
-	defend_check.button_pressed = opp.defend if opp != null else main.defend
 	traffic_check.button_pressed = main.traffic_own > 0.0 or main.traffic_onc > 0.0
 	if traffic_check.button_pressed:
 		traffic_slider.value = main.traffic_own; traffic_onc_slider.value = main.traffic_onc
@@ -173,9 +167,8 @@ func _fill_variants(track_i: int, current: String) -> void:
 
 func _update_enabled() -> void:
 	var duel := mode_select.selected == 1
-	var ai := mode_select.selected != 0                      # Duel or Single race: strength, rubber band, defend
+	var ai := mode_select.selected != 0                      # Duel or Single race: strength, rubber band
 	opp_select.disabled = not duel; strength_slider.editable = ai; rubber_check.disabled = not ai
-	defend_check.disabled = not ai
 	laps_select.disabled = not is_circuit(track_select.selected)
 	strength_label.modulate.a = 1.0 if ai else 0.5
 	var tr := traffic_check.button_pressed
@@ -187,14 +180,14 @@ func _selection() -> Dictionary:
 	return {"track": track_select.selected, "variant": variant_codes[maxi(variant_select.selected, 0)],
 		"car": car_select.selected, "opponent": main.car_files[oi].get_basename() if mode_select.selected == 1 and oi >= 0 else "",
 		"field": mode_select.selected == 2, "laps": RaceOrder.LAPS_OPTIONS[maxi(laps_select.selected, 0)],
-		"strength": strength_slider.value, "rubber": rubber_check.button_pressed, "defend": defend_check.button_pressed,
+		"strength": strength_slider.value, "rubber": rubber_check.button_pressed,
 		"traffic_own": traffic_slider.value if traffic_check.button_pressed else 0.0,
 		"traffic_oncoming": traffic_onc_slider.value if traffic_check.button_pressed else 0.0}
 
 ## Starts a race: `sel` = {track: index into main's track list (0 = test ground), variant: "" | "T" | "R", car: index
 ## into main.car_files, opponent: car id ("" = time trial), field: a single race (true: the 7 cars other than the
 ## player's, main.field_cars; `opponent` ignored), strength: AiDriver.strength (every opponent), rubber: rubber band on
-## (default true), defend: the opponents defend (default AiTactics.DEFEND_DEFAULT), laps: circuits' laps (default:
+## (default true), laps: circuits' laps (default:
 ## main's current), traffic_own / traffic_oncoming: cars per km in the player's direction / oncoming, traffic: both
 ## (default: main's current)}. Through main's handlers. "Start race" runs it as a load in steps (main.run_load, loading.gd: the
 ## overlay draws between the track, the player's car and every opponent's parts); called directly (the checks,
@@ -224,9 +217,9 @@ func apply(sel: Dictionary) -> void:
 		await main.loading.step("Your car %s…" % RaceOrder.car_title(main.car_files[ci].get_basename()), main.LOAD_CAR)
 		main.car_select.select(ci); main._on_car_selected(ci)
 	if field:
-		await main.set_field(main.field_cars(), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_field(main.field_cars(), strength, rubber)
 	else:
-		await main.set_opponent(sel.get("opponent", ""), strength, rubber, sel.get("defend", AiTactics.DEFEND_DEFAULT))
+		await main.set_opponent(sel.get("opponent", ""), strength, rubber)
 	if sel.has("laps"): main.set_laps(int(sel.laps))
 	if sel.has("traffic"): main.set_traffic(float(sel.traffic), float(sel.traffic))
 	if sel.has("traffic_own") or sel.has("traffic_oncoming"):
