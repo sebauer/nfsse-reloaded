@@ -37,7 +37,7 @@ float port of the original car physics, and draws them with modern lighting, sha
 - **Particle effects:** tire smoke, plus dust and small stones kicked up on gravel shoulders and a fine spray of snow crumbs on snow.
 - **Widescreen cockpit:** the dashboards of the Viper, the NSX, the 911 and the Ferrari 512 TR continue to the left and right on widescreen displays, up to 21:9.
 - **Cockpit lighting effects:** the car dashboard is no longer statically lit but reacts to the environment light.
-- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings and the sun.
+- **Reflective car paint:** material maps for each car differentiate between paint, trim and windows with different reflective properties, to show authentic reflections and lighting effects on the cars. The paint has metallic flakes under a clear coat that mirrors the surroundings, the sun and other cars.
 - **Car model details:** actual 3D tires that roll and steer, including a visual suspension (pitch, roll, heave
   and landing rebound).
 - **Modern skid marks:** continuous tire marks that follow the road over crests and dips, darker and wider the harder the tires slide, softly edged with a rubber texture. On gravel shoulders they leave lighter brown ruts, in the snow of AL3 pressed tracks; wheels rolling there leave fainter tracks too and carry dirt or slush a few meters back onto the road.

@@ -1306,10 +1306,8 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
   "Further goals" as far as it is done) and let the build scripts download them into `gamedata/cars/reloaded/`.
   The traffic's (docs/TRAFFIC.md "Own models"): built and approved (2026-12-28); add them to the README's "Road traffic"
   with the others. Open: models for AXXESS BMW JEEP RODEO; roof lights of COPMUST with the police.
-- [ ] Other cars mirrored in the paint (the author, 2026-12-28; after the rim blur, same code): the player's reflection probe leaves
-  out every car (`CarMesh.CAR_LAYER`), so paint and glass show only the scenery. Wanted: the opponents in it, the own car still
-  left out. To solve: opponents near the player use the same probe and must not mirror themselves; the probe is taken from the
-  car's centre, so a car right beside it appears shifted. Check with clips (overtaking, starting grid) and measure the full field.
+- [x] DONE 2026-12-28 (`src/car/car_reflections.gd`, docs/GRAPHICS.md "Other cars in the reflections") Other cars mirrored in the
+  player's paint and glass: opponents and traffic.
 - [ ] Later: levels of detail for the new race car models on weaker machines. Cost of the full field (8 cars,
   5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS with the original models, 188 with the new ones.
 

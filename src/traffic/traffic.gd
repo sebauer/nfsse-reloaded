@@ -1720,8 +1720,9 @@ func _template(mdl: String) -> CarMesh:
 	if not _templates.has(mdl):
 		var t := CarMesh.create(mdl)
 		if t != null:
-			t.drop_probe()                     # no "Reflect scenery" probe; within the player's its reflection reaches them
+			t.drop_probe()                     # no "Reflect scenery" probe of its own
 			if not TrafficWheels.own.has(mdl): t.use_lamp_map(CarLights.traffic_data().get(mdl, {}))      # (an own model has lenses: TrafficGlb)
+			CarReflections.prepare(t)
 		_templates[mdl] = t
 	return _templates[mdl]
 
@@ -1739,6 +1740,7 @@ func _attach_node(c: TrafficCar) -> void:
 		add_child(n)
 		if t != null:
 			lights.make_rig(n, c.model, t)
+			CarReflections.join(n, t)              # mirrored in the player's car
 			var wm := n.find_child("wheels_mesh", true, false)
 			if wm != null: n.set_meta("wheels", wm)
 	n.visible = true
@@ -1751,7 +1753,7 @@ func place(k_acc: float, dt := 1.0 / 60.0) -> void:
 	if not active: return
 	for t: CarMesh in _templates.values():      # what the racers' meshes and lights set per frame: only when it changed
 		if t == null: continue
-		t._update_probe(dt)                       # the player's probe box (CarMesh.dome_at)
+		t._update_probe(dt)                       # the other cars' probe box (CarMesh.dome_at)
 		if t.head_car_set != CarLights.car_head: t.set_head_car()
 	for c: TrafficCar in cars:
 		var s := c.shell
