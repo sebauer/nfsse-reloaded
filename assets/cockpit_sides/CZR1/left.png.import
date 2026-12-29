@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://c0foxyd0ufm4d"
+path="res://.godot/imported/left.png-9abd84ecdc6cea021b187004ae8a66f8.image"
+
+[deps]
+
+source_file="res://assets/cockpit_sides/CZR1/left.png"
+dest_files=["res://.godot/imported/left.png-9abd84ecdc6cea021b187004ae8a66f8.image"]
+
+[params]
+
