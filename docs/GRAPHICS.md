@@ -2472,11 +2472,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     minus d, d = from the probe to the point of the player's body box nearest to that car: right for the nearest paint. The nearest point
     moves without jumps. Box projection is off: it would change the scenery's reflection.
   - Two probes: the other cars must not mirror themselves or the shifted stand-ins, so they have a probe of their own without them
-    (`others`; layers `MIRROR_OWN` / `MIRROR_OTHERS`). It exists only while a car is near (within 1.25 × the box, until 1.5 ×), also at `PROBE_HZ`, never in the same frame
+    (`others`; layers `MIRROR_OWN` / `MIRROR_OTHERS`). It exists only while a car is near (within 1.25 × the box, until 1.5 ×), at `OTHERS_HZ` 15 (half the player's rate, the owner's decision), never in the same frame
     as the player's; below 60 FPS the two take turns, so each renders less often.
-  - Cost: about 1 ms per frame. Full field on the AL1 grid, 5120 x 1440, before / after, alternating (2026-12-28): 6.22 / 7.29, 5.99 / 6.97,
-    7.57 / 9.98 ms (the PC slowed down during the third pair). The main view's own GPU time is about level (4.9 ... 5.9 ms on both sides); how much each
-    of the two probes and the stand-ins take was not measured.
+  - Cost: about 0.4 ms per frame, from one undisturbed pair of runs. Full field on the AL1 grid, 5120 x 1440, before / after, alternating (2026-12-28):
+    6.53 / 6.93 ms; two more pairs with other programs on the GPU: 8.18 / 8.53 and 9.01 / 7.89 ms. With the other cars' probe at 30 Hz it was about 1 ms
+    (6.22 / 7.29, 5.99 / 6.97, 7.57 / 9.98 ms).
   - What remains wrong: one direction shows one thing on the whole car, so a car alongside slides along the flank a little differently from a true mirror, most at the
     car's ends. The mirrored car has no shadow on the mirrored road, no lean and no steered wheels. On a light paint little is seen of it ("Coat limit").
     The other cars do not mirror each other or the player.
