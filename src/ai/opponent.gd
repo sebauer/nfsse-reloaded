@@ -58,9 +58,10 @@ func load_body() -> String:
 	mesh = CarMesh.create(car.car_name)
 	lights = CarLights.new(); lights.name = "lights"
 	if mesh != null:
-		mesh.drop_probe()                # no second "Reflect scenery" probe (the sky reflection stays)
+		mesh.drop_probe()                # no "Reflect scenery" probe of its own
 		add_child(mesh)
 		add_child(lights); lights.setup(mesh, true, false)   # beams, no lamp-facing prop copies (the player's only)
+		CarReflections.join(mesh, mesh)  # mirrored in the player's car
 		return ""
 	add_child(lights); lights.setup(null)
 	var box := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(1.9, 1.2, 4.4)

@@ -2069,7 +2069,7 @@ Values per track: section 3.3.
 | Knob | Where | Default | Range | Effect | Interactions | Change | Check |
 |---|---|---|---|---|---|---|---|
 | "Car materials" | `CarMesh.materials_on` | on | on / off | lit shaders (own `light()` since 2026-12-17: Lambert as before, headlights capped, 1.8); off = unlit game look (no reflections at all, no headlights on the car) | - | panel, `--nocarmat` | `verify/car_materials.gd` (run_all.sh) |
-| "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.261-264 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track and the emissive lamps | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
+| "Reflect scenery" | `CarMesh.scenery`, probe `PROBE_SIZE` / `_HEIGHT` / `_MAX_DISTANCE` / `PROBE_HZ` l.261-264 | on; 80×40×80 m, 0.9 m, 250 m, 30 Hz | - | paint / glass / chrome mirror the track, the emissive lamps and, on the player's car, the other cars (`car_reflections.gd`; their lamps at most `LAMP_MAX` 0.8) | without it: sky cubemap only, faded in tunnels | panel, `--noscenery` | - |
 | "Reflections × k" | `CarMesh.reflect_strength` | 1.0 | 0 ... 2 | specular, coat, metallic, sun glint, flakes, tunnel look (not the lamp reflections since 2026-12-16) | - | panel, `--reflect=<k>` | - |
 | "Coat" | `CarMesh.coat_strength` | 1.0 | 0 ... 1 | paint clear coat | coat lobe of the lamp reflections too | panel, `--coat=<k>` | - |
 | "Paint roughness" | `CarMesh.paint_roughness` | 0.03 (0 until 2026-12-27, then 0.15 for some hours: too matt) | 0 ... 1 | sharpness of the paint's base reflection | - | panel, `--roughness=<k>` | - |

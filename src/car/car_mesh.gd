@@ -507,7 +507,7 @@ const PAINT_FLOOR := 0.01
 ## (b - r) / b: clouds and a hazy horizon stay) is replaced, METAL_SKY.x of it, by the same sky at METAL_SKY.w of its
 ## saturation and × METAL_SKY_GAIN (the film curve shows a grey sky brighter than a blue one of the same luminance).
 ## The car's own probe renders the sky that way (sky_dome, METAL_SKY_LAYER), so all classes mirror it at their own
-## roughness, behind the real scenery. Opponents mirror the player's probe within its box (in_dome), sky
+## roughness, behind the real scenery. The other cars mirror a like probe within its box (in_dome), sky
 ## and all. Without a probe (opponents farther away, "Reflect scenery" off): sky_swap for paint, glass and lenses,
 ## sky_swap_metal for rims and chrome.
 ## The same in every scene; the lamps' reflections (LIGHT_GLSL) as without it.
@@ -546,8 +546,13 @@ const CREASE_DEG := 40.0
 ## Reflect scenery (panel, default on, --noscenery): a ReflectionProbe that follows the car and renders the
 ## track around it PROBE_HZ times a second (_update_probe; Godot Forward+), so paint, glass and chrome mirror the
 ## road side, not only the sky. The car
-## itself is on layer CAR_LAYER, which the probe does not render; the probe's reflection reaches only that layer.
+## itself is on layer CAR_LAYER, which the probe does not render; of the other cars it sees stand-ins (car_reflections.gd).
 const CAR_LAYER := 1 << 19
+## What a car's meshes mirror, one of the two on top of CAR_LAYER (_set_mirror): the player's car its own probe, every other car
+## the one without the cars' stand-ins (car_reflections.gd). Above the cameras' 20 layers; lights that leave out cars leave out CAR_LAYERS.
+const MIRROR_OWN := 1 << 21
+const MIRROR_OTHERS := 1 << 22
+const CAR_LAYERS := CAR_LAYER | MIRROR_OWN | MIRROR_OTHERS
 const PROBE_SIZE := Vector3(80, 40, 80)
 const PROBE_HEIGHT := 0.9
 const PROBE_MAX_DISTANCE := 250.0
@@ -576,7 +581,7 @@ static var car_fill := CAR_FILL             # "Car fill light" (--carfill=<k>): 
 static var car_shade := CAR_SHADE           # "Light in the shade" (--carshade=<k>): 0 ... 1, 1 = as in the sun
 static var metal_base := METAL_BASE_DEFAULT # "Metallic base" (--metalbase=<k>): 0 ... 1, 0 = off (METAL_*)
 static var sky := {}                    # the scene's light (SceneLight.car_sun): sun_dir, sun_col, amb (ambient, linear), sunny
-static var dome_at := Vector4.ZERO      # the centre of the player's probe, w = 1 while it shows the less blue sky (sky_swap_metal)
+static var dome_at := Vector4.ZERO      # the centre of the other cars' probe, w = 1 while it exists and shows the less blue sky (sky_swap_metal)
 static var _shaders := {}               # shader code -> Shader (shared by all materials)
 var _fine_map := {}                     # material-map key -> entry of data/materials/fine/<CAR>.json (while building)
 
@@ -928,7 +933,7 @@ vec3 env_est_soft(vec3 r, float rough) {
 """
 ## The less blue sky (METAL_SKY) where no probe of the car's own shows it (after METAL_SKY_GLSL and COAT_SKY_GLSL).
 const SKY_SWAP_GLSL := """
-// inside the player's probe (dome_box: its centre, w = 1 while it shows the less blue sky): there every car mirrors that
+// inside the other cars' probe (dome_box: its centre, w = 1 while it shows the less blue sky): there every car mirrors that
 // probe, whose sky is less blue already and stands behind the real trees and hills. p = the position in the view
 uniform vec4 dome_box = vec4(0.0);
 uniform vec3 dome_half = vec3(40.0, 20.0, 40.0);     // half of PROBE_SIZE
@@ -948,7 +953,7 @@ float sky_swap(vec3 r, float f1, float nv, float k, float rough, out vec3 add) {
 // the same for a rough metal (rims, chrome). What it mirrors is a wide, pale mean of the sky (with SDFGI its reflection, not
 // the sky picture), so the sky here is a mean over the whole turn, and only as much as needed is taken off the F0: the
 // channel that has too much sets it, the others are given back as light. ALBEDO and METALLIC that give the smaller F0 and
-// keep the diffuse share (A (1 - m) as it was, mix(d0, A, m) = the smaller F0). Not inside the player's probe (in_dome).
+// keep the diffuse share (A (1 - m) as it was, mix(d0, A, m) = the smaller F0). Not inside the other cars' probe (in_dome).
 void sky_swap_metal(vec3 p, vec3 n, vec3 v, mat4 inv_view, float spec, float k, inout vec3 alb, inout float met, inout vec3 emi) {
 	const vec3 lw = vec3(0.2126, 0.7152, 0.0722);
 	if (in_dome(p, inv_view)) return;
@@ -1444,6 +1449,7 @@ var ground_set := 1.0                   # ground_gain() as on the materials
 var dome_set := Vector4.ZERO            # dome_at as on this car's materials (opponents)
 var probe: ReflectionProbe              # "Reflect scenery", null while off
 var own_probe := true                   # false: drop_probe (opponents)
+var reflections: CarReflections         # the other cars in that probe, and the probe of the other cars; exists with `probe`
 var sky_dome: MeshInstance3D            # the probe's less blue sky (METAL_SKY_LAYER), null without "Metallic base"
 var probe_wait := 0.0                   # s until the probe's next render (PROBE_HZ)
 
@@ -1455,6 +1461,7 @@ static func create(car: String) -> CarMesh:
 	m.name = "car_mesh"
 	m._build(js, "%s/%s" % [MODEL_DIR, car])
 	CarGlb.apply(m)          # its meshes replaced by an own model's, if one is installed
+	m._set_mirror()
 	return m
 
 ## The game's model box of `car` in metres (x width, y height, z length; EXE 0x65160 -> +0x64e, +0x652,
@@ -2181,7 +2188,7 @@ func set_daylight(d: float, open := 1.0) -> void:
 	_set_daylight()
 
 ## refl_p, the reflection Godot draws: at full strength where the car mirrors a probe, which sees the tunnel (its own, or the
-## player's within its box); elsewhere it is the sky's and fades with the daylight.
+## other cars' within its box); elsewhere it is the sky's and fades with the daylight.
 func _set_daylight() -> void:
 	var in_probe := 0.0
 	if scenery and own_probe: in_probe = 1.0
@@ -2318,37 +2325,52 @@ func _set_light_params(m: ShaderMaterial) -> void:
 	m.set_shader_parameter("lr_n", lr_n)
 	m.set_shader_parameter("lr_ps", lr_ps); m.set_shader_parameter("lr_cl", lr_cl)
 
-## Opponents have no "Reflect scenery" probe of their own; within the player's its reflection reaches them.
+## The other cars have no "Reflect scenery" probe each: near the player they share one (CarReflections.others).
 func drop_probe() -> void:
-	own_probe = false; apply_look()
+	own_probe = false; _set_mirror(); apply_look()
+
+func _set_mirror() -> void:
+	for n: VisualInstance3D in high.find_children("*", "VisualInstance3D", true, false):
+		if n.layers & CAR_LAYER: n.layers = (n.layers & ~CAR_LAYERS) | CAR_LAYER | (MIRROR_OWN if own_probe else MIRROR_OTHERS)
 
 ## "Reflect scenery": a ReflectionProbe at the car (see CAR_LAYER), rendered at PROBE_HZ (_update_probe).
 func _set_probe(on: bool) -> void:
 	if on == (probe != null): return
 	if not on:
 		probe.queue_free(); probe = null
+		reflections.queue_free(); reflections = null
 		_set_metal_sky(); return
-	probe = ReflectionProbe.new(); probe.name = "scenery_probe"
-	probe.size = PROBE_SIZE; probe.top_level = true
-	probe.update_mode = ReflectionProbe.UPDATE_ONCE; probe_wait = 0.0
-	probe.max_distance = PROBE_MAX_DISTANCE
-	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~RemasteredMaterial.DETAIL_LAYER   # no per-view glare / fog cones
-	probe.reflection_mask = CAR_LAYER
-	probe.blend_distance = 0.0
+	probe = make_probe("scenery_probe", MIRROR_OWN); probe_wait = 0.0
+	probe.cull_mask |= CarReflections.STAND_IN_LAYER
 	add_child(probe)
 	if is_inside_tree(): probe.global_position = to_global(Vector3(0, PROBE_HEIGHT, 0))
+	reflections = CarReflections.new(self); add_child(reflections)
 	_set_metal_sky()
+
+## A probe of the scenery around this car, without any car, for the meshes on the layers `mirror`.
+func make_probe(nm: String, mirror: int) -> ReflectionProbe:
+	var p := ReflectionProbe.new(); p.name = nm
+	p.size = PROBE_SIZE; p.top_level = true
+	p.update_mode = ReflectionProbe.UPDATE_ONCE
+	p.max_distance = PROBE_MAX_DISTANCE
+	p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	p.cull_mask = 0xFFFFF & ~CAR_LAYER & ~Cockpit.PROBE_LAYERS & ~CarLights.GLARE_LAYER & ~RemasteredMaterial.DETAIL_LAYER   # no per-view glare / fog cones
+	if sky_dome != null: p.cull_mask |= METAL_SKY_LAYER
+	p.reflection_mask = mirror
+	p.blend_distance = 0.0
+	return p
 
 ## The sky dome (METAL_SKY_LAYER) of this car's probe: without "Metallic base" the probe is as ever.
 func _set_metal_sky() -> void:
 	var dome := metal_k() > 0.0 and probe != null
-	if probe != null: probe.cull_mask = (probe.cull_mask & ~METAL_SKY_LAYER) | (METAL_SKY_LAYER if dome else 0)
+	for p: ReflectionProbe in [probe, reflections.others if reflections != null else null]:
+		if p != null: p.cull_mask = (p.cull_mask & ~METAL_SKY_LAYER) | (METAL_SKY_LAYER if dome else 0)
 	if dome and sky_dome == null:
 		sky_dome = MeshInstance3D.new(); sky_dome.name = "sky_dome"; sky_dome.top_level = true
 		var bm := BoxMesh.new(); bm.size = Vector3(2, 2, 2); sky_dome.mesh = bm
 		sky_dome.layers = METAL_SKY_LAYER; sky_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		sky_dome.gi_mode = GeometryInstance3D.GI_MODE_DISABLED; sky_dome.ignore_occlusion_culling = true
+		sky_dome.extra_cull_margin = 16.0          # the others' probe stands up to a few metres off (it renders in other frames)
 		sky_dome.material_override = ShaderMaterial.new()
 		add_child(sky_dome)
 		_update_sky_dome()
@@ -2390,22 +2412,35 @@ func _update_sky_dome() -> void:
 ## UPDATE_ONCE and does not move, so Godot has nothing to redraw (Godot 4.5 renderer_scene_cull.cpp: a probe is
 ## queued when its transform or settings changed (dirty) or while it is in UPDATE_ALWAYS; ALWAYS renders all six
 ## faces at once, ONCE one step per frame).
+## The other cars' probe (CarReflections.others) the same way, never in the same frame: if both are due, the one that waited longer.
 func _update_probe(dt: float) -> void:
-	if own_probe: dome_at = Vector4.ZERO if probe == null or sky_dome == null else Vector4(probe.global_position.x, probe.global_position.y, probe.global_position.z, 1.0)
+	if own_probe:
+		var o := reflections.others if reflections != null else null
+		dome_at = Vector4.ZERO if o == null or sky_dome == null else Vector4(o.global_position.x, o.global_position.y, o.global_position.z, 1.0)
 	elif metal_k() > 0.0 and dome_set != dome_at:
 		dome_set = dome_at
 		for l: Array in look: (l[0] as ShaderMaterial).set_shader_parameter("dome_box", dome_at)
 	if probe == null: return
+	var at := to_global(Vector3(0, PROBE_HEIGHT, 0))
+	reflections.step(dt, at)
+	var others := reflections.others
 	probe_wait -= dt
-	if probe_wait <= 0.0:
+	var theirs := others != null and reflections.others_wait <= 0.0 and (probe_wait > 0.0 or reflections.others_wait < probe_wait)
+	var ours := probe_wait <= 0.0 and not theirs
+	if ours:
 		probe_wait = maxf(probe_wait + 1.0 / PROBE_HZ, 0.0)
-		probe.global_position = to_global(Vector3(0, PROBE_HEIGHT, 0))
-		if probe.update_mode != ReflectionProbe.UPDATE_ALWAYS: probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
-		if sky_dome != null:
-			sky_dome.global_position = probe.global_position
-			_update_sky_dome()
-	elif probe.update_mode != ReflectionProbe.UPDATE_ONCE:
-		probe.update_mode = ReflectionProbe.UPDATE_ONCE
+		reflections.due()
+	elif theirs: reflections.others_wait = maxf(reflections.others_wait + 1.0 / CarReflections.OTHERS_HZ, 0.0)
+	_render_probe(probe, ours, at)
+	if others != null: _render_probe(others, theirs, at)
+	if sky_dome != null and ours:
+		sky_dome.global_position = at
+		_update_sky_dome()
+
+static func _render_probe(p: ReflectionProbe, now: bool, at: Vector3) -> void:
+	if now: p.global_position = at
+	var mode := ReflectionProbe.UPDATE_ALWAYS if now else ReflectionProbe.UPDATE_ONCE
+	if p.update_mode != mode: p.update_mode = mode
 
 ## Per drawn frame: body lean, steering, wheel roll and brake lights from the
 ## car's state. Wheel speed: the road speed (+0x68) for free wheels, the engine's road speed (+0x6c, above it while
@@ -2440,6 +2475,7 @@ func update(car: CarModel, dt: float) -> void:
 		var mat := w.mat as ShaderMaterial
 		mat.set_shader_parameter("blur", smoothstep(WHEEL_BLUR_FROM_DEG, WHEEL_BLUR_FULL_DEG, deg))
 		for t: MeshInstance3D in w.get("glb_tyres", []): t.set_instance_shader_parameter("tyre_blur", mat.get_shader_parameter("blur"))   # CarGlb
+		if w.has("glb_rims"): RimBlur.update(w.glb_rims, mat.get_shader_parameter("blur"))
 		(w.pivot as Node3D).rotation.y = turn_f if front else 0.0
 
 ## The sprung part's rotation for the spring angles `a` (x pitch about +x, y roll about +z, as drawn).

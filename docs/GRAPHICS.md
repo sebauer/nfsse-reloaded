@@ -2217,7 +2217,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   - The limit's estimate and the opponents' less blue sky (`sky_swap`) read the horizon picture as soft as the paint mirrors
     (`env_est_soft`, `ENV_SOFT` 1.5 rad per roughness: 12 directions, in the picture's mip levels). Read sharp, the picture's
     hills and clouds stood in the paint although its reflection was soft (ZR1, CY1 seg 60). At roughness 0 as before.
-  - Cars without a probe of their own (opponents) mirror the player's within its box (`PROBE_SIZE`), outside it the sky alone.
+  - The other cars share a probe at the player's place, like his (`CarReflections.others`), within its box (`PROBE_SIZE`); outside it they mirror the sky alone.
     In the box they show the real trees and hills as the player's car does; outside it, where the sky is blue, `sky_swap`
     ("Metallic base coat" below) draws most of what they mirror above the horizon from the sky picture, through trees and hills.
   - Glass and lamp lenses follow the same day (the owner's decision): their painted sky (`MAT_LOOK` "sky") was removed, and
@@ -2363,11 +2363,11 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
     turns its code into a mesh shader, `_update_sky_dome` copies its uniforms 30 times a second). Every class mirrors it at
     its own roughness, and trees, buildings and bridges stay in front of it at full strength (the first version drew the
     sky over them in the paint). With the recolouring off it matches the real sky to 0.2 / 255 (glass and rims, CL1 Remastered).
-  - The setting is the same for every car, so one probe serves the player's car and the opponents within it. Cars that no
+  - The setting is the same for every car, so one sky dome serves the player's probe and the other cars'. Cars that no
     probe reaches (opponents outside its box, `in_dome`, or "Reflect scenery" off) take the blue out in the shader (`sky_swap`) for paint, glass and lenses;
     there scenery above the horizon is weaker. Rims and chrome (both wheel shaders) have `sky_swap_metal`: rough metal
     mirrors a wide, pale mean of the sky (with SDFGI its reflection), so it works with the sky's mean over the whole turn and takes off
-    only what is too blue. Inside the player's probe neither does anything: that probe's sky is less blue already.
+    only what is too blue. Inside the other cars' probe neither does anything: that probe's sky is less blue already.
     The effect is small (AL1, the rim's upper edge, without -> with it: saturation 0.30 -> 0.30 with SDFGI, 0.41 -> 0.40
     without it; visible mainly on the edges that mirror the open sky, without SDFGI): most of the blue on an opponent's rim is the scene's blue
     ambient light on its diffuse share.
@@ -2439,7 +2439,7 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   - Track lamps and headlights act on the flakes as the sun does (`metal_lobe`), × `METAL_LAMP` 1.38: the lobe gives back 0.72 of the
     light that falls on it (mean over all directions, computed), so a lamp lights the paint as much as before on average, but by
     direction. The headlights' cap and knee hold for both parts.
-  - Opponents get the tunnel look too. Within the player's probe they mirror the tunnel; outside it their
+  - Opponents get the tunnel look too. Within the other cars' probe they mirror the tunnel; outside it their
     reflection is the sky's and fades with the daylight.
   - Paint pixels, inspection camera (6, 150, 15), before -> now, largest channel below 16 / from 250 of 255 in %:
 
@@ -2457,9 +2457,29 @@ sun shadows of the track and of the car itself, ambient, tunnel light) and gives
   ReflectionProbe that follows the car and renders the track around it about 30 times a second (`PROBE_HZ`): it is
   top level and stays where it was rendered; on a due frame it moves to the car in `UPDATE_ALWAYS` (all six faces at
   once), on the other frames it rests in `UPDATE_ONCE` (nothing to redraw). The car is on its own render layer (20),
-  which the probe does not render and which alone receives its reflection. In tunnels without the probe the sky
+  which the probe does not render; only this car receives its reflection ("Other cars in the reflections" below). In tunnels without the probe the sky
   reflection fades out with the sun (the sky must not shine on a car in a tunnel); with the probe the reflection
   stays (the probe sees the tunnel), only the sun glint fades.
+- Other cars in the reflections (2026-12-28, `src/car/car_reflections.gd`; part of "Reflect scenery"): the player's paint and glass
+  mirror opponents and traffic. `CarReflections.join(node, mesh)` is all a car needs.
+  - Stand-ins: the probe does not see the cars themselves but one plain mesh per car (render layer 25, above the cameras' 20), for the
+    `MAX_CARS` 6 nearest within `RANGE` 60 m, fading in and out over 0.25 s. New car models: all materials in one surface of about
+    3000 ... 6000 triangles, colours in the vertices, plain rims. Original cars: their own surfaces and textures. Built once per
+    model at load (30 ... 210 ms each) and shared. Diffuse light only, no gloss, no shadow, no GI; the sun by the player's `CarShade` share.
+  - Lamps glow as on the car, at most `LAMP_MAX` 0.8 (no beams, no glare), and headlight beams do not light the stand-ins, so a
+    mirrored car does not blow out at night.
+  - Parallax: a probe's picture is taken from the car's middle, so a car beside it would be mirrored too small and too far off. Each stand-in stands where its car is
+    minus d, d = from the probe to the point of the player's body box nearest to that car: right for the nearest paint. The nearest point
+    moves without jumps. Box projection is off: it would change the scenery's reflection.
+  - Two probes: the other cars must not mirror themselves or the shifted stand-ins, so they have a probe of their own without them
+    (`others`; layers `MIRROR_OWN` / `MIRROR_OTHERS`). It exists only while a car is near (within 1.25 × the box, until 1.5 ×), at `OTHERS_HZ` 15 (half the player's rate, the owner's decision), never in the same frame
+    as the player's; below 60 FPS the two take turns, so each renders less often.
+  - Cost: about 0.4 ms per frame, from one undisturbed pair of runs. Full field on the AL1 grid, 5120 x 1440, before / after, alternating (2026-12-28):
+    6.53 / 6.93 ms; two more pairs with other programs on the GPU: 8.18 / 8.53 and 9.01 / 7.89 ms. With the other cars' probe at 30 Hz it was about 1 ms
+    (6.22 / 7.29, 5.99 / 6.97, 7.57 / 9.98 ms).
+  - What remains wrong: one direction shows one thing on the whole car, so a car alongside slides along the flank a little differently from a true mirror, most at the
+    car's ends. The mirrored car has no shadow on the mirrored road, no lean and no steered wheels. On a light paint little is seen of it ("Coat limit").
+    The other cars do not mirror each other or the player.
 - Track surfaces in the probe (fixed 2026-12-04, TR4: black patches on the paint and spots on the rear window with
   "Reflect scenery" on, gone with it off): every track material of the converter's glb is two-sided, and its faces
   are inside out (winding and normals point away from the visible side; the axis mapping (-z, y, -x) is a mirror).
@@ -2628,6 +2648,16 @@ missing) is reported once and the game's model stays. What a model has to look l
   Fast wheels blend to the pictures averaged around the tyre, with the same value as the original's wheels. Tuning:
   `CarGlb.TYRE` (albedo, roughness and specular of sidewall and tread, `bump`, `fill` = share of the car fill light).
   Rubber on a wheel that is not the tyre (a valve) needs a surface name.
+- Blurred rims: on a fast wheel the rim gives way to its average over one turn, or its spokes seem to stand still or turn backwards
+  (`src/car/rim_blur.gd`). At load each wheel is drawn into a small picture along its axle. Every ring of it gives the share of the circle
+  the rim covers, its mean colour, height and normal, and how far the normals spread (a wider highlight). From that comes a lathe mesh that
+  steers but does not turn: opaque at hub and lip, blended by the coverage between the spokes, with the rim's own car material. It takes
+  over with the same value as the tyres' blur; the rim is blended out meanwhile, so the wheel's mean brightness does not jump. Nothing is needed in the model:
+  the rim is everything on the wheel but tyre, brake disc and `opening`. An `opening` just below the rim's face (pockets around the wheel
+  nuts) is averaged in, one deeper down stays and should go all round. Tuning: `RimBlur.FADE` (part of the blur in which it takes
+  over), `SOLID` (coverage from which it is opaque), `POCKET` (depth of such a pocket), `PIXELS`, `RINGS`, `SEGMENTS`. `--rimblur=off`: sharp
+  rims at every speed; `--rimblurlog` prints the load time per wheel (60 to 100 ms per car).
+  Blended surfaces take their SDFGI light from the opaque ones behind them, so at night edges behind the spokes (the caliper's) look harder.
 - Brake discs: a material in the wheel nodes with the surface `brake_disc` (plain) or `brake_disc_drilled` gets the same disc on
   all models; its own colour, texture and UVs are not used. The shader lays the pictures of `assets/disc/` (drawn by
   `tools/disc_texture.py`: colour, slopes, bare steel or rust) on it by the place on the wheel, from the material's inner to
@@ -2647,7 +2677,7 @@ missing) is reported once and the game's model stays. What a model has to look l
   and only 0.35 of that on faces that point down). The surroundings of the metallic base coat are × `CarGlb.SHAPE` (1.45 where the
   paint sees the sky ... 0.35 where it sees the road). Dark colours keep most of both (`CarGlb.SHAPE_DARK`), or they lose their hue in the shade. Before, a silver car seen from behind was one even grey. The original cars
   keep theirs: their textures are painted darker below.
-- Missing: levels of detail (the traffic's have them), a blurred picture for the rims of fast wheels (spokes can seem to turn backwards).
+- Missing: levels of detail (the traffic's have them).
 
 ### Car lights
 

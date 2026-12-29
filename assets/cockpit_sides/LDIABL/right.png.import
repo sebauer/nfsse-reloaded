@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://cij6itdl8ur54"
+path="res://.godot/imported/right.png-b4d67d8d95b50c96c62f5f0fd44a85cd.image"
+
+[deps]
+
+source_file="res://assets/cockpit_sides/LDIABL/right.png"
+dest_files=["res://.godot/imported/right.png-b4d67d8d95b50c96c62f5f0fd44a85cd.image"]
+
+[params]
+
