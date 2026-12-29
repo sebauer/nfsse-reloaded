@@ -2662,8 +2662,9 @@ model is drawn ("New car models" on). Otherwise the 2D cockpit; a file that cann
   normal, blue = roughness, alpha = brightness, all around their mean). Materials' extras: `det`, `tile` (metres), `bump`, `rough_var`, `shade`; `light` = the four
   terms of a part without a baked light (needles, glass). Vertex colours: red = worn edge, green = polished. Colour and roughness are the material's own; the grain
   is laid on from three sides at its real size.
-- Composition (DVIPER): wheel, gauges and the dashboard's upper edge stand where the game's picture has them, seen from 1.03 m; the eye of the GLB is 3 cm lower
-  (1.00 m), so they appear 20 ... 27 rows of 480 higher.
+- Composition (DVIPER): gauges and the dashboard's upper edge stand where the game's picture has them, seen from 1.03 m; the eye of the GLB is 3 cm lower
+  (1.00 m), so they appear about 20 rows of 480 higher. The wheel is placed for the GLB's eye: upper edge at row 229 (the game's: 231), its axis level, so that the rim is a
+  circle in the picture, and the hub on the axis.
 - Seat: panel "Seat height", `--seat=<cm>` (-8 ... +4 around the GLB's eye), live; `_sit` moves the eye, `at_view` and the mirror's glass.
 - Camera: the game's angles, fov and centre row; only the eye is the GLB's. The view fills the window, without borders.
 - Placement: interior and body are placed against the camera, not by the suspension (`place`), so the cabin stands still in the
