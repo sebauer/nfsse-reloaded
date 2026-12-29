@@ -52,7 +52,7 @@ var bench: Array = []        # --fxbench=<from>,<to> (with --clip; vsync off): p
                             # --fxbench=145,265, docs/GRAPHICS.md "Performance")
 var bench_ticks := Vector2i(-1, -1)
 var perf: PerfProbe          # --perf: the render cost probe (perf_probe.gd), null without
-var flicker: FlickerProbe    # --flicker: the flicker probe (verify/flicker_probe.gd), null without
+var flicker: FlickerProbe    # --flicker: the flicker probe (src/debug/flicker_probe.gd), null without
 var trail_cam := 0.0          # --trailcam=<s>: the camera of a car following the player's path s seconds behind (its far
                             # chase view: the player's drawn pose of then, GAME_CAMS mode 3 offset; clips of the dust
                             # cloud seen from behind, as when following an opponent; docs/GRAPHICS.md "Dust clouds")
@@ -550,7 +550,7 @@ func _ready() -> void:
 			if shot_speed > 0.0: perf.speed = shot_speed
 			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true
 			if shot_stand: shot_speed = 0.0
-		if a == "--flicker" or a.begins_with("--flicker="):   # the flicker probe (verify/flicker_probe.gd); with --seg
+		if a == "--flicker" or a.begins_with("--flicker="):   # the flicker probe (src/debug/flicker_probe.gd); with --seg
 			flicker = FlickerProbe.new(self); flicker.seg = maxi(shot_seg, 0)
 			shot_frames = 0; shot_clip = 1 << 30; car.start_in_gear = true; shot_speed = 0.0
 	if bench_ticks.y >= 0:

@@ -1,4 +1,4 @@
-"""Flicker measurement of one state of the flicker probe (verify/flicker_probe.gd calls it; docs/GRAPHICS.md
+"""Flicker measurement of one state of the flicker probe (src/debug/flicker_probe.gd calls it; docs/GRAPHICS.md
 "Anti-aliasing modes" - "Flicker").
 
     python verify/flicker.py <raw dir> <width> <height> <frames> <heat map png> <table tsv> <tag> <state>
