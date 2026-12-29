@@ -133,6 +133,10 @@ var clutch := false                 # +0x3f1, engaged
 var clutch_ticks := -1              # +0x3bd, countdown of a gear change; -1 = none
 var shifting := false               # +0x3f9, throttle cut during a gear change
 var wheelspin := false              # [0xc288], set by the engine in first gear, cleared every tick
+var pedal_from_idle := false       # Reloaded, off by default (main.gd: the player's car): with the clutch open the pedal goes from the
+                                    # idle speed to the redline, from its first step on; the game: redline x pedal / 256, nothing below
+                                    # pedal 13 and then less than the idle speed (Viper: 304 rpm at pedal 13). EXE comparisons: off
+var idle_rpm := 0                   # Reloaded, 0 = the PBS value: the idle speed with the clutch open (main.gd PLAYER_IDLE)
 var rev_fall_max := 0.0             # Reloaded, off (0) by default: with the clutch open and no gear change the rpm falls at
                                     # most this much per second (main.gd, the engine sound lab's tryout); the game: at once with
                                     # the pedal, up to 12000 rpm/s. EXE comparisons run with it off
@@ -323,7 +327,7 @@ func to_pbs() -> Dictionary:
 func reset() -> void:
 	pos = Vector2.ZERO; heading = 0.0; vel = Vector2.ZERO; v_lat = 0.0; v_long = 0.0; yaw = 0.0; steer = 0.0
 	steer_eff = 0.0; front_flags = 0; slide_f = 0.0; slide_r = 0.0; skid_f = false; skid_r = false; squeal = false
-	rpm = int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
+	rpm = idle_rpm if idle_rpm > 0 else int(p.get("idle", 800.0)); rpm_road = 700; v_engine = 0.0; accel_long = 0.0
 	# the race start (0x50901): N, clutch open, no gear change running; the automatic's selector in N (0x5115c)
 	gear = -1; selector = 2; clutch = false
 	if start_in_gear: gear = 0; selector = 3; clutch = true
@@ -471,6 +475,9 @@ func _update_limits(ax: float) -> void:
 
 # --- drive train: rpm 0x3ea98, gear change 0x3e9c4 / 0x188a0, engine force 0x3ed68 ---
 
+## The idle speed: the PBS value, or Reloaded's (idle_rpm).
+func idle_speed() -> int: return idle_rpm if idle_rpm > 0 else int(p.idle)
+
 ## Engine rpm (0x3ea98). Returns the pedal the rest of the tick sees: 0 during a gear change.
 func _rpm_update(pedal: int) -> int:
 	if shifting: pedal = 0; pedal_pos = 0          # 0x3eab0 zeroes +0x3b1 itself; +0x3b5 keeps the old value
@@ -479,11 +486,13 @@ func _rpm_update(pedal: int) -> int:
 	var before := rpm
 	if not clutch:
 		var neutral := gear == -1
-		if pedal < 13:
+		var idle := idle_speed()
+		if pedal_from_idle: limit = idle + (((int(p.redline) * 255) >> 8) - idle) * pedal / 255      # the same at full gas
+		if pedal < (1 if pedal_from_idle else 13):
 			var d := int(p.rev_drop_free)
 			if neutral: d /= 2
-			if rpm > int(p.idle): rpm = maxi(rpm - d, int(p.idle))
-			else: rpm = mini(rpm + d, int(p.idle))
+			if rpm > idle: rpm = maxi(rpm - d, idle)
+			else: rpm = mini(rpm + d, idle)
 		else:
 			var r := pedal * int(p.rev_rise_free)
 			if neutral: r /= 2
@@ -496,7 +505,7 @@ func _rpm_update(pedal: int) -> int:
 		rpm = maxi(rpm - d, rpm_road)
 	else:
 		rpm = mini(rpm + int(p.rev_rise), rpm_road)
-	if auto_shift and gear == 0 and rpm < int(p.idle): rpm = int(p.idle)
+	if auto_shift and gear == 0 and rpm < idle_speed(): rpm = idle_speed()
 	if rpm > RPM_MAX:
 		# 0x3ed37: the clamp also sets +0x3f5, the handbrake field, for the rest of the tick (the input code
 		# writes it again before the next one): over 11000 rpm the car brakes like with the handbrake

@@ -3,7 +3,7 @@
 ## Without the build: no class, no error, the player's Viper on its sample loops. With it: the output is finite and
 ## not silent, the firing orders 2.5 and 5 lie where the rpm puts them, a change of the microphone does not click,
 ## closed throttle is quieter than full throttle, the thread ends with the stream; every variant builds and is audible;
-## idling at 500 rpm it is heard above 100 Hz; CarSound never lets the sample engine be heard while the simulation is
+## idling at 700 rpm it is heard above 100 Hz; CarSound never lets the sample engine be heard while the simulation is
 ## wanted (start, load, silence, a change of the variant), brings it back when it is switched off, and leaves no threads.
 ## The sound lab (EngineLab, EngineParams): every variant untouched is to the bit the build of 818109a (HASHES: recorded with
 ## ziglang 0.17.1; another compiler may round differently: compare the two builds then), no parameter at its end makes the
@@ -23,7 +23,7 @@ func _ok(what: String, ok: bool, info := "") -> void:
 
 func _init() -> void:
 	_ok("a missing extension is refused quietly", not EngineSim.load_from("res://native/none/none.gdextension"))
-	_fallback(); _rev_fall()
+	_fallback(); _rev_fall(); _pedal()
 	if EngineSim.available():
 		_sim(); _variants(); _tune(); _states(); _lab(); process_frame.connect(_window, CONNECT_ONE_SHOT); return          # the window needs the tree
 	else: print("  SKIP the simulation: not built (native/engine_sim/build.py)")
@@ -77,7 +77,7 @@ func _sim() -> void:
 func _variants() -> void:
 	var info := PackedStringArray(); var ok := true
 	for k in EngineSim.VARIANTS.size():
-		var s := EngineSim.create(k + 1); s.call("gains", 1.0, 1.0); s.call("drive", 500.0, 0.0, 0.0, 0.0, 1.0)
+		var s := EngineSim.create(k + 1); s.call("gains", 1.0, 1.0); s.call("drive", 700.0, 0.0, 0.0, 0.0, 1.0)
 		var t := Time.get_ticks_msec()
 		while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
 		var p := s.instantiate_playback(); p.start(0.0); _pull(p, 100)
@@ -86,11 +86,11 @@ func _variants() -> void:
 		var full := _rms(_pull(p, 60)); p.stop()
 		ok = ok and is_finite(full) and full > 0.05 and is_finite(idle) and idle > 0.02
 		info.append("%d: %.0f / %.0f" % [k + 1, linear_to_db(idle), linear_to_db(full)])
-	_ok("every variant audible, idling at 500 rpm (above 100 Hz) / full throttle", ok, "dB " + ", ".join(info))
+	_ok("every variant audible, idling at 700 rpm (above 100 Hz) / full throttle", ok, "dB " + ", ".join(info))
 
 ## Idle: tone, not hiss (above 2 kHz at least 30 dB below the whole); the sliders act, 0 % is off.
 func _tune() -> void:
-	var s := EngineSim.create(5); s.call("gains", 1.0, 1.0); s.call("drive", 500.0, 0.0, 0.0, 0.0, 1.0)
+	var s := EngineSim.create(5); s.call("gains", 1.0, 1.0); s.call("drive", 700.0, 0.0, 0.0, 0.0, 1.0)
 	var t := Time.get_ticks_msec()
 	while float(s.call("stat", 0.0)) < 1.0 and Time.get_ticks_msec() - t < 10000: OS.delay_msec(2)
 	var p := s.instantiate_playback(); p.start(0.0); _pull(p, 200)
@@ -110,14 +110,14 @@ func _tune() -> void:
 	for hz: float in [150.0, 450.0, 20000.0]:
 		put.call("raspHz", hz); _pull(p, 120); bright.append(high.call())
 	_ok("Rasp: silencer from 150 / 450 / 20000 Hz, brighter each time", bright[1] > bright[0] + 3.0 and bright[2] > bright[1] + 3.0, "above 1 kHz %.0f / %.0f / %.0f dB" % [bright[0], bright[1], bright[2]])
-	put.call("raspHz", NAN)
+	# the silencer stays open here: behind it hardly anything is left above 1 kHz for the cabin to muffle
 	s.call("view", 1.0, 0.0, 1.0); bright.clear(); var level := PackedFloat64Array()
 	for d: float in [1.0, 0.75, 0.0]:
 		s.call("view", 1.0, 0.0, d); _pull(p, 120)
 		var b := _pull(p, 60); bright.append(linear_to_db(_rms(_above(_above(b, 1000.0), 1000.0)) / _rms(b))); level.append(linear_to_db(_rms(b)))
 	_ok("Cabin damping: 100 / 75 / 0 % opens the cabin, about the same level", bright[1] > bright[0] + 2.0 and bright[2] > bright[1] + 1.0 and absf(level[2] - level[0]) < 2.0,
 		"above 1 kHz %.0f / %.0f / %.0f dB, level %.1f / %.1f / %.1f dB" % [bright[0], bright[1], bright[2], level[0], level[1], level[2]])
-	p.stop()
+	put.call("raspHz", NAN); p.stop()
 
 ## CarSound's crossfades without a mixer (live_headless).
 func _states() -> void:
@@ -226,6 +226,31 @@ func _window() -> void:
 	w._reset_row(row); w._process(0.0)
 	_ok("the window: %d rows, sliders act, no control takes the keyboard" % w.rows.size(), takes.is_empty() and moved and not EngineLab.any_changed(), ", ".join(takes))
 	w.free(); EngineLab.undo_stack.clear(); _end()
+
+## CarModel.pedal_from_idle / idle_rpm (the player's car): in neutral every pedal position is a higher rpm than the one
+## before, from the idle speed to the game's own top; off = the game; a drive through the gears is the same but for the
+## clutch-open ticks.
+func _pedal() -> void:
+	var mk := func(on: bool) -> CarModel:
+		var c := CarModel.new(); c.load_pbs(JSON.parse_string(FileAccess.get_file_as_string(GamePaths.car_json("DVIPER"))))
+		c.pedal_from_idle = on; c.idle_rpm = 700 if on else 0
+		return c
+	var hold := func(c: CarModel, pedal: int) -> int:
+		for k in 120: c._rpm_update(pedal)
+		return c.rpm
+	var on: CarModel = mk.call(true); var off: CarModel = mk.call(false); var up := true; var last := 0
+	for pedal in 256:
+		var r: int = hold.call(on, pedal); up = up and r > last; last = r
+	var one: int = hold.call(on, 3); var none: int = hold.call(on, 0)
+	_ok("pedal from idle: each of the 256 steps is higher, 700 rpm without gas, full gas as the game", up and none == 700 and last == hold.call(off, 255),
+		"1 %% gas %d rpm, full %d" % [one, last])
+	_ok("... off = the game", hold.call(off, 0) == 500 and hold.call(off, 13) == 304 and hold.call(off, 128) == 3000)
+	var v := []
+	for c: CarModel in [mk.call(true), mk.call(false)]:
+		c.set_automatic(true); c.set_selector(3); var a := PackedFloat64Array()
+		for k in 600: c.step(1.0 / 30.0, 1.0 if k < 300 else (0.4 if k < 450 else 0.0), 0.0, 0.0); a.append(c.v_long)
+		v.append(a)
+	_ok("... driving in gear and changing gears unchanged", v[0] == v[1], "%.2f m/s after 10 s" % v[0][299])
 
 ## CarModel.rev_fall_max: full gas let go in neutral, in the air in gear, and a gear change.
 func _rev_fall() -> void:

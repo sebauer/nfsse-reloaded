@@ -2483,7 +2483,7 @@ func _input_axis() -> Array:
 		if abs(ax) > 0.05: steer_pad = true
 		if steer_pad: st = ax
 		var tr := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT); var tl := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
-		if thr == 0.0 and brk == 0.0 and (tr > 0.05 or tl > 0.05): pedal_pad = true
+		if thr == 0.0 and brk == 0.0 and (tr > 0.02 or tl > 0.02): pedal_pad = true
 		if pedal_pad: thr = tr; brk = tl
 	else:
 		steer_pad = false; pedal_pad = false
@@ -2527,6 +2527,9 @@ var cam_view_key := Vector2i(-1, 0)   # the drawn view (mode, bumper camera) of 
 var look_back_hold := false  # --lookback: look back as if B were held (screenshots)
 var hud_scale_slider: HSlider   # game panel: GameHud.element_scale (--hudscale=<0.4..1>)
 var steer_pad := false       # steering with the gamepad's left stick (direct analog input, CarModel.steer_analog)
+## Idle speed of the player's car in neutral where the PBS value is odd (Reloaded): the Viper's is 500, but 700 is the lowest
+## the game shows in gear and what most of its cars idle at.
+const PLAYER_IDLE := {"DVIPER": 700}
 var pedal_pad := false       # pedals with the gamepad's triggers (direct analog input, CarModel.pedal_analog)
 var gearbox_check: CheckBox  # automatic / manual gearbox (T)
 var abs_check: CheckBox      # player options ABS / traction control
@@ -2550,6 +2553,7 @@ func _simulate(dt: float) -> void:
 	# its B + R + W combination with the automatic are not wired in Reloaded: B is the look-back key)
 	car.nitro_keys = Input.is_physical_key_pressed(KEY_N) and Input.is_physical_key_pressed(KEY_SHIFT)
 	if Input.is_action_just_pressed("gearbox"): gearbox_check.button_pressed = not car.auto_shift   # calls set_automatic
+	car.pedal_from_idle = true; car.idle_rpm = PLAYER_IDLE.get(car.car_name.trim_suffix("_tuned"), 0)      # Reloaded, the player's car only
 	car.rev_fall_max = EngineLab.rev_fall                    # the engine sound lab's tryout; 0 = as the game
 	car.handbrake = Input.is_action_pressed("handbrake")     # the race take-over (race_end.gd) overrides it per tick
 	if shot_handbrake >= 0 and shot_frames >= 0: car.handbrake = car.race_tick <= shot_handbrake   # --handbrake

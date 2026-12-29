@@ -543,11 +543,13 @@ engine rises only by a factor of 2.4 from 1000 to 6000 rpm; the simulated one by
   the speed only), but the intake's tone, with a resonance near 4500 rpm at full throttle only 4 dB below the whole, and the
   noise the combustion makes through the engine block at 400 ... 1000 Hz. Variant 5: intake -16 dB, block -8 dB outside, -14 dB
   in the cabin; the other variants only in the cabin (`cabIntake`, `cabBlock`). 
-- **Idle** (2026-12-28): the game idles at 500 rpm in neutral, 700 in gear: firings at 21 / 42 Hz, inaudible on speakers. So
-  the simulation does not go below about 850 rpm (`idleRpm`, a soft bound; tachometer and physics untouched), and up to
-  2000 rpm (`idleFrom` ... `idleTo`) the engine's tone at 80 ... 400 Hz has a floor (`floorOut`, `floorCab`), a little gas makes the
-  burns even (`idleGas`), there is hardly any air noise (`idleAir`), less saturation and less below 60 Hz. The first try
-  (sharper single pulses, everything above 100 Hz raised) sounded like farting with a hiss on top.
+- **Idle** (2026-12-28): what one hears is the car's rpm. The game's Viper idles at 500 rpm in neutral (700 in gear), firings at
+  21 / 42 Hz, inaudible on speakers; the player's now idles at 700 (`main.gd` `PLAYER_IDLE`, `CarModel.idle_rpm`), and with the
+  clutch open the pedal goes from there to the redline from its first step on (`CarModel.pedal_from_idle`; the game: redline x
+  pedal / 256, 304 rpm at pedal 13). Both Reloaded only, the player's car only, off in every EXE comparison; driving in gear
+  and gear changes are the same. Up to 2000 rpm (`idleFrom` ... `idleTo`) the engine's tone at 180 ... 400 Hz has a floor
+  (`floorOut`, `floorCab`), a little gas makes the burns even (`idleGas`), there is hardly any air noise (`idleAir`), less
+  saturation and less below 60 Hz. Before: the simulation held at 850 rpm (`idleRpm`, now 450 = off), so a little gas was not heard.
 - **Start**: the simulation is made while the car loads; the sample engine stays silent from the first tick while the
   simulation is wanted (`classic_mix`; it used to play until the simulation was ready, also after every reload). It plays
   when the simulation is not built, does not start within `LIVE_START_S`, or is switched off.

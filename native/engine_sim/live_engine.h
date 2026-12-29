@@ -23,16 +23,16 @@ struct LiveTuning {
     double revSmooth = 0.25;                  // clutch open: the game's rpm climbs in steps of 23 (256 pedal positions); small steps are smoothed over this time (s), fast revs hardly
     double roomOut = 0, roomCab = 0, ground = 0.30;    // the simulator's own small room (off: the game has its reverb), its echo off the ground outside
     double freeRise = 6000, freeHold = 0.4;   // clutch open: rpm per second that needs full gas; share of the pedal that holds a speed
-    // Idle. The game idles at 500 rpm in neutral (700 in gear): the firings lie at 21 / 42 Hz, hardly anything above 100 Hz,
-    // next to inaudible on speakers. So the simulation does not go below idleRpm (the tachometer does), and up to idleTo
-    // rpm it gets brighter pulses, more level above 100 Hz and less below 60 Hz.
-    double idleRpm = 850, idleFrom = 900, idleTo = 2000;
+    // Idle. At the Viper's 700 rpm the firings lie at 29 / 58 Hz, little of it above 100 Hz: hard to hear on speakers. So up
+    // to idleTo rpm it gets brighter pulses, more level above 100 Hz and less below 60 Hz. idleRpm: the simulation does not
+    // go below it (450 = off: what one hears is the car's rpm; it was 850 while the game idled at 500).
+    double idleRpm = 450, idleFrom = 900, idleTo = 2000;
     double idleGas = 0.08, idleAir = 0.03, idleDrive = 0.3;                 // a little gas (even burns), share of the air noise, share of the saturation
     double cabIntake = 0.16, cabBlock = 0.2;                           // cabin microphone: share of the intake and of the block's (combustion and valve) noise
     double idleEdge = 0.8, idleLow = -6;                             // upper harmonics of the pulses; dB below 60 Hz
-    double floorOut = -21, floorCab = -21, floorMax = 14;            // the tone at 80 ... 400 Hz does not fall below this (dB per microphone), raised by at most floorMax
+    double floorOut = -20, floorCab = -20, floorMax = 14;            // the tone at toneLo ... toneHi does not fall below this (dB per microphone), raised by at most floorMax
     double idleTrimOut = 0;                   // dB at idle on top of the trim, outside
-    double idleLowHz = 60, toneLo = 80, toneHi = 400;                // the edges of the two bands above (Hz)
+    double idleLowHz = 60, toneLo = 180, toneHi = 400;                // the edges of the two bands above (Hz)
     double idleVolume = 1;                    // linear, on top of all that
     double bodyOutDb = 0;                     // the same wide boost for the outside microphone
     double trimOut = 0, trimCab = 0;          // level of each microphone (dB): the variants equally loud at full load
@@ -118,7 +118,7 @@ public:
     explicit LiveEngine(const LiveCar& base) : LiveEngine(base, valuesOf(base)) {}
     // The next state, reached over `glide` seconds. free: the clutch is open, the rpm runs without the car.
     void target(double rpm, double gas, bool cut, double glide, bool free) {
-        opened = free && !cut && t.revSmooth > 0; revs = opened && gas >= 0.05;
+        opened = free && !cut && t.revSmooth > 0; revs = opened && gas > 0;
         if (opened) gas *= t.freeHold;                                   // the rise is added in block(), from the smoothed rpm
         else if (free && !cut && gas >= 0.05)                                 // the gas such a rise (or fall) of the rpm takes, not the pedal
             gas = clampd(t.freeHold * gas + (glide > 0 ? (rpm - r1) / TICK / t.freeRise : 0), 0, 1);

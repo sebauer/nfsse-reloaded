@@ -115,7 +115,7 @@ const GROUPS: Array = [
 	]],
 	["Idle", "Up to a little above idle speed.", [
 		["idleVolume", "Idle volume", "%", 100.0, 0, false, "Up: louder at idle."],
-		["idleRpm", "Idle sounds like", "rpm", 1.0, 0, false, "The Viper idles at 500 rpm in the game: too low to hear on speakers. Up: idles faster to the ear (the rev counter does not change)."],
+		["idleRpm", "Never sounds slower than", "rpm", 1.0, 0, false, "450 = off: you hear the real revs. Up: idles faster to the ear than the rev counter shows, and a little gas is not heard until the revs are above it."],
 		["idleEdge", "Idle sharpness", "", 1.0, 2, false, "Up: each pulse is heard harder. Too much = spluttering."],
 		["idleGas", "Gas at idle", "%", 100.0, 0, false, "Up: steadier, fuller burns at idle."],
 		["idleAir", "Air noise at idle", "%", 100.0, 0, false, "Up: more hiss at idle."],

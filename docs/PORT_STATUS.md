@@ -392,6 +392,13 @@ angle and the angle the front axle uses. The game's joystick rate limit is not p
 comparison `verify/emu/steer_input.py` keeps a Python model of it); `CarModel.exe_analog_pedals` (test only, for
 `verify/aids.gd`'s analog brake case) keeps the game's analog pedal axis.
 
+**Reloaded deviation: the pedal starts at idle (2026-12-28, the player's car only).** With the clutch open (neutral, wheels in
+the air) the game's rpm is at most redline x pedal / 256 and nothing happens below pedal 13, where the Viper would then drop
+to 304 rpm, below its idle speed. Reloaded: from the idle speed to the same top, from the pedal's first step on
+(`CarModel.pedal_from_idle`), and the Viper idles at 700 rpm instead of 500 (`idle_rpm`, `main.gd` `PLAYER_IDLE`). Driving in
+gear and gear changes are unchanged; both are off by default in `CarModel`, for the opponents and in the EXE comparisons
+(`verify/engine_sim.gd`). The triggers count as in use from 2 % (was 5 %).
+
 Options:
 
 - "Fix steering overflow": the game reduces the angle by steer × v/128 (`0x40e05`), but the 32-bit product
