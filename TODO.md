@@ -1310,9 +1310,8 @@ makes the assets once from their own CD/install. Plan, smallest steps first:
   out every car (`CarMesh.CAR_LAYER`), so paint and glass show only the scenery. Wanted: the opponents in it, the own car still
   left out. To solve: opponents near the player use the same probe and must not mirror themselves; the probe is taken from the
   car's centre, so a car right beside it appears shifted. Check with clips (overtaking, starting grid) and measure the full field.
-- [ ] Later: levels of detail for the new race car models on weaker machines, and a blurred picture for the rims of fast wheels
-  (spokes can seem to turn backwards). Cost of the full field (8 cars, 5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS
-  with the original models, 188 with the new ones.
+- [ ] Later: levels of detail for the new race car models on weaker machines. Cost of the full field (8 cars,
+  5120 x 1440, starting grid on AL1, 2026-12-28): 203 FPS with the original models, 188 with the new ones.
 
 ## Verification debt
 
