@@ -1532,7 +1532,7 @@ func _crash_start(side: int, m: float, fence: int, h: float) -> void:
 	_crash_body()
 	# 0x78204: the kick, w += k0 x right - k1 x up + kb x back
 	crash.w += (crash.m0 * k0 - crash.m1 * k1 + crash.m2 * kb) / 65536.0
-	_crash_begin()
+	_crash_begin(height)          # inside _tick before _vertical: `height` is still the previous tick's
 
 ## 0x1cbb0: the body from the car (position raised by the half height along its up axis, velocity with vy, the
 ## yaw rate as angular velocity about the vertical, matrix from heading, roll and pitch), timer 300.
@@ -1544,11 +1544,14 @@ func _crash_body() -> void:
 	crash.pos += crash.m1 * crash.half.y
 	crash.timer = CrashBody.TIMER
 
-## The car is in the crash mode from now on (after _crash_body and the kick).
-func _crash_begin() -> void:
+## The car is in the crash mode from now on (after _crash_body and the kick). `prev_y`: the height of the
+## previous tick (the drawn pose the crash's drawing starts from).
+func _crash_begin(prev_y: float) -> void:
 	crashed = true; crash_count += 1; crash_seg = segment
-	crash_basis = crash.reloaded_basis(); prev_crash_basis = crash_basis
-	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y); prev_crash_pos = crash_pos
+	crash_basis = crash.reloaded_basis()
+	crash_pos = CrashBody.from_body(crash.pos - crash.m1 * crash.half.y)
+	prev_crash_pos = Vector3(prev_pos.x, prev_y, prev_pos.y)
+	prev_crash_basis = Basis(Vector3.UP, prev_heading) * Basis(Vector3.RIGHT, -(prev_pitch + prev_shake_pitch)) * Basis(Vector3.BACK, prev_roll + prev_shake_roll)
 
 ## Reloaded's car-to-car crash (car_collision.gd, CarCollision.CRASH_IMPULSE): into the crash mode like a wall
 ## crash, but the kick comes from the hit instead of the game's fixed one (0x1e838: w x 0.35, w += -3.85 x road
@@ -1561,7 +1564,7 @@ func crash_hit(n: Vector2) -> void:
 	var nb := CrashBody.to_body(Vector3(n.x, 0.0, n.y))
 	crash.w = crash.w * CarCollision.KICK_KEEP_W + Vector3.UP.cross(nb) * CarCollision.KICK_W
 	crash.vel.y += CarCollision.KICK_UP
-	_crash_begin()
+	_crash_begin(prev_height)     # after all ticks: prev_height is the previous tick's
 
 ## Road frame of the crash (0x7dbd8, body space, fixed point as in the game: CrashBody.road_frame): node point,
 ## its right vector, forward to the next node and up = forward x right (TRI space).

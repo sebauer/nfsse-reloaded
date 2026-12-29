@@ -1589,7 +1589,7 @@ func make_wreck(c: TrafficCar, why := "") -> void:
 	c.shaken_t = 0.0; c.slide = 0.0; c.yaw_off = 0.0; c.yaw_w = 0.0
 	if not s.crashed:
 		s._crash_body()
-		s._crash_begin()
+		s._crash_begin(s.prev_height)
 	stats.wrecks += 1
 	if why != "": stats["wrecks_" + why] += 1
 
